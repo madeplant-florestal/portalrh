@@ -170,6 +170,48 @@ Turnover(%) = desligamentos_do_período ÷ média(headcount_início, headcount_f
 Mesma fórmula aplicada mês a mês dentro do período selecionado — um ponto por mês calendário,
 headcount de início/fim daquele mês específico.
 
+### Turnover Acumulado no Ano (2026-11-30)
+
+```
+TO acumulado(M) (%) = desligamentos de 01/01 até o fechamento de M
+                      ÷ média aritmética dos headcounts de fechamento de jan..M × 100
+```
+
+Implementação única: `RhIndicadoresService::turnoverAcumuladoAnual($contratos, $ano, $hoje)` (pura, sem banco),
+exposta no painel como `turnover_acumulado_anual` (`montarPainel(..., $anoAcumulado)`), sobre os **mesmos contratos
+já carregados** (nenhuma consulta extra, nenhum acesso ao METADADOS).
+
+- **Desligamentos acumulados**: soma de `desligamentosNoPeriodo(1º dia do mês, fechamento)` desde janeiro.
+- **Headcount de fechamento**: `headcountEm(fechamento)` — regra oficial (ativo no próprio dia da demissão).
+  Fechamento = último dia do mês; **no mês corrente, `DateHelper::hojeOperacional()`** (mês "em andamento"; desligamento
+  com data futura nunca conta). Meses futuros não aparecem; ano anterior = jan..dez completos.
+- **Média de ativos**: média aritmética simples dos headcounts de fechamento de jan até M (ex.: março = (jan + fev +
+  mar) ÷ 3). Nada é arredondado no meio do caminho; só a taxa final (1 casa).
+- **Sem base**: média 0 → `taxa = null`, exibido "Sem base" (nunca divisão por zero/NaN/INF). Com base e sem
+  desligamentos → 0,0%. Como a soma dos headcounts nunca diminui, "Sem base" só ocorre nos primeiros meses do ano.
+- **Não** soma nem tira média de percentuais mensais; a série **pode cair** quando o headcount médio sobe.
+- **Ano de referência próprio** (`?ano_acumulado=`, whitelist: ano atual / ano anterior; padrão = ano atual, ou o ano
+  anterior quando o filtro geral é "Ano anterior" sem seleção explícita). "Últimos 6/12 meses" nunca fazem o acumulado
+  começar no meio do ano. Respeita empresa/unidade/cargo/setor/centro de custo e a exclusão analítica (repository).
+- **População**: histórico completo dos contratos filtrados — `ausente_na_origem`/`ativo` (estado de hoje) nunca excluem
+  retroativamente; readmissão = contratos distintos. Transferências: mesmo tratamento do restante desta tela (não aplica
+  a vigência analítica do People Analytics).
+
+**Exemplo auditável** (testes `unit_rh_indicadores_turnover_acumulado.php`): fechamentos jan 6, fev 4, mar..out 5, nov
+(até 15/11) 4; desligados jan 1, fev 1, nov 1. Jan = 1 ÷ 6 = 16,7% · Fev = 2 ÷ 5 = 40,0% · Out = 2 ÷ (50/10) = 40,0% ·
+Nov = 3 ÷ (54/11 = 4,909…) = 61,1% (arredondar a média antes daria 61,2%).
+
+**Três leituras de turnover, coexistentes** (nenhuma substitui a outra):
+
+| Indicador | Numerador | Denominador | Uso |
+|---|---|---|---|
+| Turnover no período (KPI) | desligamentos da janela do filtro geral | média(headcount do dia anterior ao início, headcount no fim) | janela escolhida, um número |
+| Turnover mensal (evolução) | desligamentos do mês | média(headcount início, fim do mês) | comparar meses entre si |
+| TO acumulado no ano | desligamentos de 01/01 até o mês | média dos headcounts de fechamento de jan..mês | acompanhamento anual do RH |
+
+Diferença conhecida: o turnover mensal (existente, não alterado) usa o mês calendário cheio também no mês corrente
+(podendo contar desligamento com data futura já lançado); o acumulado corta em hoje.
+
 ### Turnover precoce
 
 ```

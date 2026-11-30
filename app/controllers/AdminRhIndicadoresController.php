@@ -36,12 +36,13 @@ class AdminRhIndicadoresController extends Controller
         $filtros = array_filter($filtros, static fn(string $v): bool => $v !== '');
 
         [$inicio, $fim] = $this->resolverPeriodo($periodoSelecionado);
+        [$anoAcumulado, $anosAcumulado, $anoAcumuladoExplicito] = $this->resolverAnoAcumulado($periodoSelecionado);
 
         $service = new RhIndicadoresService();
         $painel = null;
         $erro = null;
         try {
-            $painel = $service->montarPainel($filtros, $inicio, $fim);
+            $painel = $service->montarPainel($filtros, $inicio, $fim, $anoAcumulado);
             $opcoesFiltro = $service->opcoesFiltro();
         } catch (Throwable $e) {
             Logger::exception($e, 'ERROR', ['controller' => 'AdminRhIndicadoresController']);
@@ -84,10 +85,32 @@ class AdminRhIndicadoresController extends Controller
             ],
             'periodoInicio' => $inicio,
             'periodoFim' => $fim,
+            'anoAcumulado' => $anoAcumulado,
+            'anosAcumulado' => $anosAcumulado,
+            'anoAcumuladoExplicito' => $anoAcumuladoExplicito,
             'ultimaSincronizacao' => $ultimaSincronizacao,
             'podeSincronizar' => $podeSincronizar,
             'orquestradorConfigurado' => $orquestradorConfigurado,
         ], 'layouts/app-shell');
+    }
+
+    /**
+     * Ano de referência próprio do "Turnover Acumulado no Ano" (sempre jan → mês de referência):
+     * só ano atual ou ano anterior (whitelist). Sem seleção explícita, segue o filtro geral apenas
+     * quando ele é "Ano anterior"; "Últimos 6/12 meses" nunca fazem o acumulado começar no meio do ano.
+     *
+     * @return array{0:int,1:array<int,string>,2:bool} [ano escolhido, opções ano => rótulo, seleção explícita?]
+     */
+    private function resolverAnoAcumulado(string $periodo): array
+    {
+        $anoAtual = (int)DateHelper::hojeOperacional()->format('Y');
+        $opcoes = [$anoAtual => "{$anoAtual} (ano atual)", $anoAtual - 1 => ($anoAtual - 1) . ' (ano anterior)'];
+        $bruto = $_GET['ano_acumulado'] ?? '';
+        $pedido = is_string($bruto) && preg_match('/^\d{4}$/', $bruto) === 1 ? (int)$bruto : 0;
+        if (array_key_exists($pedido, $opcoes)) {
+            return [$pedido, $opcoes, true];
+        }
+        return [$periodo === 'ano_anterior' ? $anoAtual - 1 : $anoAtual, $opcoes, false];
     }
 
     /** @return array{0:DateTimeImmutable,1:DateTimeImmutable} */

@@ -51,10 +51,14 @@ class RhIndicadoresService
     // Orquestração (única parte que toca banco)
     // ---------------------------------------------------------------------
 
-    public function montarPainel(array $filtrosDimensao, DateTimeImmutable $inicio, DateTimeImmutable $fim): array
+    /**
+     * @param int|null $anoAcumulado Ano de referência do "Turnover Acumulado no Ano" — calculado sobre
+     *        os MESMOS contratos já carregados (nenhuma consulta extra). `null` = bloco não calculado.
+     */
+    public function montarPainel(array $filtrosDimensao, DateTimeImmutable $inicio, DateTimeImmutable $fim, ?int $anoAcumulado = null): array
     {
         $contratos = $this->repository->buscarContratos($filtrosDimensao);
-        return self::montarPainelComContratos($contratos, $inicio, $fim);
+        return self::montarPainelComContratos($contratos, $inicio, $fim, $anoAcumulado);
     }
 
     public function opcoesFiltro(): array
@@ -76,7 +80,7 @@ class RhIndicadoresService
      *                         codigo_empresa, empresa, codigo_unidade, unidade,
      *                         motivo_rescisao_descricao, ativo.
      */
-    public static function montarPainelComContratos(array $contratos, DateTimeImmutable $inicio, DateTimeImmutable $fim): array
+    public static function montarPainelComContratos(array $contratos, DateTimeImmutable $inicio, DateTimeImmutable $fim, ?int $anoAcumulado = null): array
     {
         $inicioAnterior = $inicio->modify('-1 day');
         $headcountInicio = self::headcountEm($contratos, $inicioAnterior);
@@ -128,6 +132,9 @@ class RhIndicadoresService
             'turnover_por_centro_custo' => self::turnoverPorDimensao($contratos, 'centro_custo', $inicio, $fim),
             'tempo_permanencia' => self::tempoPermanencia($contratos, $fim),
             'total_contratos' => count($contratos),
+            // Histórico completo ($contratos), como o turnover mensal: `ausente_na_origem` é estado de
+            // hoje e nunca exclui retroativamente um contrato que esteve ativo no passado.
+            'turnover_acumulado_anual' => $anoAcumulado !== null ? self::turnoverAcumuladoAnual($contratos, $anoAcumulado, $hoje) : null,
         ];
     }
 
@@ -268,6 +275,76 @@ class RhIndicadoresService
         }
 
         return ['labels' => $labels, 'valores' => $valores];
+    }
+
+    /**
+     * Turnover Acumulado no Ano (pedido do RH, 2026-11) — terceira leitura de turnover, COEXISTE com
+     * taxaTurnover() (KPI "Turnover no período") e turnoverMensal() (evolução mensal), sem alterá-los:
+     *
+     *   TO acumulado(M) = desligamentos de 01/01 até o fechamento de M
+     *                     ÷ média aritmética dos headcounts de fechamento de jan..M × 100
+     *
+     * - O acumulado começa SEMPRE em 01/01 de $ano (independe do período geral da tela).
+     * - Fechamento do mês = último dia do mês; no mês corrente, $hoje (mês em andamento, `parcial`).
+     *   Meses futuros nunca aparecem; ano futuro = série vazia.
+     * - Headcount de fechamento = headcountEm() (regra oficial: ativo no próprio dia da demissão).
+     * - Desligados do mês = desligamentosNoPeriodo(1º dia, fechamento) — mesmo numerador de
+     *   turnoverMensal(), mas cortado em $hoje (desligamento futuro nunca conta como ocorrido).
+     * - Nada é arredondado no meio do caminho: soma de desligamentos e média de headcount ficam
+     *   exatas; só a taxa final é arredondada (1 casa, mesma convenção de taxaTurnover()).
+     * - Média 0 = `taxa` null ("Sem base") — nunca divisão por zero, NaN ou infinito. Com base e
+     *   sem desligamentos = 0.0.
+     * Nunca soma nem tira média de percentuais mensais.
+     *
+     * @return array{ano:int, inicio:DateTimeImmutable, fim:?DateTimeImmutable, mes_em_andamento:bool,
+     *               meses:array<int,array{mes:int,competencia:string,fechamento:DateTimeImmutable,parcial:bool,
+     *               headcount_fechamento:int,desligados_mes:int,desligados_acumulados:int,media_ativos:float,taxa:?float}>,
+     *               resumo:?array}
+     */
+    public static function turnoverAcumuladoAnual(array $contratos, int $ano, DateTimeImmutable $hoje): array
+    {
+        $hoje = $hoje->setTime(0, 0);
+        $meses = [];
+        $desligadosAcumulados = 0;
+        $somaHeadcount = 0;
+
+        for ($mes = 1; $mes <= 12; $mes++) {
+            $mesInicio = new DateTimeImmutable(sprintf('%04d-%02d-01', $ano, $mes));
+            if ($mesInicio > $hoje) {
+                break; // nunca apresenta meses futuros
+            }
+            $ultimoDia = $mesInicio->modify('last day of this month');
+            $parcial = $ultimoDia > $hoje;
+            $fechamento = $parcial ? $hoje : $ultimoDia;
+
+            $headcount = self::headcountEm($contratos, $fechamento);
+            $desligadosMes = count(self::desligamentosNoPeriodo($contratos, $mesInicio, $fechamento));
+            $desligadosAcumulados += $desligadosMes;
+            $somaHeadcount += $headcount;
+            $media = (float)($somaHeadcount / $mes);
+
+            $meses[] = [
+                'mes' => $mes,
+                'competencia' => self::formatarMes($mesInicio),
+                'fechamento' => $fechamento,
+                'parcial' => $parcial,
+                'headcount_fechamento' => $headcount,
+                'desligados_mes' => $desligadosMes,
+                'desligados_acumulados' => $desligadosAcumulados,
+                'media_ativos' => $media,
+                'taxa' => $media > 0 ? round(($desligadosAcumulados / $media) * 100, 1) : null,
+            ];
+        }
+
+        $resumo = $meses !== [] ? $meses[count($meses) - 1] : null;
+        return [
+            'ano' => $ano,
+            'inicio' => new DateTimeImmutable(sprintf('%04d-01-01', $ano)),
+            'fim' => $resumo['fechamento'] ?? null,
+            'mes_em_andamento' => $resumo !== null && $resumo['parcial'],
+            'meses' => $meses,
+            'resumo' => $resumo,
+        ];
     }
 
     /**

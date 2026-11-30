@@ -102,7 +102,7 @@ if (!function_exists('dashboard_sparkline')) {
 }
 
 if (!function_exists('dashboard_line_chart')) {
-    function dashboard_line_chart(array $labels, array $values, string $stroke, string $fill, string $suffix = '%'): string
+    function dashboard_line_chart(array $labels, array $values, string $stroke, string $fill, string $suffix = '%', string $ariaLabel = 'Gráfico de linha'): string
     {
         $width = 720.0;
         $height = 210.0;
@@ -165,7 +165,7 @@ if (!function_exists('dashboard_line_chart')) {
                 . '</g>';
         }
 
-        return '<div class="dashboard-chart-scroll"><svg viewBox="0 0 ' . $width . ' ' . $height . '" class="dashboard-line-chart" preserveAspectRatio="none" role="img" aria-label="Gráfico de linha">'
+        return '<div class="dashboard-chart-scroll"><svg viewBox="0 0 ' . $width . ' ' . $height . '" class="dashboard-line-chart" preserveAspectRatio="none" role="img" aria-label="' . Security::e($ariaLabel) . '">'
             . $grid
             . $axis
             . '<path d="' . $areaPath . '" fill="' . $fill . '" opacity="0.14"></path>'

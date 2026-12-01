@@ -171,13 +171,15 @@ try {
     $permDash = (int)$pdo->query("SELECT id FROM permissoes WHERE codigo = 'dashboard.visualizar'")->fetchColumn();
     Authorization::sincronizar($viewer, [$permDash]);
 
-    $ordemEsperada = ['Admissão', 'Data de Desligamento', 'Situação', 'Tempo de Empresa'];
+    // Etapa E (2026-12): o grid segue a ordem padrão aprovada (... Admissão, [Data de Desligamento], Tempo de Empresa, Situação);
+    // o CSV mantém a ordem anterior — a comparação grid × CSV abaixo casa as células pelo NOME da coluna, não pela posição.
+    $ordemEsperada = ['Admissão', 'Data de Desligamento', 'Tempo de Empresa', 'Situação'];
     foreach (['ativos' => [$nAtivo, $nFuturo, $nReadmNovo], 'desligados' => [$nDeslig, $nReadmAntigo], 'admitidos' => [$nReadmNovo]] as $contexto => $nomes) {
         $get = ['empresa' => $empresa, 'periodo' => '12m', 'contexto_lista' => $contexto, 'por_pagina' => '50'];
         [$st, $html] = $requisitar($admin, 'admin', 'index', $get);
         $tab = $tabelaListagem($html);
         $iAdm = array_search('Admissão', $tab['cabecalho'], true);
-        $check($st === 200 && $iAdm !== false && array_slice($tab['cabecalho'], (int)$iAdm, 4) === $ordemEsperada, "(HTML {$contexto}) cabeçalho: Admissão | Data de Desligamento | Situação | Tempo de Empresa");
+        $check($st === 200 && $iAdm !== false && array_slice($tab['cabecalho'], (int)$iAdm, 4) === $ordemEsperada, "(HTML {$contexto}) cabeçalho: Admissão | Data de Desligamento | Tempo de Empresa | Situação");
         $check(count($tab['cabecalho']) === 12 && count($tab['linhas'][0] ?? []) === 12, "(HTML {$contexto}) 12 colunas no cabeçalho e nas linhas (nenhuma desalinhada)");
 
         [$stCsv, $csvCorpo] = $requisitar($admin, 'admin', 'exportarColaboradores', $get);
@@ -187,8 +189,10 @@ try {
 
         // grid × CSV: mesma população e as mesmas células, linha a linha
         $gridPorNome = [];
+        $posicaoNoGrid = array_flip($tab['cabecalho']);
         foreach ($tab['linhas'] as $l) {
-            $gridPorNome[$l[0]] = $l;
+            // reordena as células do grid para a ordem de colunas do CSV (casamento por nome de coluna)
+            $gridPorNome[$l[0]] = array_map(static fn(string $coluna): ?string => $l[$posicaoNoGrid[$coluna] ?? -1] ?? null, $csv['cabecalho']);
         }
         $csvPorNome = [];
         foreach ($csv['linhas'] as $l) {

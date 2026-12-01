@@ -66,7 +66,8 @@ $mk = function (
 };
 
 try {
-    $hoje = new DateTimeImmutable('today');
+    // Mesma "hoje" do service (DateHelper::hojeOperacional(), fuso operacional) — correção 2026-12, ver Tempo de Empresa.
+    $hoje = DateHelper::hojeOperacional();
     // contexto_lista (Etapa 2) não é usado nestes testes (todos ficam no padrão 'ativos', que
     // nunca olha $inicio/$fim — ver PeopleAnalyticsService::mapearFiltrosListagem()); intervalo
     // só precisa ser válido, não específico.
@@ -76,9 +77,13 @@ try {
 
     // ---- Tempo de Empresa: anos+meses, só meses (plural correto), só dias -----------------------
     $empTempo = 'ZZT1' . $suffix;
-    $rowAnosMeses = $mk('TEMPO-ANOS-MESES', $empTempo, $hoje->modify('-2 years -3 months')->format('Y-m-d'), false, 'ST1');
-    $rowMesesPlural = $mk('TEMPO-MESES-PLURAL', $empTempo, $hoje->modify('-5 months')->format('Y-m-d'), false, 'ST1');
-    $rowMesSingular = $mk('TEMPO-MES-SINGULAR', $empTempo, $hoje->modify('-1 month')->format('Y-m-d'), false, 'ST1');
+    // Calendário estável (correção 2026-12): admissões ancoradas no DIA 1º do mês. "hoje -1 month" transbordava no fim
+    // do mês (31/03 - 1 mês = 03/03, só 28 dias -> "28 dias", não "1 mês"); falhava em ~15 dias por ano. Do dia 1º de
+    // N meses atrás até hoje há sempre exatamente N meses completos (+ dias, que o rótulo descarta).
+    $inicioMesAtual = $hoje->modify('first day of this month');
+    $rowAnosMeses = $mk('TEMPO-ANOS-MESES', $empTempo, $inicioMesAtual->modify('-27 months')->format('Y-m-d'), false, 'ST1');
+    $rowMesesPlural = $mk('TEMPO-MESES-PLURAL', $empTempo, $inicioMesAtual->modify('-5 months')->format('Y-m-d'), false, 'ST1');
+    $rowMesSingular = $mk('TEMPO-MES-SINGULAR', $empTempo, $inicioMesAtual->modify('-1 month')->format('Y-m-d'), false, 'ST1');
     $rowDias = $mk('TEMPO-DIAS', $empTempo, $hoje->modify('-10 days')->format('Y-m-d'), false, 'ST1');
 
     $listagemTempo = $service->listarColaboradores(['codigo_empresa' => $empTempo], $inicio, $fim, 1, 20);

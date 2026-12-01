@@ -177,7 +177,9 @@ if (!function_exists('dashboard_line_chart')) {
 }
 
 if (!function_exists('dashboard_donut')) {
-    function dashboard_donut(array $segments, int $size = 148, int $thickness = 20): string
+    // $sufixoValor/$casasDecimais (Etapa D, opcionais): o rótulo de cada fatia mostrava sempre "N,N%"; o NPS passa
+    // CONTAGENS de respostas e usa " resposta(s)" com 0 casas. Padrão idêntico ao anterior.
+    function dashboard_donut(array $segments, int $size = 148, int $thickness = 20, string $sufixoValor = '%', int $casasDecimais = 1): string
     {
         $total = 0.0;
         foreach ($segments as $segment) {
@@ -201,7 +203,7 @@ if (!function_exists('dashboard_donut')) {
             $rawLength = ($value / $total) * $circumference;
             $length = max(0.0, $rawLength - $gap);
             $svg .= '<circle cx="' . ($size / 2) . '" cy="' . ($size / 2) . '" r="' . $radius . '" fill="none" stroke="' . $segment['color'] . '" stroke-width="' . $thickness . '" stroke-linecap="butt" stroke-dasharray="' . dashboard_fmt($length) . ' ' . dashboard_fmt($circumference - $length) . '" stroke-dashoffset="' . dashboard_fmt(-$offset) . '" tabindex="0">'
-                . '<title>' . Security::e($segment['label']) . ': ' . number_format($value, 1, ',', '.') . '%</title>'
+                . '<title>' . Security::e($segment['label']) . ': ' . number_format($value, $casasDecimais, ',', '.') . Security::e($sufixoValor) . '</title>'
                 . '</circle>';
             $offset += $rawLength;
         }

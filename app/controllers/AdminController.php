@@ -15,6 +15,19 @@ class AdminController extends Controller
         'personalizado' => 'Intervalo personalizado',
     ];
 
+    /**
+     * Abas do People Analytics (readequação de UI, Etapa A — 2026-11): só NAVEGAÇÃO/apresentação; nenhuma aba muda
+     * cálculo, consulta ou permissão. "colaboradores" (lista nominal) existe só para quem pode ver a lista nominal.
+     */
+    private const ABAS = [
+        'visao-geral' => 'Visão geral',
+        'turnover' => 'Turnover e desligamentos',
+        'recrutamento' => 'Recrutamento',
+        'desenvolvimento' => 'Desenvolvimento',
+        'integracao' => 'Integração',
+        'colaboradores' => 'Colaboradores',
+    ];
+
     private const COMPARATIVOS = [
         'ano_anterior' => 'Mesmo período do ano anterior',
         'anterior' => 'Período imediatamente anterior',
@@ -116,6 +129,8 @@ class AdminController extends Controller
             'periodoFim' => $fim,
             'ultimaSincronizacao' => $ultimaSincronizacao,
             'listagem' => $listagem,
+            'abas' => $this->abasPermitidas(),
+            'abaSelecionada' => $this->abaDoRequest(),
         ], 'layouts/app-shell');
     }
 
@@ -195,6 +210,8 @@ class AdminController extends Controller
                 'periodoSelecionado' => $periodoSelecionado,
                 'periodoParams' => $periodoParams,
                 'porPagina' => $porPagina,
+                'abas' => $this->abasPermitidas(),
+                'abaSelecionada' => $this->abaDoRequest(),
             ]);
 
             echo json_encode(['ok' => true, 'html' => $html], JSON_UNESCAPED_UNICODE);
@@ -203,6 +220,23 @@ class AdminController extends Controller
             http_response_code(500);
             echo json_encode(['ok' => false, 'mensagem' => 'Não foi possível atualizar o painel agora. Tente novamente em instantes.'], JSON_UNESCAPED_UNICODE);
         }
+    }
+
+    /** Abas visíveis para o usuário atual: sem permissão de lista nominal, a aba "colaboradores" nem existe. */
+    private function abasPermitidas(): array
+    {
+        $abas = self::ABAS;
+        if (!$this->podeVerListaNominal()) {
+            unset($abas['colaboradores']);
+        }
+        return $abas;
+    }
+
+    /** `?aba=` contra whitelist (e contra a permissão de lista nominal); qualquer outro valor = "visao-geral". */
+    private function abaDoRequest(): string
+    {
+        $aba = $_GET['aba'] ?? '';
+        return is_string($aba) && array_key_exists($aba, $this->abasPermitidas()) ? $aba : 'visao-geral';
     }
 
     /**

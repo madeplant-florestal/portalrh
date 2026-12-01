@@ -94,24 +94,37 @@ class UsuarioSetoresGerenciadosService
      * os setores adicionais). Só aceita ids do catálogo OFICIAL (CatalogoMetadadosRepository::
      * oficialPorId()) — nunca um id de setor legado sem código.
      *
+     * Auditoria (Etapa E, 2026-12 — os Setores gerenciados definem o ESCOPO do Gestor, então toda mudança é rastreada em
+     * `auditoria_usuarios`, ÚNICO ponto de registro — o controller não registra de novo):
+     *   - `setores_gerenciados_update`: sucesso; gravado DENTRO da mesma transação do replace, então um rollback/falha
+     *     nunca deixa registro de sucesso;
+     *   - `setores_gerenciados_update_falha`: a transação falhou e foi desfeita (registrado depois do rollback);
+     *   - `blocked_setores_gerenciados_update`: seleção recusada na validação (nada é alterado).
+     * Detalhes: setores anteriores e posteriores (códigos oficiais). Data/hora = `created_at` da própria tabela.
+     *
      * @param int[] $setorIds
      * @return array{ok:bool,error?:string}
      */
-    public function definirSetoresGerenciados(int $usuarioId, array $setorIds): array
+    public function definirSetoresGerenciados(int $usuarioId, array $setorIds, ?int $atorUsuarioId = null, ?string $ip = null): array
     {
         if (User::findById($usuarioId) === null) {
             return ['ok' => false, 'error' => 'Usuário não encontrado.'];
         }
 
+        $antes = $this->codigosVinculados($usuarioId);
         $ids = [];
+        $depois = [];
         foreach (array_unique(array_map('intval', $setorIds)) as $sid) {
             if ($sid <= 0) {
                 continue;
             }
-            if ($this->setoresCatalogo->oficialPorId($sid) === null) {
+            $setor = $this->setoresCatalogo->oficialPorId($sid);
+            if ($setor === null) {
+                AuditLog::log($atorUsuarioId, $usuarioId, 'blocked_setores_gerenciados_update', 'Seleção recusada (setor fora do catálogo oficial: id ' . $sid . '); ' . self::descreverMudanca($antes, $antes), $ip);
                 return ['ok' => false, 'error' => 'Setor inválido: apenas setores do catálogo oficial são aceitos.'];
             }
             $ids[] = $sid;
+            $depois[] = (string)$setor['codigo'];
         }
 
         $ownTx = !$this->pdo->inTransaction();
@@ -126,6 +139,7 @@ class UsuarioSetoresGerenciadosService
                     $stmt->execute([$usuarioId, $sid]);
                 }
             }
+            AuditLog::log($atorUsuarioId, $usuarioId, 'setores_gerenciados_update', self::descreverMudanca($antes, $depois), $ip);
             if ($ownTx) {
                 $this->pdo->commit();
             }
@@ -133,9 +147,74 @@ class UsuarioSetoresGerenciadosService
             if ($ownTx && $this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+            try {
+                AuditLog::log($atorUsuarioId, $usuarioId, 'setores_gerenciados_update_falha', 'Falha ao salvar; nada foi alterado. Tentativa: ' . self::descreverMudanca($antes, $depois), $ip);
+            } catch (\Throwable $ignorado) {
+                // A falha original já é reportada ao chamador; um erro ao auditar a falha não muda o resultado.
+            }
             return ['ok' => false, 'error' => 'Falha ao salvar os setores gerenciados.'];
         }
 
         return ['ok' => true];
     }
+
+    /**
+     * Códigos dos vínculos atuais, lidos CRUS (inclusive setor inativo/sem código, que o replace também remove) — só para
+     * a auditoria registrar fielmente o "antes".
+     *
+     * @return string[]
+     */
+    private function codigosVinculados(int $usuarioId): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(NULLIF(s.codigo_setor, ''), CONCAT('id:', usg.setor_id)) AS codigo
+             FROM usuario_setores_gerenciados usg
+             LEFT JOIN setores s ON s.id = usg.setor_id
+             WHERE usg.usuario_id = ?
+             ORDER BY codigo ASC"
+        );
+        $stmt->execute([$usuarioId]);
+        return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** @param string[] $antes @param string[] $depois */
+    private static function descreverMudanca(array $antes, array $depois): string
+    {
+        sort($depois);
+        $lista = static fn(array $codigos): string => $codigos === [] ? '(nenhum)' : implode(', ', $codigos);
+        return 'antes: ' . $lista($antes) . ' | depois: ' . $lista($depois);
+    }
+
+    /**
+     * Configuração incompleta (Etapa E, 2026-12 — só DIAGNÓSTICO para a tela de usuários; nada é revogado/alterado): Gestor
+     * com permissões operacionais que dependem de escopo setorial, mas SEM nenhum Setor gerenciado. Como escopo vazio
+     * nunca significa global, essas permissões não têm efeito até o escopo ser configurado.
+     *
+     * Módulos listados = consumidores de `EscopoSetorial` para o Gestor (colaboradores, avaliações/feedback/PDI,
+     * solicitação de vaga/Kanban, vagas/candidaturas e Integração agregada). Só conta o que a política considera efetivo
+     * para o perfil (`PermissaoPerfilPolicy::permissaoEfetiva`) — permissão bloqueada já tem diagnóstico próprio.
+     *
+     * @param string[] $codigosGravados
+     * @return string[] códigos afetados (vazio = nenhum aviso)
+     */
+    public static function permissoesSemEscopo(string $role, array $codigosGravados, int $quantidadeSetores): array
+    {
+        if (strtolower(trim($role)) !== 'gestor' || $quantidadeSetores > 0) {
+            return [];
+        }
+        $afetadas = [];
+        foreach (array_unique(array_map('strval', $codigosGravados)) as $codigo) {
+            $modulo = strstr($codigo, '.', true);
+            if (in_array($modulo, self::MODULOS_COM_ESCOPO_SETORIAL, true) && PermissaoPerfilPolicy::permissaoEfetiva('gestor', $codigo)) {
+                $afetadas[] = $codigo;
+            }
+        }
+        sort($afetadas);
+        return $afetadas;
+    }
+
+    private const MODULOS_COM_ESCOPO_SETORIAL = [
+        'colaboradores', 'avaliacao_experiencia', 'avaliacao_desempenho', 'feedback', 'pdi',
+        'solicitacao_vaga', 'kanban_vagas', 'vagas', 'candidaturas', 'dashboard_integracao_agregado',
+    ];
 }

@@ -246,6 +246,7 @@ class AdminUsuariosController extends Controller
         }
 
         $contextoService = new UsuarioContextoOrganizacionalService();
+        $setoresGerenciados = (new UsuarioSetoresGerenciadosService())->setoresDoUsuario((int)$user->id);
         // Gestor Imediato (relação própria do Portal, independente do aprovador acima).
         $gestorService = new UsuarioGestorService();
 
@@ -269,7 +270,9 @@ class AdminUsuariosController extends Controller
             'alvoInconsistente' => Autoridade::privilegioInconsistente($user),
             'podeAlterarSupervisorGeral' => Autoridade::podeAlterarSupervisorGeral($atorAutoridade) && (int)$user->id !== (int)($atorAutoridade->id ?? 0),
             'podeAlterarSetoresGerenciados' => $this->isAdminOuRhAtor(),
-            'setoresGerenciados' => (new UsuarioSetoresGerenciadosService())->setoresDoUsuario((int)$user->id),
+            'setoresGerenciados' => $setoresGerenciados,
+            // Etapa E (2026-12): Gestor com permissões setoriais e nenhum Setor gerenciado — aviso administrativo; nada é revogado.
+            'permissoesSemEscopo' => UsuarioSetoresGerenciadosService::permissoesSemEscopo((string)$user->role, Authorization::codigosGravados((int)$user->id), count($setoresGerenciados)),
             'matriz' => PermissaoMatrizService::construir(
                 (string)$user->role,
                 Authorization::idsAtribuidos((int)$user->id),
@@ -503,7 +506,8 @@ class AdminUsuariosController extends Controller
             (array)($_POST['setores_gerenciados'] ?? [])
         ), static fn (int $v): bool => $v > 0));
 
-        $result = (new UsuarioSetoresGerenciadosService())->definirSetoresGerenciados((int)$id, $setorIds);
+        // Auditoria registrada SÓ no service (dentro da transação) — não duplicar aqui.
+        $result = (new UsuarioSetoresGerenciadosService())->definirSetoresGerenciados((int)$id, $setorIds, $actor !== null ? (int)$actor->id : null, Security::clientIp());
 
         $back = '/admin/usuarios/' . (int)$id;
         if (!($result['ok'] ?? false)) {

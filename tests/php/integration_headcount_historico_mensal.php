@@ -32,10 +32,15 @@ usleep(1100000); // sufixo (time()) diferente para a segunda empresa de fixture
 $fxB = new ExclusaoFixtures($pdo);
 $svc = new PeopleAnalyticsService();
 
-$hoje = new DateTimeImmutable('today');
-$mesAnt = $hoje->modify('first day of last month');
+// Calendário estável (correção 2026-12): "hoje" vem da MESMA fonte do service (DateHelper::hojeOperacional(), fuso
+// operacional) e o mês histórico é o de DOIS meses atrás. Antes era o mês anterior: executado no dia 1º, o ponto "dia
+// seguinte ao último dia do mês" caía no próprio hoje e o service aplicava, corretamente, a regra da fotografia de hoje
+// (sem os ausentes na origem) — o teste quebrava só nesse dia. Agora todo ponto histórico termina antes de hoje,
+// qualquer que seja o dia da execução (guarda abaixo).
+$hoje = DateHelper::hojeOperacional();
+$mesAnt = $hoje->modify('first day of this month')->modify('-2 months');
 $d = static fn(DateTimeImmutable $base, string $mod): string => $base->modify($mod)->format('Y-m-d');
-$fimMes = $mesAnt->modify('last day of this month');           // "31/10": último dia de um mês histórico
+$fimMes = $mesAnt->modify('last day of this month');           // último dia de um mês histórico
 $iniMes = $mesAnt;
 $headcount = static fn(DateTimeImmutable $ini, DateTimeImmutable $fim): int => $svc->montarPainel([], $ini, $fim)['headcount']['atual'];
 
@@ -50,6 +55,13 @@ try {
         'meio_mes' => [$iniMes, $iniMes->modify('+14 days')],
         'hoje' => [$hoje->modify('first day of this month'), $hoje],
     ];
+    foreach (['fim_mes', 'antes_mes', 'dia_seguinte', 'meio_mes'] as $k) {
+        if ($pontos[$k][1] >= $hoje) {
+            throw new RuntimeException("calendário do teste inválido: o ponto histórico '{$k}' termina em {$pontos[$k][1]->format('Y-m-d')}, que não é anterior a hoje ({$hoje->format('Y-m-d')})");
+        }
+    }
+    $check($fimMes->modify('+3 days') < $hoje, 'calendário: pontos históricos sempre anteriores a hoje (inclusive no dia 1º do mês)');
+
     $base = [];
     foreach ($pontos as $k => [$i, $f]) {
         $base[$k] = $headcount($i, $f);

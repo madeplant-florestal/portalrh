@@ -23,6 +23,8 @@
   function readState(container) {
     var d = container.dataset;
     return {
+      aba: d.paAba || 'visao-geral',
+      gestor: d.paGestor || '',
       periodo: d.paPeriodo || '12m',
       mes: d.paMes || '',
       ano: d.paAno || '',
@@ -40,6 +42,40 @@
     };
   }
 
+  // ---- Colunas da listagem de Colaboradores (Etapa E — 2026-12) ---------------------------------------------------
+  // Escolhas explícitas do usuário ({coluna: visível}), SÓ em memória: sobrevivem às trocas via AJAX e voltam ao padrão
+  // ao recarregar (sem localStorage, sem URL). Sem escolha explícita vale o padrão do servidor (checkbox defaultChecked),
+  // que muda com o contexto (Data de Desligamento é padrão em "desligados"). Ocultar coluna é só apresentação.
+  var colunasEscolhidas = {};
+
+  function aplicarColunas(container) {
+    if (!container) return;
+    var seletor = container.querySelector('[data-pa-colunas]');
+    if (!seletor) return;
+    seletor.hidden = false;
+    var visiveis = 0;
+    seletor.querySelectorAll('input[data-pa-coluna-opcao]').forEach(function (opcao) {
+      var coluna = opcao.value;
+      var visivel = Object.prototype.hasOwnProperty.call(colunasEscolhidas, coluna) ? colunasEscolhidas[coluna] : opcao.defaultChecked;
+      opcao.checked = visivel;
+      if (visivel) visiveis++;
+      container.querySelectorAll('[data-pa-col="' + coluna + '"]').forEach(function (celula) {
+        celula.hidden = !visivel;
+      });
+    });
+    var contagem = seletor.querySelector('[data-pa-colunas-contagem]');
+    if (contagem) {
+      contagem.textContent = visiveis ? '+' + visiveis : '';
+      contagem.hidden = visiveis === 0;
+    }
+  }
+
+  function fecharSeletoresDeColunas(exceto) {
+    document.querySelectorAll('[data-pa-colunas][open]').forEach(function (seletor) {
+      if (!exceto || !seletor.contains(exceto)) seletor.removeAttribute('open');
+    });
+  }
+
   function buildQuery(state) {
     var params = new URLSearchParams();
     Object.keys(state).forEach(function (key) {
@@ -55,10 +91,29 @@
   // valor EFETIVO depois de um clique — a mesma dimensão é compartilhada de propósito (§21 da
   // correção): clique substitui temporariamente o valor do dropdown, nunca os dois coexistem.
   function sincronizarFormularioTopo(state) {
-    var empresaSel = document.querySelector('select[name="empresa"]');
-    var setorSel = document.querySelector('select[name="setor"]');
+    var form = document.querySelector('[data-pa-form-filtros]') || document;
+    var empresaSel = form.querySelector('select[name="empresa"]');
+    var setorSel = form.querySelector('select[name="setor"]');
+    var gestorCampo = form.querySelector('input[data-pa-campo-gestor]');
     if (empresaSel && empresaSel.value !== state.empresa) empresaSel.value = state.empresa;
     if (setorSel && setorSel.value !== state.setor) setorSel.value = state.setor;
+    // Gestor (Etapa B): escolhido na aba Integração, mas a barra global o leva junto ao trocar período/filtros.
+    if (gestorCampo && gestorCampo.value !== state.gestor) gestorCampo.value = state.gestor;
+  }
+
+  // Gestor na URL (Etapa B): como `aba`, é preservado ao recarregar/compartilhar. replaceState — trocar o Gestor
+  // atualiza dados por AJAX e não cria entrada de histórico.
+  function sincronizarGestorNaUrl(gestor) {
+    var url = new URL(window.location.href);
+    if (gestor) {
+      url.searchParams.set('gestor', gestor);
+    } else {
+      url.searchParams.delete('gestor');
+    }
+    var destino = url.pathname + url.search + url.hash;
+    if (destino !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.replaceState(window.history.state, '', destino);
+    }
   }
 
   function mostrarErro(mensagem) {
@@ -80,9 +135,90 @@
     if (el) el.style.display = 'none';
   }
 
+  // ---- Abas (readequação de UI, Etapa A — 2026-11) -------------------------------------------------------------
+  // O servidor renderiza todos os painéis e marca o ativo (?aba=, com whitelist e permissão). Aqui só se alterna
+  // a visibilidade. Troca feita pelo usuário = history.pushState (Voltar/Avançar funcionam); restauração via
+  // popstate e atualizações AJAX não criam entradas. Só o parâmetro `aba` vai para a URL — o estado interativo
+  // continua fora dela (§7).
+  var ABA_PADRAO = 'visao-geral';
+
+  function abaExiste(slug) {
+    return !!document.getElementById('pa-aba-' + slug);
+  }
+
+  function abaDaUrl() {
+    var slug = new URLSearchParams(window.location.search).get('aba') || ABA_PADRAO;
+    return abaExiste(slug) ? slug : ABA_PADRAO;
+  }
+
+  function urlComAba(slug) {
+    var url = new URL(window.location.href);
+    if (slug === ABA_PADRAO) {
+      url.searchParams.delete('aba');
+    } else {
+      url.searchParams.set('aba', slug);
+    }
+    return url.pathname + url.search + url.hash;
+  }
+
+  function registrarHistorico(slug) {
+    if (abaDaUrl() === slug) return; // sem entrada duplicada
+    window.history.pushState({ paAba: slug }, '', urlComAba(slug));
+  }
+
+  // Formulários do topo (dashboard.php) levam a aba atual ao recarregar a página com outro período/filtro.
+  function sincronizarCamposAba(slug) {
+    document.querySelectorAll('input[data-pa-campo-aba]').forEach(function (campo) {
+      campo.value = slug;
+    });
+  }
+
+  // Celular: a faixa de abas rola sozinha; a aba ativa fica visível sem mover a página na vertical.
+  function centralizarAba(aba) {
+    var faixa = aba.closest('.pa-abas-rolagem');
+    if (!faixa || faixa.scrollWidth <= faixa.clientWidth) return;
+    var deslocamento = aba.getBoundingClientRect().left - faixa.getBoundingClientRect().left;
+    faixa.scrollLeft = Math.max(0, faixa.scrollLeft + deslocamento - (faixa.clientWidth - aba.offsetWidth) / 2);
+  }
+
+  // Leva a faixa de abas para o topo visível — descontando o cabeçalho do AppShell e a barra de filtros quando ela está
+  // fixa (desktop) — e põe o foco na aba aberta (leitor de tela anuncia a troca).
+  function rolarParaAbas(slug) {
+    var faixa = document.querySelector('.pa-abas-rolagem');
+    var aba = document.getElementById('pa-aba-' + slug);
+    if (!faixa) return;
+    var desconto = 16;
+    var cabecalho = document.querySelector('[data-app-header]');
+    var barra = document.querySelector('[data-pa-filtros]');
+    if (cabecalho) desconto += cabecalho.offsetHeight;
+    if (barra && window.getComputedStyle(barra).position === 'sticky') desconto += barra.offsetHeight + 8;
+    window.scrollTo({ top: Math.max(0, faixa.getBoundingClientRect().top + window.pageYOffset - desconto), behavior: 'smooth' });
+    if (aba) aba.focus({ preventScroll: true });
+  }
+
+  function ativarAba(slug, modoHistorico) {
+    var container = getContainer();
+    if (!container || !abaExiste(slug)) slug = ABA_PADRAO;
+    if (!container) return;
+    container.querySelectorAll('[data-pa-aba-link]').forEach(function (aba) {
+      var ativa = aba.getAttribute('data-pa-aba-link') === slug;
+      aba.setAttribute('aria-selected', ativa ? 'true' : 'false');
+      aba.setAttribute('tabindex', ativa ? '0' : '-1');
+      if (ativa) centralizarAba(aba);
+    });
+    container.querySelectorAll('[data-pa-painel]').forEach(function (painel) {
+      painel.hidden = painel.getAttribute('data-pa-painel') !== slug;
+    });
+    container.dataset.paAba = slug;
+    sincronizarCamposAba(slug);
+    if (modoHistorico === 'push') registrarHistorico(slug);
+  }
+
   // Uma única chamada por interação (§42): o backend devolve o bloco de resultado inteiro já
   // renderizado (mesmo partial da carga normal da página), o front só troca o innerHTML.
-  function atualizar(patch) {
+  // opcoes.historico === 'push': a resposta abriu outra aba por ação do usuário (ex.: barra de
+  // Admissões/Desligamentos -> Colaboradores) e isso entra no histórico do navegador.
+  function atualizar(patch, opcoes) {
     var container = getContainer();
     if (!container) return;
     var state = readState(container);
@@ -113,8 +249,15 @@
         var novoContainer = temp.firstElementChild;
         if (!novoContainer) return;
         atual.parentNode.replaceChild(novoContainer, atual);
+        aplicarColunas(novoContainer);
         limparErro();
         sincronizarFormularioTopo(readState(novoContainer));
+        var abaNova = novoContainer.dataset.paAba || ABA_PADRAO;
+        sincronizarCamposAba(abaNova);
+        var abaNovaEl = novoContainer.querySelector('[data-pa-aba-link][aria-selected="true"]');
+        if (abaNovaEl) centralizarAba(abaNovaEl);
+        if (opcoes && opcoes.historico === 'push') registrarHistorico(abaNova);
+        if (opcoes && opcoes.gestorNaUrl) sincronizarGestorNaUrl(novoContainer.dataset.paGestor || '');
       })
       .catch(function () {
         // Preserva o estado visual anterior (§41) — nunca zera KPIs nem limpa a página.
@@ -133,9 +276,19 @@
     if (dimensao === 'contexto_lista') {
       var mesAlvo = mesEvento || '';
       var jaAtivo = state.contexto_lista === valor && state.mes_evento === mesAlvo;
-      atualizar(jaAtivo
-        ? { contexto_lista: 'ativos', mes_evento: '', pagina: '1' }
-        : { contexto_lista: valor, mes_evento: mesAlvo, pagina: '1' });
+      if (jaAtivo) {
+        atualizar({ contexto_lista: 'ativos', mes_evento: '', pagina: '1' });
+        return;
+      }
+      // Admissões/Desligamentos de um mês abrem a aba Colaboradores já filtrada — só quando ela existe
+      // (admin/RH). Viewer não tem a aba nem a lista nominal: o filtro é aplicado e ele fica onde está.
+      var patchLista = { contexto_lista: valor, mes_evento: mesAlvo, pagina: '1' };
+      if (abaExiste('colaboradores')) {
+        patchLista.aba = 'colaboradores';
+        atualizar(patchLista, { historico: 'push' });
+      } else {
+        atualizar(patchLista);
+      }
       return;
     }
 
@@ -146,6 +299,34 @@
   }
 
   document.addEventListener('click', function (evento) {
+    fecharSeletoresDeColunas(evento.target); // clique fora do seletor "Colunas" fecha o painel
+    if (evento.target.closest('[data-pa-colunas-restaurar]')) {
+      evento.preventDefault();
+      colunasEscolhidas = {};
+      aplicarColunas(getContainer());
+      return;
+    }
+
+    var linkAba = evento.target.closest('[data-pa-aba-link]');
+    if (linkAba) {
+      // Ctrl/Cmd/Shift/botão do meio: deixa o navegador abrir o link real (?aba=...) em outra aba/janela.
+      if (evento.button !== 0 || evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return;
+      evento.preventDefault();
+      ativarAba(linkAba.getAttribute('data-pa-aba-link'), 'push');
+      return;
+    }
+
+    // Etapa D: KPIs, Pontos de Atenção e atalhos levam à aba do assunto (link real ?aba= sem JS / com modificadores).
+    var irAba = evento.target.closest('[data-pa-ir-aba]');
+    if (irAba) {
+      var destinoAba = irAba.getAttribute('data-pa-ir-aba');
+      if (evento.button !== 0 || evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey || !abaExiste(destinoAba)) return;
+      evento.preventDefault();
+      ativarAba(destinoAba, 'push');
+      rolarParaAbas(destinoAba);
+      return;
+    }
+
     var elementoClique = evento.target.closest('[data-pa-dimensao]');
     if (elementoClique) {
       evento.preventDefault();
@@ -177,7 +358,9 @@
       return;
     }
 
-    var linkPagina = evento.target.closest('[data-pa-pagina]');
+    // Só links REAIS de paginação: o próprio #pa-resultado também carrega data-pa-pagina (estado), e o seletor antigo
+    // `[data-pa-pagina]` capturava qualquer clique dentro dele (inclusive "Exportar CSV") — correção 2026-11.
+    var linkPagina = evento.target.closest('[data-pa-paginacao] a[data-pa-pagina]');
     if (linkPagina && !linkPagina.classList.contains('pointer-events-none')) {
       evento.preventDefault();
       atualizar({ pagina: linkPagina.getAttribute('data-pa-pagina') });
@@ -187,6 +370,47 @@
   // Ativação por teclado (Enter/Espaço) para os elementos de gráfico clicáveis — role="button" +
   // tabindex="0" já dão foco (§24); navegador não ativa esses elementos sozinho com Enter/Espaço
   // por não serem <button>/<a> nativos.
+  // Teclado nas abas (padrão WAI-ARIA, ativação manual): setas/Home/End movem o foco; Enter (nativo do link) ou
+  // Espaço ativam. Assim navegar com as setas não enche o histórico do navegador.
+  document.addEventListener('keydown', function (evento) {
+    var aba = evento.target.closest ? evento.target.closest('[data-pa-aba-link]') : null;
+    if (!aba) return;
+    var abas = Array.prototype.slice.call(aba.parentNode.querySelectorAll('[data-pa-aba-link]'));
+    var i = abas.indexOf(aba);
+    var destino = null;
+    if (evento.key === 'ArrowRight') destino = abas[(i + 1) % abas.length];
+    else if (evento.key === 'ArrowLeft') destino = abas[(i - 1 + abas.length) % abas.length];
+    else if (evento.key === 'Home') destino = abas[0];
+    else if (evento.key === 'End') destino = abas[abas.length - 1];
+    else if (evento.key === ' ') {
+      evento.preventDefault();
+      ativarAba(aba.getAttribute('data-pa-aba-link'), 'push');
+      return;
+    }
+    if (destino) {
+      evento.preventDefault();
+      destino.focus();
+    }
+  });
+
+  window.addEventListener('popstate', function () {
+    if (getContainer()) ativarAba(abaDaUrl(), 'nenhum');
+  });
+
+  // Na carga: se a URL pede uma aba que o servidor não abriu (inexistente, ou "colaboradores" para quem não tem a
+  // lista nominal), alinha a URL à aba realmente exibida — replaceState, sem criar entrada no histórico.
+  aplicarColunas(getContainer());
+
+  (function normalizarUrlDaAba() {
+    var container = getContainer();
+    var ativaNaCarga = container ? container.querySelector('[data-pa-aba-link][aria-selected="true"]') : null;
+    if (ativaNaCarga) centralizarAba(ativaNaCarga);
+    var pedida = new URLSearchParams(window.location.search).get('aba');
+    if (!container || pedida === null) return;
+    var exibida = container.dataset.paAba || ABA_PADRAO;
+    if (pedida !== exibida) window.history.replaceState(window.history.state, '', urlComAba(exibida));
+  })();
+
   document.addEventListener('keydown', function (evento) {
     if (evento.key !== 'Enter' && evento.key !== ' ') return;
     var elementoClique = evento.target.closest('[data-pa-dimensao]');
@@ -199,10 +423,92 @@
     );
   });
 
+  // Esc fecha o seletor "Colunas" e devolve o foco ao botão.
+  document.addEventListener('keydown', function (evento) {
+    if (evento.key !== 'Escape') return;
+    var aberto = document.querySelector('[data-pa-colunas][open]');
+    if (!aberto) return;
+    aberto.removeAttribute('open');
+    var botao = aberto.querySelector('summary');
+    if (botao) botao.focus();
+  });
+
   document.addEventListener('change', function (evento) {
+    if (evento.target && evento.target.matches && evento.target.matches('input[data-pa-coluna-opcao]')) {
+      colunasEscolhidas[evento.target.value] = evento.target.checked;
+      aplicarColunas(getContainer());
+      return;
+    }
     if (evento.target && evento.target.name === 'por_pagina' && evento.target.closest('[data-pa-form-por-pagina]')) {
       evento.preventDefault();
       atualizar({ por_pagina: evento.target.value, pagina: '1' });
+      return;
+    }
+    // Gestor (aba Integração): mesma atualização AJAX dos demais filtros; só o bloco Integração usa o valor.
+    if (evento.target && evento.target.matches && evento.target.matches('[data-pa-gestor-select]')) {
+      evento.preventDefault();
+      atualizar({ gestor: evento.target.value }, { gestorNaUrl: true });
     }
   });
+
+  // ---- Barra global de filtros (Etapa B — 2026-11) -----------------------------------------------------------
+  // Período: modalidades simples continuam enviando na hora; "Mês específico", "Ano específico" e "Intervalo
+  // personalizado" mostram só os próprios campos + Aplicar. Campos de modalidades inativas ficam `disabled` (não vão
+  // para a URL). Nenhuma data é calculada aqui — o servidor (resolverPeriodo) continua sendo a única fonte.
+  (function configurarBarraDeFiltros() {
+    var form = document.querySelector('[data-pa-form-filtros]');
+    if (!form) return;
+    var seletor = form.querySelector('[data-pa-periodo-select]');
+    var aplicar = form.querySelector('[data-pa-aplicar]');
+    if (!seletor) return;
+    var comCampos = (seletor.getAttribute('data-pa-modalidades-com-campos') || '').split(' ');
+
+    function aplicarModalidade(valor, focar) {
+      form.querySelectorAll('[data-pa-periodo-extra]').forEach(function (grupo) {
+        var ativo = grupo.getAttribute('data-pa-periodo-extra').split(' ').indexOf(valor) !== -1;
+        grupo.hidden = !ativo;
+        grupo.querySelectorAll('input, select').forEach(function (campo) {
+          campo.disabled = !ativo;
+          campo.required = ativo;
+        });
+      });
+      if (aplicar) aplicar.hidden = comCampos.indexOf(valor) === -1;
+      if (focar) {
+        var primeiro = form.querySelector('[data-pa-periodo-extra]:not([hidden]) select, [data-pa-periodo-extra]:not([hidden]) input');
+        if (primeiro) primeiro.focus();
+      }
+    }
+
+    aplicarModalidade(seletor.value, false);
+
+    // Voltar/Avançar: o navegador restaura a página do cache (bfcache) com os controles no ÚLTIMO valor escolhido —
+    // não no estado que a página mostra. reset() devolve os valores renderizados pelo servidor (os mesmos da URL e
+    // dos dados); Empresa/Setor/Gestor são então alinhados ao estado do resultado (que pode ter mudado por AJAX).
+    window.addEventListener('pageshow', function () {
+      form.reset();
+      var container = getContainer();
+      if (container) {
+        sincronizarFormularioTopo(readState(container));
+        sincronizarCamposAba(container.dataset.paAba || ABA_PADRAO);
+      }
+      aplicarModalidade(seletor.value, false);
+    });
+
+    seletor.addEventListener('change', function () {
+      var precisaCampos = comCampos.indexOf(seletor.value) !== -1;
+      aplicarModalidade(seletor.value, precisaCampos);
+      if (!precisaCampos) form.submit();
+    });
+  })();
+
+  // Barra fixa (desktop): o topo acompanha a altura REAL do cabeçalho do AppShell, nunca um valor fixo arbitrário.
+  (function medirCabecalho() {
+    var cabecalho = document.querySelector('[data-app-header]');
+    if (!cabecalho) return;
+    var aplicarAltura = function () {
+      document.documentElement.style.setProperty('--pa-topo-cabecalho', cabecalho.offsetHeight + 'px');
+    };
+    aplicarAltura();
+    window.addEventListener('resize', aplicarAltura);
+  })();
 })();

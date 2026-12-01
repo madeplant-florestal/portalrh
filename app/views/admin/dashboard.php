@@ -33,27 +33,89 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
       'descricao' => 'Dashboard executivo do RH — Headcount, Turnover, Admissões, Desligamentos e Vagas',
   ]) ?>
 
-  <!-- A — Filtros: período, empresa, setor e comparativo -->
-  <section class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <form method="get" class="flex flex-wrap items-center gap-2">
-        <select name="periodo" data-autosubmit="1" class="rounded-ds-md border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-text-primary shadow-sm outline-none focus:border-focus focus:ring-2 focus:ring-primary-100">
+  <?php
+    // Etapa B (2026-11): barra GLOBAL única de filtros. Mesmos parâmetros de sempre (periodo, mes, ano, data_inicio,
+    // data_fim, comparativo, empresa, setor) e o MESMO AdminController::resolverPeriodo() — só a apresentação muda.
+    // Campos extras de período aparecem só na modalidade que os usa; com JavaScript, os inativos ficam `disabled`
+    // (não vão para a URL). Sem JavaScript, o botão Aplicar fica sempre visível e o formulário continua funcionando.
+    // O Gestor saiu daqui (vale só para Integração): fica na aba Integração e é preservado aqui como campo oculto.
+    $modalidadesComCampos = ['mes', 'ano_especifico', 'personalizado'];
+    $hojeFiltro = DateHelper::hojeOperacional();
+    $mesCampo = $periodoParams['mes'] !== '' ? (int)$periodoParams['mes'] : (int)$hojeFiltro->format('n');
+    $anoCampo = $periodoParams['ano'] !== '' ? $periodoParams['ano'] : $hojeFiltro->format('Y');
+    $grupoAtivo = static fn(string $grupo): bool => in_array($periodoSelecionado, explode(' ', $grupo), true);
+    $nomesMeses = [1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril', 5 => 'Maio', 6 => 'Junho',
+        7 => 'Julho', 8 => 'Agosto', 9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro'];
+  ?>
+  <p class="pa-sync" data-pa-sync>
+    <span class="pa-sync-ponto" aria-hidden="true"></span>
+    <?php if (!empty($ultimaSincronizacao)): ?>
+      METADADOS atualizado em <strong><?= Security::e($ultimaSincronizacao) ?></strong>
+    <?php else: ?>
+      Última atualização do METADADOS: <strong>—</strong>
+    <?php endif; ?>
+  </p>
+
+  <!-- A — Barra global de filtros: período, comparativo, empresa e setor -->
+  <section class="pa-filtros" data-pa-filtros aria-label="Filtros do People Analytics">
+    <form method="get" class="pa-filtros-form" data-pa-form-filtros>
+      <label class="pa-campo">
+        <span class="pa-campo-rotulo">Período</span>
+        <select name="periodo" class="pa-controle" data-pa-periodo-select
+                data-pa-modalidades-com-campos="<?= Security::e(implode(' ', $modalidadesComCampos)) ?>">
           <?php foreach ($periodos as $chave => $label): ?>
             <option value="<?= Security::e($chave) ?>" <?= $periodoSelecionado === $chave ? 'selected' : '' ?>><?= Security::e($label) ?></option>
           <?php endforeach; ?>
         </select>
-        <select name="comparativo" data-autosubmit="1" aria-label="Comparar com" class="rounded-ds-md border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-text-primary shadow-sm outline-none focus:border-focus focus:ring-2 focus:ring-primary-100">
+      </label>
+
+      <div class="pa-periodo-extra" data-pa-periodo-extra="mes"<?= $grupoAtivo('mes') ? '' : ' hidden' ?>>
+        <label class="pa-campo pa-campo--estreito">
+          <span class="pa-campo-rotulo">Mês</span>
+          <select name="mes" class="pa-controle">
+            <?php foreach ($nomesMeses as $m => $nomeMes): ?>
+              <option value="<?= $m ?>" <?= $mesCampo === $m ? 'selected' : '' ?>><?= Security::e($nomeMes) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+      </div>
+      <div class="pa-periodo-extra" data-pa-periodo-extra="mes ano_especifico"<?= $grupoAtivo('mes ano_especifico') ? '' : ' hidden' ?>>
+        <label class="pa-campo pa-campo--estreito">
+          <span class="pa-campo-rotulo">Ano</span>
+          <input type="number" name="ano" min="2015" max="2100" inputmode="numeric" value="<?= Security::e($anoCampo) ?>" class="pa-controle">
+        </label>
+      </div>
+      <div class="pa-periodo-extra" data-pa-periodo-extra="personalizado"<?= $grupoAtivo('personalizado') ? '' : ' hidden' ?>>
+        <label class="pa-campo pa-campo--estreito">
+          <span class="pa-campo-rotulo">De</span>
+          <input type="date" name="data_inicio" value="<?= Security::e($periodoParams['data_inicio']) ?>" class="pa-controle">
+        </label>
+        <label class="pa-campo pa-campo--estreito">
+          <span class="pa-campo-rotulo">Até</span>
+          <input type="date" name="data_fim" value="<?= Security::e($periodoParams['data_fim']) ?>" class="pa-controle">
+        </label>
+      </div>
+
+      <label class="pa-campo pa-campo--largo">
+        <span class="pa-campo-rotulo">Comparar com</span>
+        <select name="comparativo" data-autosubmit="1" class="pa-controle">
           <?php foreach ($comparativos as $chave => $label): ?>
-            <option value="<?= Security::e($chave) ?>" <?= $comparativoSelecionado === $chave ? 'selected' : '' ?>>Comparar: <?= Security::e($label) ?></option>
+            <option value="<?= Security::e($chave) ?>" <?= $comparativoSelecionado === $chave ? 'selected' : '' ?>><?= Security::e($label) ?></option>
           <?php endforeach; ?>
         </select>
-        <select name="empresa" data-autosubmit="1" class="rounded-ds-md border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-text-primary shadow-sm outline-none focus:border-focus focus:ring-2 focus:ring-primary-100">
+      </label>
+      <label class="pa-campo">
+        <span class="pa-campo-rotulo">Empresa</span>
+        <select name="empresa" data-autosubmit="1" class="pa-controle">
           <option value="">Todas as empresas</option>
           <?php foreach ($opcoesFiltro['empresas'] as $empresa): ?>
             <option value="<?= Security::e($empresa['codigo_empresa']) ?>" <?= $filtrosSelecionados['empresa'] === $empresa['codigo_empresa'] ? 'selected' : '' ?>><?= Security::e($empresa['empresa'] ?? $empresa['codigo_empresa']) ?></option>
           <?php endforeach; ?>
         </select>
-        <select name="setor" data-autosubmit="1" class="rounded-ds-md border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-text-primary shadow-sm outline-none focus:border-focus focus:ring-2 focus:ring-primary-100">
+      </label>
+      <label class="pa-campo">
+        <span class="pa-campo-rotulo">Setor</span>
+        <select name="setor" data-autosubmit="1" class="pa-controle">
           <option value="">Todos os setores</option>
           <?php foreach ($opcoesFiltro['setores'] as $setor): ?>
             <option value="<?= Security::e($setor['codigo_setor']) ?>" <?= $filtrosSelecionados['setor'] === $setor['codigo_setor'] ? 'selected' : '' ?>><?= Security::e($setor['nome'] ?? $setor['codigo_setor']) ?></option>
@@ -62,79 +124,18 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
                informado" precisa ser selecionável, nunca escondido (§17 da correção de 2026-09). -->
           <option value="__sem_setor__" <?= $filtrosSelecionados['setor'] === '__sem_setor__' ? 'selected' : '' ?>>Setor não informado</option>
         </select>
-        <?php if (!empty($opcoesFiltro['gestores'])): ?>
-        <select name="gestor" data-autosubmit="1" aria-label="Gestor" class="rounded-ds-md border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-text-primary shadow-sm outline-none focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todos os gestores</option>
-          <?php foreach ($opcoesFiltro['gestores'] as $g): ?>
-            <option value="<?= (int)$g['id'] ?>" <?= $filtrosSelecionados['gestor'] === (string)$g['id'] ? 'selected' : '' ?>><?= Security::e($g['nome']) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <?php endif; ?>
-        <!-- Preserva mês/ano/intervalo personalizado ao trocar empresa/setor/comparativo pelo formulário acima. -->
-        <input type="hidden" name="mes" value="<?= Security::e($periodoParams['mes']) ?>">
-        <input type="hidden" name="ano" value="<?= Security::e($periodoParams['ano']) ?>">
-        <input type="hidden" name="data_inicio" value="<?= Security::e($periodoParams['data_inicio']) ?>">
-        <input type="hidden" name="data_fim" value="<?= Security::e($periodoParams['data_fim']) ?>">
-      </form>
-      <p class="text-[11px] text-text-muted">Última atualização do METADADOS<br><strong class="text-[12px] font-semibold text-text-secondary"><?= !empty($ultimaSincronizacao) ? Security::e($ultimaSincronizacao) : '—' ?></strong></p>
-    </div>
+      </label>
 
-    <details class="mt-2.5" <?= in_array($periodoSelecionado, ['mes', 'ano_especifico', 'personalizado'], true) ? 'open' : '' ?>>
-      <summary class="cursor-pointer text-xs font-semibold text-primary-700">Período específico ou personalizado</summary>
-      <div class="mt-2 flex flex-wrap gap-3">
-        <form method="get" class="flex items-end gap-1.5 rounded-ds-md bg-background p-2">
-          <input type="hidden" name="periodo" value="mes">
-          <input type="hidden" name="empresa" value="<?= Security::e($filtrosSelecionados['empresa']) ?>">
-          <input type="hidden" name="setor" value="<?= Security::e($filtrosSelecionados['setor']) ?>">
-          <input type="hidden" name="gestor" value="<?= Security::e($filtrosSelecionados['gestor']) ?>">
-          <input type="hidden" name="comparativo" value="<?= Security::e($comparativoSelecionado) ?>">
-          <label class="text-[11px] text-text-secondary">Mês<br>
-            <?php
-              $nomesMeses = [1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril', 5 => 'Maio', 6 => 'Junho',
-                  7 => 'Julho', 8 => 'Agosto', 9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro'];
-            ?>
-            <select name="mes" class="rounded-ds-md border border-border bg-surface px-2 py-1 text-sm">
-              <?php foreach ($nomesMeses as $m => $nomeMes): ?>
-                <option value="<?= $m ?>" <?= (int)$periodoParams['mes'] === $m ? 'selected' : '' ?>><?= Security::e($nomeMes) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </label>
-          <label class="text-[11px] text-text-secondary">Ano<br>
-            <input type="number" name="ano" min="2015" max="2100" value="<?= Security::e($periodoParams['ano'] !== '' ? $periodoParams['ano'] : DateHelper::hojeOperacional()->format('Y')) ?>" class="w-20 rounded-ds-md border border-border bg-surface px-2 py-1 text-sm">
-          </label>
-          <button type="submit" class="rounded-ds-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white">Aplicar mês</button>
-        </form>
+      <button type="submit" class="pa-aplicar" data-pa-aplicar>Aplicar</button>
 
-        <form method="get" class="flex items-end gap-1.5 rounded-ds-md bg-background p-2">
-          <input type="hidden" name="periodo" value="ano_especifico">
-          <input type="hidden" name="empresa" value="<?= Security::e($filtrosSelecionados['empresa']) ?>">
-          <input type="hidden" name="setor" value="<?= Security::e($filtrosSelecionados['setor']) ?>">
-          <input type="hidden" name="gestor" value="<?= Security::e($filtrosSelecionados['gestor']) ?>">
-          <input type="hidden" name="comparativo" value="<?= Security::e($comparativoSelecionado) ?>">
-          <label class="text-[11px] text-text-secondary">Ano específico<br>
-            <input type="number" name="ano" min="2015" max="2100" value="<?= Security::e($periodoParams['ano'] !== '' ? $periodoParams['ano'] : DateHelper::hojeOperacional()->format('Y')) ?>" class="w-24 rounded-ds-md border border-border bg-surface px-2 py-1 text-sm">
-          </label>
-          <button type="submit" class="rounded-ds-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white">Aplicar ano</button>
-        </form>
+      <!-- Gestor (só Integração/Onboarding, selecionado na aba Integração) e aba atual: preservados ao trocar período/filtros. -->
+      <input type="hidden" name="gestor" value="<?= Security::e($filtrosSelecionados['gestor']) ?>" data-pa-campo-gestor="1">
+      <input type="hidden" name="aba" value="<?= Security::e($abaSelecionada ?? 'visao-geral') ?>" data-pa-campo-aba="1">
+    </form>
+  </section>
 
-        <form method="get" class="flex items-end gap-1.5 rounded-ds-md bg-background p-2">
-          <input type="hidden" name="periodo" value="personalizado">
-          <input type="hidden" name="empresa" value="<?= Security::e($filtrosSelecionados['empresa']) ?>">
-          <input type="hidden" name="setor" value="<?= Security::e($filtrosSelecionados['setor']) ?>">
-          <input type="hidden" name="gestor" value="<?= Security::e($filtrosSelecionados['gestor']) ?>">
-          <input type="hidden" name="comparativo" value="<?= Security::e($comparativoSelecionado) ?>">
-          <label class="text-[11px] text-text-secondary">De<br>
-            <input type="date" name="data_inicio" value="<?= Security::e($periodoParams['data_inicio']) ?>" class="rounded-ds-md border border-border bg-surface px-2 py-1 text-sm">
-          </label>
-          <label class="text-[11px] text-text-secondary">Até<br>
-            <input type="date" name="data_fim" value="<?= Security::e($periodoParams['data_fim']) ?>" class="rounded-ds-md border border-border bg-surface px-2 py-1 text-sm">
-          </label>
-          <button type="submit" class="rounded-ds-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white">Aplicar intervalo</button>
-        </form>
-      </div>
-    </details>
-
-    <p class="mt-2.5 border-t border-border pt-2 text-[11px] leading-snug text-text-secondary">
+  <div class="-mt-2 space-y-1">
+    <p class="text-[11px] leading-snug text-text-secondary">
       <strong class="text-text-primary"><?= Security::e($fmtData($periodoInicio)) ?> a <?= Security::e($fmtData($periodoFim)) ?></strong>
       <?php if ($painel !== null): ?>
         · comparando com <strong class="text-text-primary"><?= Security::e($comparativos[$comparativoSelecionado]) ?></strong> (<?= Security::e($fmtData($painel['comparativo']['periodo']['inicio'])) ?> a <?= Security::e($fmtData($painel['comparativo']['periodo']['fim'])) ?>)
@@ -142,9 +143,9 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
       · Turnover = desligados ÷ colaboradores no período × 100 · Empresa/Setor usam códigos oficiais do METADADOS
     </p>
     <?php if ($painel !== null && $painel['vagas']['empresa_sem_correspondencia']): ?>
-      <p class="mt-1 text-[11px] font-medium text-warning">A Empresa selecionada ainda não tem correspondência no catálogo local de Empresas — Vagas Abertas fica zerada em vez de mostrar o total geral.</p>
+      <p class="text-[11px] font-medium text-warning">A Empresa selecionada ainda não tem correspondência no catálogo local de Empresas — Vagas Abertas fica zerada em vez de mostrar o total geral.</p>
     <?php endif; ?>
-  </section>
+  </div>
 
   <?php include __DIR__ . '/partials/dashboard/resultado.php'; ?>
 </div>

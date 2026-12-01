@@ -162,10 +162,19 @@ try {
     $check(str_contains($conteudoResultado, 'Entrevistas de Desligamento'), '(26) Seção "Entrevistas de Desligamento" presente no partial de resultado do People Analytics');
     $check(str_contains($conteudoResultado, 'Motivo apontado na entrevista'), '(27) "Motivo apontado na entrevista" presente, rotulado distinto de "Desligamentos por Motivo"');
     $check(!str_contains($conteudoResultado, 'Nota média da avaliação de experiência'), '(28) "Nota média da avaliação de experiência" (Avaliação 45/90, ainda não implementada) NÃO aparece — nenhum placeholder foi criado (§11 da Etapa 3)');
+    // Readequação de UI, Etapa A (2026-11): a rolagem única virou abas; Etapa C (2026-11): na aba "Turnover e
+    // desligamentos", Entrevistas de Desligamento fica logo depois do motivo FORMAL (para comparar as duas fontes) e
+    // Faixa Etária está na linha de cards antes delas; Recrutamento e Seleção tem aba própria, em seguida.
+    $posTurnover = strpos($conteudoResultado, "\$abrirPainelAba('turnover')");
+    $posRecrut = strpos($conteudoResultado, "\$abrirPainelAba('recrutamento')");
+    $posMotivoFormal = strpos($conteudoResultado, '>Desligamentos por Motivo</h2>');
+    $posEntrevistas = strpos($conteudoResultado, '>Entrevistas de Desligamento</h2>');
+    $posFaixa = strpos($conteudoResultado, '>Desligamentos por Faixa Etária</h2>');
     $check(
-        strpos($conteudoResultado, 'Recrutamento e Seleção') < strpos($conteudoResultado, 'Entrevistas de Desligamento')
-            && strpos($conteudoResultado, 'Entrevistas de Desligamento') < strpos($conteudoResultado, "\$secaoDivisor('Dados complementares')"),
-        '(29) Ordem narrativa: Recrutamento e Seleção → Entrevistas de Desligamento → Dados complementares (§22 da Etapa 3)'
+        $posTurnover !== false && $posRecrut !== false && $posMotivoFormal !== false && $posEntrevistas !== false && $posFaixa !== false
+            && $posTurnover < $posFaixa && $posFaixa < $posMotivoFormal && $posMotivoFormal < $posEntrevistas && $posEntrevistas < $posRecrut
+            && $posRecrut < strpos($conteudoResultado, "\$secaoDivisor('Recrutamento e Seleção')"),
+        '(29) Organização por abas: aba Turnover = … Faixa Etária → Desligamentos por Motivo → Entrevistas de Desligamento; Recrutamento e Seleção na aba própria'
     );
 
     echo $falhas === [] ? "\nPEOPLE_ANALYTICS_RECRUTAMENTO_ENTREVISTA_OK\n" : "\n" . count($falhas) . " verificação(ões) falharam.\n";

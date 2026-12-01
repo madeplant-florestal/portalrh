@@ -82,3 +82,38 @@ Legenda de classificação proposta: **liberável** (já concedível), **bloquea
 `integration_gestor_permissoes_individuais.php` (permissão a permissão, endpoints diretos, combinações, bloqueadas forjadas, Viewer,
 setores, hierarquia), `integration_matriz_permissoes.php`, `unit_permissao_perfil_cobertura.php` (todo código do catálogo tem decisão),
 `tests/matriz-permissoes*.spec.js` (Playwright).
+
+## 7. Etapa E (2026-12) — listagem de Colaboradores, escopo e auditoria
+
+**Decisões aprovadas pelo Fabio (escopo da Etapa E, não proibições permanentes):**
+
+- **D1** — a aba Colaboradores do People Analytics (`/admin/dashboard`) e o CSV nominal continuam **só Admin/RH**
+  (`podeVerListaNominal`). O Gestor consulta seus colaboradores em `/admin/colaboradores` (`colaboradores.visualizar` +
+  `usuario_setores_gerenciados`). Motivo: a listagem e o CSV usam `paginateExecutivo`/`listarExecutivo`, que não recebem
+  conjunto de setores, e os indicadores da mesma tela não têm escopo setorial.
+- **D2** — toda alteração de `usuario_setores_gerenciados` é auditada em `auditoria_usuarios`, **só** em
+  `UsuarioSetoresGerenciadosService::definirSetoresGerenciados()` (o controller não registra de novo):
+  `setores_gerenciados_update` (dentro da transação — rollback/falha nunca deixa registro de sucesso),
+  `setores_gerenciados_update_falha` (após o rollback) e `blocked_setores_gerenciados_update` (seleção recusada).
+  Detalhes = setores antes/depois (códigos oficiais); ator, alvo, IP e `created_at`. CSRF inválido não chega ao service.
+- **D3** — aviso administrativo na tela do usuário (Admin e RH) quando um **Gestor** tem permissões operacionais setoriais
+  e nenhum Setor gerenciado (`UsuarioSetoresGerenciadosService::permissoesSemEscopo()`). Só diagnóstico: nada é revogado.
+- **D4** — o CSV mantém as 12 colunas, filtros, permissões e endpoint, independentemente do seletor visual de colunas.
+- **D5** — `VIEWER_LEGADO_TRANSITORIO` continua `true`; mudar exige antes auditar os usuários reais de produção.
+- **D6** — diagnóstico somente leitura de produção:
+  `database/diagnosticos/2026-12-01-permissoes-gestor-escopo-diagnostico.sql`.
+
+**Correção de um achado da auditoria E1:** Gestor com `colaboradores.visualizar` e **sem** Setor gerenciado não recebe 403
+em `/admin/colaboradores` — o perfil Gestor resolve escopo `SETORES` vazio e a tela abre com **lista vazia** (o 403 de
+`semAutorizacao()` vale para quem não tem escopo nenhum). Comportamento seguro e preservado; o aviso D3 explica ao Admin.
+
+**Diretriz administrativa registrada para a revisão futura (NÃO implementada na Etapa E):** o perfil deixa de ser um teto
+definitivo. Perfil = configuração funcional e modelo recomendado; Permissão = operação autorizada pelo Admin; Escopo =
+dados/registros acessíveis; Autoridade = quem administra usuários e concede acessos; Auditoria = rastreabilidade de
+concessões e mudanças de escopo. Uma permissão concedida pelo Admin deve ter efeito real, dentro da abrangência autorizada.
+A revisão de `PermissaoPerfilPolicy`, da matriz e dos endpoints (`requireRole` que barram permissões concedidas) é uma
+etapa própria, com plano e aprovação. Independências que continuam valendo: `colaboradores.visualizar` não libera
+dashboards; `dashboard.visualizar` não libera dados nominais.
+
+Testes: `tests/php/integration_etapa_e_escopo_gestor.php` (autorização/escopo/auditoria) e
+`tests/people-analytics-colunas.spec.js` (interface de colunas) — separados de propósito.

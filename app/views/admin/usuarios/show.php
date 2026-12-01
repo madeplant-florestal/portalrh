@@ -24,6 +24,15 @@ $podeAlterarPerfil = !empty($podeAlterarPerfil);
   <?php if (!empty($flashSuccess)): ?>
     <div class="mt-4 rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success"><?= Security::e($flashSuccess) ?></div>
   <?php endif; ?>
+  <?php $permissoesSemEscopo = $permissoesSemEscopo ?? []; ?>
+  <?php if ($permissoesSemEscopo !== []): /* Etapa E: diagnóstico só — nenhuma permissão é revogada/alterada automaticamente */ ?>
+    <div class="mt-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-text-primary" role="status" data-escopo-incompleto>
+      <p class="font-semibold text-warning">Configuração de acesso incompleta</p>
+      <p class="mt-1">Este Gestor tem permissões que dependem de escopo setorial, mas nenhum <strong>Setor gerenciado</strong> está configurado. Enquanto isso, essas permissões não liberam nenhum dado (escopo vazio nunca equivale a acesso global).</p>
+      <p class="mt-1">Para ativá-las, marque os setores sob responsabilidade deste usuário em <strong>Setores gerenciados</strong>, nesta página.</p>
+      <p class="mt-1 text-xs text-text-secondary">Permissões afetadas: <?= Security::e(implode(', ', $permissoesSemEscopo)) ?></p>
+    </div>
+  <?php endif; ?>
 
   <!--
     Ajuste "Tela de Usuários + Cobertura Completa de Permissões" (§9-11) + correção de largura:

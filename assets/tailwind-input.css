@@ -334,6 +334,123 @@
   .pa-filtro-chip button { display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 1rem; border-radius: 999px; color: inherit; opacity: 0.75; }
   .pa-filtro-chip button:hover { opacity: 1; background: theme('colors.primary.100'); }
 
+  /* Abas do People Analytics (readequação de UI, Etapa A — 2026-11): links reais (?aba=), estado só por aria-selected,
+     rolagem horizontal própria no celular (a página nunca rola na horizontal). */
+  .pa-abas-rolagem { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .pa-abas-rolagem::-webkit-scrollbar { display: none; }
+  .pa-abas { display: flex; gap: 0.25rem; min-width: max-content; box-shadow: inset 0 -1px 0 theme('colors.border'); }
+  .pa-aba { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; padding: 0.625rem 0.75rem; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 600; color: theme('colors.text-secondary'); text-decoration: none; }
+  .pa-aba:hover { color: theme('colors.text-primary'); }
+  .pa-aba[aria-selected="true"] { color: theme('colors.primary.700'); border-bottom-color: theme('colors.primary.700'); }
+  .pa-aba:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; border-radius: 4px; }
+  .pa-aba-contagem { border-radius: 999px; background: theme('colors.surface-secondary'); color: theme('colors.text-secondary'); padding: 0 0.375rem; font-size: 11px; font-weight: 600; }
+  [data-pa-painel]:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 4px; border-radius: 8px; }
+
+  /* Barra global de filtros do People Analytics (Etapa B — 2026-11). Controles de altura única (2.25rem), rótulo
+     curto acima de cada um. Fixa ao rolar só a partir de 1024px: o topo é a altura REAL do cabeçalho do AppShell,
+     medida pelo JS em --pa-topo-cabecalho (sem altura fixa arbitrária; 4rem é só o valor inicial antes do JS). */
+  .pa-sync { display: inline-flex; align-items: center; gap: 0.5rem; width: fit-content; border: 1px solid theme('colors.border'); border-radius: 999px; background: theme('colors.surface'); padding: 0.25rem 0.75rem; font-size: 12px; color: theme('colors.text-secondary'); }
+  .pa-sync strong { font-weight: 600; color: theme('colors.text-primary'); }
+  .pa-sync-ponto { width: 0.4375rem; height: 0.4375rem; border-radius: 999px; background: theme('colors.success'); flex-shrink: 0; }
+  .pa-filtros { border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-lg'); background: theme('colors.surface'); box-shadow: theme('boxShadow.resting'); padding: 0.75rem; }
+  .pa-filtros-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.625rem; }
+  .pa-campo { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 11rem; min-width: 0; }
+  .pa-campo--estreito { flex: 0 1 9.5rem; }
+  .pa-campo--largo { flex: 1 1 15rem; }
+  .pa-campo-rotulo { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: theme('colors.text-secondary'); }
+  .pa-controle { width: 100%; height: 2.25rem; border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-md'); background: theme('colors.surface'); padding: 0 0.625rem; font-size: 0.875rem; font-weight: 500; color: theme('colors.text-primary'); }
+  .pa-controle:focus { outline: none; border-color: theme('colors.focus'); box-shadow: 0 0 0 2px theme('colors.primary.100'); }
+  .pa-periodo-extra { display: flex; gap: 0.625rem; flex: 0 1 auto; }
+  .pa-periodo-extra[hidden] { display: none; }
+  .pa-aplicar { height: 2.25rem; border-radius: theme('borderRadius.ds-md'); background: theme('colors.primary.700'); padding: 0 1rem; font-size: 0.875rem; font-weight: 600; color: #fff; white-space: nowrap; }
+  .pa-aplicar:hover { background: theme('colors.primary.800'); }
+  .pa-aplicar:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
+  .pa-aplicar[hidden] { display: none; }
+  @media (min-width: 1024px) {
+    /* A faixa de 0.5rem acima da barra (cor do fundo da página) cobre o vão até o cabeçalho: o conteúdo rolando por
+       baixo não "espia" entre os dois. */
+    .pa-filtros { position: sticky; top: calc(var(--pa-topo-cabecalho, 4rem) + 0.5rem); z-index: 30; box-shadow: 0 -0.5rem 0 0 theme('colors.background'), theme('boxShadow.resting'); }
+  }
+  /* `html, body { overflow-x: hidden }` (base) faz o <body> virar contêiner de rolagem — e ele nunca rola (quem rola é
+     o viewport), então NENHUM position:sticky funciona sob ele (nem o cabeçalho do AppShell, que é sticky top-0).
+     Escopo SÓ desta página: `clip` também impede rolagem horizontal, mas sem criar contêiner de rolagem. A correção
+     global fica pendente de decisão (afeta todas as telas). */
+  body:has([data-pa-filtros]) { overflow-x: clip; }
+  .pa-filtro-gestor { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.625rem; }
+  .pa-filtro-gestor .pa-campo { flex: 0 1 18rem; }
+  .pa-filtro-gestor p { align-self: flex-end; padding-bottom: 0.625rem; }
+
+  /* Tabelas consolidadas da aba Turnover (Etapa C — 2026-11): densidade de painel executivo, números alinhados à
+     direita (tabular), cabeçalho fixo dentro da própria rolagem (vertical e, no celular, horizontal — a página nunca). */
+  .pa-tabela-rolagem { max-height: 26rem; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-md'); }
+  .pa-tabela { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  .pa-tabela thead th { position: sticky; top: 0; z-index: 1; background: theme('colors.surface-secondary'); padding: 0.5rem 0.625rem; text-align: left; vertical-align: bottom; white-space: normal; font-size: 11px; line-height: 1.25; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: theme('colors.text-secondary'); border-bottom: 1px solid theme('colors.border'); }
+  .pa-tabela tbody th, .pa-tabela tbody td { padding: 0.5rem 0.625rem; border-bottom: 1px solid theme('colors.border'); vertical-align: middle; color: theme('colors.text-primary'); }
+  .pa-tabela tbody th { text-align: left; font-weight: 500; }
+  .pa-tabela tbody tr:last-child > * { border-bottom: 0; }
+  .pa-tabela .pa-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pa-tabela td.pa-num, .pa-tabela-barra .pa-num { white-space: nowrap; }
+  .pa-tabela-linha--neutra th, .pa-tabela-linha--neutra td { color: theme('colors.text-secondary'); }
+  .pa-tabela-rotulo { display: inline-block; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  .pa-tabela-barra { display: flex; align-items: center; gap: 0.5rem; min-width: 7.5rem; }
+  .pa-tabela-barra-trilho { flex: 1 1 auto; height: 0.5rem; border-radius: 999px; background: theme('colors.surface-secondary'); overflow: hidden; }
+  .pa-tabela-barra-valor { display: block; height: 100%; border-radius: 999px; background: theme('colors.primary.600'); }
+  .pa-tabela-barra-valor--neutro { background: theme('colors.text-muted'); }
+  .pa-tabela-barra .pa-num { min-width: 3.25rem; font-weight: 600; }
+  /* Segmentos (Turnover por Sexo): uma linha por grupo — rótulo e contexto à esquerda, taxa em destaque à direita. */
+  .pa-segmento { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; border-radius: theme('borderRadius.ds-md'); background: theme('colors.background'); padding: 0.625rem 0.75rem; }
+  .pa-segmento-valor { flex-shrink: 0; font-size: 1.375rem; font-weight: 700; line-height: 1; color: theme('colors.text-primary'); font-variant-numeric: tabular-nums; }
+
+  /* Visão geral e Integração (Etapa D — 2026-12): KPI de altura uniforme (rótulo, valor, apoio, variação), variação
+     semântica SÓ onde a leitura é inequívoca (turnover), rosca compacta (nunca o elemento dominante), pontos de atenção
+     neutros (sem juízo de valor), atalhos e metodologia recolhível. Só tokens do Design System. */
+  .pa-kpi { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; height: 100%; border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-lg'); background: theme('colors.surface'); padding: 0.875rem 1rem; box-shadow: theme('boxShadow.resting'); color: inherit; text-decoration: none; }
+  .pa-kpi--destaque { background: theme('colors.primary.50'); border-color: theme('colors.primary.100'); }
+  .pa-kpi--link { transition: border-color .15s ease; }
+  .pa-kpi--link:hover { border-color: theme('colors.primary.300'); }
+  .pa-kpi--link:focus-visible, .pa-atalho:focus-visible, .pa-ponto-link:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
+  .pa-kpi-rotulo { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: theme('colors.text-secondary'); }
+  .pa-kpi-valor { margin-top: 0.25rem; font-size: 1.75rem; font-weight: 700; line-height: 1.1; color: theme('colors.text-primary'); font-variant-numeric: tabular-nums; }
+  .pa-kpi--destaque .pa-kpi-valor { color: theme('colors.primary.700'); }
+  .pa-kpi-apoio { font-size: 11px; color: theme('colors.text-secondary'); }
+  .pa-kpi-variacao { margin-top: auto; padding-top: 0.5rem; border-top: 1px solid theme('colors.border'); font-size: 11px; font-weight: 500; color: theme('colors.text-secondary'); }
+  .pa-variacao--atencao { color: theme('colors.warning'); }
+  .pa-variacao--favoravel { color: theme('colors.success'); }
+  .pa-rosca { width: 7rem; flex-shrink: 0; }
+  .pa-ponto { border-left: 3px solid theme('colors.primary.300'); padding-left: 0.625rem; }
+  .pa-ponto-link { display: block; border-radius: 4px; color: inherit; text-decoration: none; }
+  .pa-ponto-link:hover p:first-child { text-decoration: underline; text-underline-offset: 2px; }
+  .pa-atalho { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; border: 1px dashed theme('colors.primary.300'); border-radius: theme('borderRadius.ds-lg'); background: theme('colors.surface'); padding: 0.75rem 1rem; color: inherit; text-decoration: none; transition: border-color .15s ease; }
+  .pa-atalho:hover { border-color: theme('colors.primary.600'); }
+  .pa-atalho-ir { flex-shrink: 0; font-size: 12px; font-weight: 600; color: theme('colors.primary.700'); white-space: nowrap; }
+  .pa-metodologia { border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-lg'); background: theme('colors.surface'); padding: 0.75rem 1rem; font-size: 12px; color: theme('colors.text-secondary'); }
+  .pa-metodologia summary { cursor: pointer; font-size: 13px; font-weight: 600; color: theme('colors.text-primary'); }
+  .pa-metodologia summary:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; border-radius: 4px; }
+  .pa-metodologia dt { font-weight: 600; color: theme('colors.text-primary'); }
+  .pa-metodologia dd { margin: 0.125rem 0 0; line-height: 1.45; }
+
+  /* Seletor "Colunas" da listagem de Colaboradores (Etapa E — 2026-12): popover leve sobre <details>, teclado nativo
+     (Enter/Espaço no summary; Esc fecha via JS). Alinhado à esquerda no celular para nunca vazar da tela. */
+  .pa-colunas { position: relative; }
+  .pa-colunas[hidden] { display: none; }
+  .pa-colunas-botao { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.25rem; cursor: pointer; list-style: none; border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-md'); background: theme('colors.surface'); padding: 0.375rem 0.75rem; font-size: 0.875rem; font-weight: 500; color: theme('colors.text-secondary'); }
+  .pa-colunas-botao::-webkit-details-marker { display: none; }
+  .pa-colunas-botao:hover { background: theme('colors.surface-secondary'); }
+  .pa-colunas-botao:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
+  .pa-colunas[open] > .pa-colunas-botao { border-color: theme('colors.primary.700'); color: theme('colors.primary.700'); }
+  .pa-colunas-contagem { border-radius: 9999px; background: theme('colors.primary.100'); padding: 0 0.375rem; font-size: 11px; font-weight: 600; color: theme('colors.primary.700'); }
+  .pa-colunas-contagem[hidden] { display: none; }
+  .pa-colunas-painel { position: absolute; left: 0; top: calc(100% + 0.25rem); z-index: 30; width: min(15rem, calc(100vw - 2rem)); border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-md'); background: theme('colors.surface'); padding: 0.625rem; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); }
+  @media (min-width: 640px) { .pa-colunas-painel { left: auto; right: 0; } }
+  .pa-colunas-titulo { margin-bottom: 0.25rem; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: theme('colors.text-secondary'); }
+  .pa-colunas-opcao { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; border-radius: theme('borderRadius.ds-sm'); padding: 0 0.375rem; font-size: 0.875rem; color: theme('colors.text-primary'); cursor: pointer; }
+  .pa-colunas-opcao:hover { background: theme('colors.surface-secondary'); }
+  .pa-colunas-opcao input { width: 1rem; height: 1rem; accent-color: theme('colors.primary.700'); }
+  .pa-colunas-restaurar { margin-top: 0.375rem; width: 100%; min-height: 2.25rem; border-radius: theme('borderRadius.ds-md'); border: 1px solid theme('colors.border'); font-size: 0.8125rem; font-weight: 500; color: theme('colors.text-secondary'); }
+  .pa-colunas-restaurar:hover { background: theme('colors.surface-secondary'); }
+  .pa-colunas-restaurar:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
+  .pa-colunas-nota { margin-top: 0.375rem; font-size: 11px; line-height: 1.35; color: theme('colors.text-secondary'); }
+
   /* Loading discreto: opacidade nos blocos em atualização, sem pular layout (§40). */
   .pa-atualizando { opacity: 0.55; pointer-events: none; transition: opacity .15s ease; }
 }

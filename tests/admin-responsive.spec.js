@@ -26,8 +26,12 @@ async function login(page, appBase) {
   await page.goto(`${appBase}/admin/login`, { waitUntil: 'domcontentloaded' });
   await page.locator('input[name=email]').fill(credenciaisAdmin().email);
   await page.locator('input[name=password]').fill(credenciaisAdmin().senha);
-  await page.locator('button[type=submit]').click();
-  await page.waitForLoadState('domcontentloaded');
+  // O login só termina quando o POST redireciona para fora de /login. waitForLoadState('domcontentloaded') já estava
+  // satisfeito pela própria página de login e o goto() seguinte abortava o POST (falha intermitente em webkit/iPhone).
+  await Promise.all([
+    page.waitForURL((url) => !/\/login$/.test(url.pathname), { waitUntil: 'domcontentloaded' }),
+    page.locator('button[type=submit]').click(),
+  ]);
 }
 
 async function hasPageOverflow(page) {

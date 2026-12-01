@@ -1,0 +1,149 @@
+const { test, expect } = require('@playwright/test');
+const { credenciaisAdmin } = require('./support/credenciais-admin');
+
+// People Analytics — Etapa D (2026-12): Visão geral (KPIs, composição, pontos de atenção, atalhos) e Integração/NPS.
+// Testa NAVEGAÇÃO e PROPORÇÕES; os valores são provados contra o painel em
+// tests/php/integration_people_analytics_visao_geral.php.
+const entryPath = process.env.ENTRY_PATH || '/';
+
+async function getAppBase(page) {
+  await page.goto(entryPath, { waitUntil: 'domcontentloaded' });
+  const appBase = await page.locator('meta[name="app-base"]').getAttribute('content');
+  return (appBase || '').replace(/\/$/, '');
+}
+
+async function login(page, appBase) {
+  await page.goto(`${appBase}/admin/login`, { waitUntil: 'domcontentloaded' });
+  await page.locator('input[name=email]').fill(credenciaisAdmin().email);
+  await page.locator('input[name=password]').fill(credenciaisAdmin().senha);
+  await Promise.all([
+    page.waitForURL((url) => !/\/login$/.test(url.pathname), { waitUntil: 'domcontentloaded' }),
+    page.locator('button[type=submit]').click(),
+  ]);
+}
+
+function errosDeConsole(page) {
+  const erros = [];
+  page.on('console', (msg) => { if (msg.type() === 'error') erros.push(msg.text()); });
+  page.on('pageerror', (err) => erros.push(String(err)));
+  return erros;
+}
+
+const abaAtiva = (page) => page.locator('#pa-resultado').getAttribute('data-pa-aba');
+
+test.describe('People Analytics — Visão geral e Integração (Etapa D)', () => {
+  test.skip(({ browserName, isMobile }) => browserName !== 'chromium' || isMobile, 'Validado no Chromium desktop (viewports no próprio teste).');
+
+  test('KPIs, pontos de atenção e atalhos levam à aba certa, com histórico e filtros preservados', async ({ page }) => {
+    const erros = errosDeConsole(page);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const appBase = await getAppBase(page);
+    await login(page, appBase);
+    await page.goto(`${appBase}/admin/dashboard?periodo=6m&gestor=987654`, { waitUntil: 'domcontentloaded' });
+
+    const ajax = [];
+    page.on('request', (r) => { if (r.url().includes('/admin/dashboard/dados')) ajax.push(r.url()); });
+
+    // KPI Turnover -> aba Turnover (troca local, sem AJAX, com entrada no histórico)
+    const kpiTurnover = page.locator('[aria-label="Resumo executivo"] a[data-pa-ir-aba="turnover"]').first();
+    await expect(kpiTurnover).toContainText('Turnover Geral');
+    await kpiTurnover.click();
+    await expect.poll(() => abaAtiva(page)).toBe('turnover');
+    expect(new URL(page.url()).searchParams.get('aba')).toBe('turnover');
+    await expect(page.getByRole('tab', { name: 'Turnover e desligamentos' })).toBeFocused();
+    await page.goBack();
+    await expect.poll(() => abaAtiva(page)).toBe('visao-geral');
+
+    // Atalho Integração -> aba Integração; filtros da URL preservados
+    await page.locator('[aria-label="Atalhos para as demais abas"] a[data-pa-ir-aba="integracao"]').click();
+    await expect.poll(() => abaAtiva(page)).toBe('integracao');
+    const q = new URL(page.url()).searchParams;
+    expect(q.get('periodo')).toBe('6m');
+    expect(q.get('gestor')).toBe('987654');
+    await page.goBack();
+
+    // Ponto de atenção (quando houver) -> aba do assunto
+    const ponto = page.locator('[data-pa-pontos-atencao] a[data-pa-ir-aba]').first();
+    if (await ponto.count()) {
+      const destino = await ponto.getAttribute('data-pa-ir-aba');
+      await ponto.click();
+      await expect.poll(() => abaAtiva(page)).toBe(destino);
+    }
+    expect(ajax).toEqual([]); // trocar de aba nunca recarrega dados
+
+    // "Como calculamos": recolhido por padrão, abre ao clicar
+    const metodologia = page.locator('[data-pa-metodologia]');
+    await expect(metodologia).not.toHaveAttribute('open', '');
+    await metodologia.locator('summary').click();
+    await expect(metodologia.getByText('Desligamentos do período ÷ colaboradores no período × 100')).toBeVisible();
+    expect(erros).toEqual([]);
+  });
+
+  for (const vp of [
+    { nome: 'desktop', width: 1440, height: 1000, kpisPorLinha: 5, graficoDoisTercos: true },
+    { nome: 'desktop-1280', width: 1280, height: 900, kpisPorLinha: 5, graficoDoisTercos: true },
+    { nome: 'tablet', width: 820, height: 1180, kpisPorLinha: 3, graficoDoisTercos: false },
+    { nome: 'celular', width: 390, height: 844, kpisPorLinha: 1, graficoDoisTercos: false },
+  ]) {
+    test(`proporções em ${vp.nome} (${vp.width}px)`, async ({ page }) => {
+      const erros = errosDeConsole(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      const appBase = await getAppBase(page);
+      await login(page, appBase);
+      await page.goto(`${appBase}/admin/dashboard`, { waitUntil: 'domcontentloaded' });
+
+      const vg = await page.evaluate(() => {
+        const kpis = [...document.querySelectorAll('[aria-label="Resumo executivo"] .pa-kpi')].map((k) => k.getBoundingClientRect());
+        const linha1 = kpis.filter((k) => Math.abs(k.top - kpis[0].top) < 2);
+        const evol = document.querySelector('#pa-painel-visao-geral article h2').closest('article').getBoundingClientRect();
+        const secao = evol.parentElement ? document.querySelector('#pa-painel-visao-geral section.lg\\:grid-cols-3').getBoundingClientRect() : evol;
+        return {
+          rolaHorizontal: document.documentElement.scrollWidth > window.innerWidth + 1,
+          kpisPorLinha: linha1.length,
+          alturasIguais: Math.max(...linha1.map((k) => k.height)) - Math.min(...linha1.map((k) => k.height)) < 1,
+          kpiMaisEstreito: Math.min(...kpis.map((k) => k.width)),
+          proporcaoGrafico: evol.width / secao.width,
+        };
+      });
+      expect(vg.rolaHorizontal).toBe(false);
+      expect(vg.kpisPorLinha).toBe(vp.kpisPorLinha);
+      expect(vg.alturasIguais).toBe(true);
+      expect(vg.kpiMaisEstreito).toBeGreaterThan(150);
+      if (vp.graficoDoisTercos) expect(vg.proporcaoGrafico).toBeGreaterThan(0.6);
+
+      await page.getByRole('tab', { name: 'Integração' }).click();
+      const integ = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('[aria-label="Indicadores de Integração/Onboarding"] .pa-kpi')].map((c) => c.getBoundingClientRect());
+        const nps = document.querySelector('[data-pa-nps]');
+        const rosca = nps ? nps.querySelector('.pa-rosca') : null;
+        const evolucao = nps ? nps.previousElementSibling.getBoundingClientRect() : null;
+        return {
+          rolaHorizontal: document.documentElement.scrollWidth > window.innerWidth + 1,
+          cards: cards.length,
+          // altura uniforme DENTRO de cada linha da grade (linhas diferentes podem ter textos de apoio de tamanhos diferentes)
+          alturasIguais: [...new Set(cards.map((c) => Math.round(c.top)))].every((topo) => {
+            const linha = cards.filter((c) => Math.round(c.top) === topo).map((c) => c.height);
+            return Math.max(...linha) - Math.min(...linha) < 1;
+          }),
+          roscaLargura: rosca ? rosca.getBoundingClientRect().width : 0,
+          npsLargura: nps ? nps.getBoundingClientRect().width : 0,
+          evolucaoLargura: evolucao ? evolucao.width : 0,
+          lado: nps && evolucao ? Math.abs(nps.getBoundingClientRect().top - evolucao.top) < 2 : false,
+        };
+      });
+      expect(integ.rolaHorizontal).toBe(false);
+      if (integ.cards) {
+        expect(integ.cards).toBe(4);
+        expect(integ.alturasIguais).toBe(true);
+      }
+      if (integ.roscaLargura) {
+        expect(integ.roscaLargura).toBeLessThanOrEqual(120); // rosca de resumo, nunca o elemento dominante
+        if (vp.graficoDoisTercos) {
+          expect(integ.lado).toBe(true);
+          expect(integ.evolucaoLargura / (integ.evolucaoLargura + integ.npsLargura)).toBeGreaterThan(0.6); // evolução ~2/3
+        }
+      }
+      expect(erros).toEqual([]);
+    });
+  }
+});

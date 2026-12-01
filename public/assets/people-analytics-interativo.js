@@ -11,7 +11,12 @@
  *
  * Estado: vive inteiramente nos atributos data-pa-* do próprio #pa-resultado, renderizados pelo
  * servidor a cada resposta — nunca um objeto JS paralelo que possa dessincronizar do que a tela
- * mostra (§8 da correção: fonte única de verdade). Sem query string, sem localStorage (§7).
+ * mostra (§8 da correção: fonte única de verdade). Sem localStorage (§7).
+ *
+ * URL (correção 2026-12): depois de cada atualização AJAX CONCLUÍDA, a URL passa a espelhar o estado
+ * devolvido pelo servidor (os data-pa-* do novo #pa-resultado, já validados) — recarregar mostra o mesmo
+ * resultado e Voltar/Avançar restauram os filtros (popstate busca o estado da URL pelo mesmo atualizar()).
+ * A URL é DERIVADA desse estado, nunca um segundo gerenciamento. Respostas antigas são descartadas.
  */
 (function () {
   'use strict';
@@ -87,6 +92,52 @@
     return params.toString();
   }
 
+  // ---- Estado <-> URL (correção 2026-12) ---------------------------------------------------------------------------
+  // Mesmos nomes de parâmetro que AdminController::index()/dadosDashboard() leem. Valores iguais ao padrão do servidor
+  // ficam fora da URL (nada de parâmetro desnecessário); vazios também.
+  var PADROES_URL = { periodo: '12m', comparativo: 'ano_anterior', contexto_lista: 'ativos', pagina: '1', por_pagina: '20', aba: 'visao-geral' };
+  var ORDEM_URL = ['periodo', 'mes', 'ano', 'data_inicio', 'data_fim', 'comparativo', 'empresa', 'setor', 'gestor', 'sexo', 'motivo',
+    'contexto_lista', 'mes_evento', 'pagina', 'por_pagina', 'aba'];
+
+  function urlDoEstado(state) {
+    var params = new URLSearchParams();
+    ORDEM_URL.forEach(function (chave) {
+      var valor = state[chave];
+      if (valor === '' || valor === null || typeof valor === 'undefined') return;
+      if (PADROES_URL[chave] === String(valor)) return;
+      params.set(chave, valor);
+    });
+    var busca = params.toString();
+    return window.location.pathname + (busca ? '?' + busca : '') + window.location.hash;
+  }
+
+  // Estado pedido pela URL atual, com os mesmos padrões de readState().
+  function estadoDaUrl() {
+    var params = new URLSearchParams(window.location.search);
+    var state = {};
+    ORDEM_URL.forEach(function (chave) {
+      state[chave] = params.get(chave) || PADROES_URL[chave] || '';
+    });
+    return state;
+  }
+
+  // Filtros iguais (tudo menos a aba, que é só visibilidade local)?
+  function mesmosFiltros(a, b) {
+    return ORDEM_URL.every(function (chave) {
+      return chave === 'aba' || String(a[chave] || '') === String(b[chave] || '');
+    });
+  }
+
+  function sincronizarUrl(state, modo) {
+    var destino = urlDoEstado(state);
+    if (destino === window.location.pathname + window.location.search + window.location.hash) return;
+    if (modo === 'push') {
+      window.history.pushState({ paAba: state.aba || ABA_PADRAO }, '', destino);
+    } else {
+      window.history.replaceState(window.history.state, '', destino);
+    }
+  }
+
   // Mantém os <select> do formulário de filtros do topo (Empresa/Setor) sincronizados com o
   // valor EFETIVO depois de um clique — a mesma dimensão é compartilhada de propósito (§21 da
   // correção): clique substitui temporariamente o valor do dropdown, nunca os dois coexistem.
@@ -99,21 +150,6 @@
     if (setorSel && setorSel.value !== state.setor) setorSel.value = state.setor;
     // Gestor (Etapa B): escolhido na aba Integração, mas a barra global o leva junto ao trocar período/filtros.
     if (gestorCampo && gestorCampo.value !== state.gestor) gestorCampo.value = state.gestor;
-  }
-
-  // Gestor na URL (Etapa B): como `aba`, é preservado ao recarregar/compartilhar. replaceState — trocar o Gestor
-  // atualiza dados por AJAX e não cria entrada de histórico.
-  function sincronizarGestorNaUrl(gestor) {
-    var url = new URL(window.location.href);
-    if (gestor) {
-      url.searchParams.set('gestor', gestor);
-    } else {
-      url.searchParams.delete('gestor');
-    }
-    var destino = url.pathname + url.search + url.hash;
-    if (destino !== window.location.pathname + window.location.search + window.location.hash) {
-      window.history.replaceState(window.history.state, '', destino);
-    }
   }
 
   function mostrarErro(mensagem) {
@@ -138,8 +174,7 @@
   // ---- Abas (readequação de UI, Etapa A — 2026-11) -------------------------------------------------------------
   // O servidor renderiza todos os painéis e marca o ativo (?aba=, com whitelist e permissão). Aqui só se alterna
   // a visibilidade. Troca feita pelo usuário = history.pushState (Voltar/Avançar funcionam); restauração via
-  // popstate e atualizações AJAX não criam entradas. Só o parâmetro `aba` vai para a URL — o estado interativo
-  // continua fora dela (§7).
+  // popstate não cria entrada. Os filtros também vão para a URL (ver "Estado <-> URL"), sempre após o sucesso do AJAX.
   var ABA_PADRAO = 'visao-geral';
 
   function abaExiste(slug) {
@@ -216,8 +251,12 @@
 
   // Uma única chamada por interação (§42): o backend devolve o bloco de resultado inteiro já
   // renderizado (mesmo partial da carga normal da página), o front só troca o innerHTML.
-  // opcoes.historico === 'push': a resposta abriu outra aba por ação do usuário (ex.: barra de
-  // Admissões/Desligamentos -> Colaboradores) e isso entra no histórico do navegador.
+  // opcoes.historico (correção 2026-12) — como a URL acompanha o estado DEPOIS do sucesso:
+  //   'push' (padrão): ação do usuário — nova entrada no histórico (Voltar desfaz o filtro);
+  //   'replace': ajusta a entrada atual (Gestor, que nunca criou entrada; restauração via Voltar/Avançar).
+  // Só a resposta da ÚLTIMA requisição é aplicada: uma resposta antiga que chegue depois é descartada.
+  var ultimaRequisicao = 0;
+
   function atualizar(patch, opcoes) {
     var container = getContainer();
     if (!container) return;
@@ -225,6 +264,9 @@
     Object.keys(patch).forEach(function (chave) {
       state[chave] = patch[chave];
     });
+    var modoHistorico = opcoes && opcoes.historico ? opcoes.historico : 'push';
+    var requisicao = ++ultimaRequisicao;
+    var vigente = function () { return requisicao === ultimaRequisicao; };
 
     container.classList.add('pa-atualizando');
 
@@ -239,6 +281,7 @@
         return resposta.json();
       })
       .then(function (dados) {
+        if (!vigente()) return; // resposta antiga: o estado mais recente já foi (ou será) aplicado
         if (!dados || dados.ok !== true || typeof dados.html !== 'string') {
           throw new Error(dados && dados.mensagem ? dados.mensagem : 'Resposta inválida');
         }
@@ -256,11 +299,18 @@
         sincronizarCamposAba(abaNova);
         var abaNovaEl = novoContainer.querySelector('[data-pa-aba-link][aria-selected="true"]');
         if (abaNovaEl) centralizarAba(abaNovaEl);
-        if (opcoes && opcoes.historico === 'push') registrarHistorico(abaNova);
-        if (opcoes && opcoes.gestorNaUrl) sincronizarGestorNaUrl(novoContainer.dataset.paGestor || '');
+        // URL = estado que o servidor efetivamente devolveu (valores já validados), só depois do sucesso.
+        sincronizarUrl(readState(novoContainer), modoHistorico);
       })
       .catch(function () {
-        // Preserva o estado visual anterior (§41) — nunca zera KPIs nem limpa a página.
+        if (!vigente()) return;
+        // Restauração via Voltar/Avançar que falhou: a URL já é a do estado pedido — recarrega a página inteira para
+        // a tela nunca ficar com dados diferentes da URL.
+        if (opcoes && opcoes.recarregarSeFalhar) {
+          window.location.reload();
+          return;
+        }
+        // Preserva o estado visual anterior (§41) — nunca zera KPIs nem limpa a página. A URL não muda.
         container.classList.remove('pa-atualizando');
         mostrarErro('Não foi possível atualizar o painel agora. Os dados exibidos podem estar desatualizados — tente novamente.');
       });
@@ -393,8 +443,18 @@
     }
   });
 
+  // Voltar/Avançar: com os mesmos filtros, só alterna a aba (local, sem requisição); com filtros diferentes, busca o
+  // estado da URL pelo MESMO atualizar() — sem criar entrada nova (replace) e, se falhar, recarrega a página.
   window.addEventListener('popstate', function () {
-    if (getContainer()) ativarAba(abaDaUrl(), 'nenhum');
+    var container = getContainer();
+    if (!container) return;
+    var pedido = estadoDaUrl();
+    if (mesmosFiltros(pedido, readState(container))) {
+      ativarAba(abaDaUrl(), 'nenhum');
+      return;
+    }
+    pedido.aba = abaDaUrl();
+    atualizar(pedido, { historico: 'replace', recarregarSeFalhar: true });
   });
 
   // Na carga: se a URL pede uma aba que o servidor não abriu (inexistente, ou "colaboradores" para quem não tem a
@@ -447,7 +507,8 @@
     // Gestor (aba Integração): mesma atualização AJAX dos demais filtros; só o bloco Integração usa o valor.
     if (evento.target && evento.target.matches && evento.target.matches('[data-pa-gestor-select]')) {
       evento.preventDefault();
-      atualizar({ gestor: evento.target.value }, { gestorNaUrl: true });
+      // Gestor na URL sem nova entrada de histórico (comportamento homologado na Etapa B).
+      atualizar({ gestor: evento.target.value }, { historico: 'replace' });
     }
   });
 

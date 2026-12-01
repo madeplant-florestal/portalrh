@@ -158,7 +158,7 @@ try {
     $js = (string)file_get_contents(BASE_PATH . '/assets/people-analytics-interativo.js');
     $check($js === (string)file_get_contents(BASE_PATH . '/public/assets/people-analytics-interativo.js'), '(D) JS idêntico em public/assets');
     $check(str_contains($js, 'campo.disabled = !ativo') && str_contains($js, "data-pa-periodo-select") && str_contains($js, 'form.submit()'), '(D) JS: modalidades com campos desabilitam os inativos; simples enviam na hora');
-    $check(str_contains($js, 'sincronizarGestorNaUrl') && str_contains($js, 'history.replaceState') && str_contains($js, '--pa-topo-cabecalho'), '(D) JS: Gestor na URL sem nova entrada de histórico; topo da barra fixa medido do cabeçalho real');
+    $check(str_contains($js, "atualizar({ gestor: evento.target.value }, { historico: 'replace' })") && str_contains($js, 'history.replaceState') && str_contains($js, '--pa-topo-cabecalho'), '(D) JS: Gestor na URL sem nova entrada de histórico; topo da barra fixa medido do cabeçalho real');
     $css = (string)file_get_contents(BASE_PATH . '/assets/tailwind-input.css');
     $check(preg_match('#@media \(min-width: 1024px\) \{(?:(?!\}).)*?\.pa-filtros \{ position: sticky; top: calc\(var\(--pa-topo-cabecalho#s', $css) === 1, '(D) CSS: barra fixa só a partir de 1024px, abaixo do cabeçalho medido');
     $check(str_contains($css, 'body:has([data-pa-filtros]) { overflow-x: clip; }') && preg_match('#^\s*body\s*\{[^}]*overflow-x:\s*clip#m', $css) === 0, '(D) CSS: overflow-x:clip (para o sticky funcionar) restrito à página que tem a barra — base global intocada');

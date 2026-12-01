@@ -106,8 +106,7 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
     const doze = await ler();
     expect(doze.apoio).toMatch(formato);
     expect(doze.apoio).not.toBe(seis.apoio); // as datas do cálculo acompanham o período
-    // Recarregar mantém o mesmo resultado. (Feito aqui, com a URL representando o estado exibido: os filtros aplicados
-    // por AJAX — chips, cliques, Limpar filtros — não vão para a URL hoje; comportamento pré-existente de todo o painel.)
+    // Recarregar mantém o mesmo resultado.
     await page.reload({ waitUntil: 'domcontentloaded' });
     expect(await ler()).toEqual(doze);
 
@@ -130,6 +129,14 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
     await page.goBack();
     await expect.poll(() => abaAtiva(page)).toBe('visao-geral');
     expect(await ler()).toEqual(doze);
+
+    // Depois de filtros por AJAX, a URL acompanha o estado (correção 2026-12): recarregar mostra o mesmo Turnover do Período.
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/admin/dashboard/dados')), page.locator('#pa-painel-turnover [data-pa-dimensao="sexo"]').first().evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true })))]);
+    const comSexo = await ler();
+    const turnoverGeralComSexo = (await page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(1).innerText()).trim();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    expect(await ler()).toEqual(comSexo);
+    expect((await page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(1).innerText()).trim()).toBe(turnoverGeralComSexo);
     expect(erros).toEqual([]);
   });
 

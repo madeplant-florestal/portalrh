@@ -9,6 +9,7 @@
  */
 
 require __DIR__ . '/../../app/core/bootstrap.php';
+require_once __DIR__ . '/support/limpeza_auditoria_setores_gerenciados.php';
 
 $pdo = Database::conn();
 $falhas = [];
@@ -331,6 +332,7 @@ try {
     $check($linha($vLegado)['role'] === 'viewer' && $linha($g1)['role'] === 'gestor', '(dados) nenhuma conta existente foi reclassificada automaticamente');
 } finally {
     Autoridade::forcarSchemaGestorParaTeste(null);
+    limparAuditoriaSetoresGerenciadosDeTeste($pdo, $c['usuarios']); // antes de excluir os usuários temporários
     if ($c['usuarios'] !== []) {
         $pdo->exec('DELETE FROM usuario_setores WHERE usuario_id IN (' . implode(',', array_map('intval', $c['usuarios'])) . ')');
         $pdo->exec('DELETE FROM usuarios WHERE id IN (' . implode(',', array_map('intval', $c['usuarios'])) . ')');

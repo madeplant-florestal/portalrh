@@ -13,6 +13,7 @@
  * Fixtures ZZPAF (usuários, setor e gestor com setor gerenciado) removidas no `finally`.
  */
 require __DIR__ . '/../../app/core/bootstrap.php';
+require_once __DIR__ . '/support/limpeza_auditoria_setores_gerenciados.php';
 require_once APP_PATH . '/views/partials/modulo-topo.php';
 
 // Mensagens acumuladas e impressas no fim: o endpoint AJAX envia cabeçalho JSON (falharia com saída anterior).
@@ -163,6 +164,7 @@ try {
     $check(str_contains($css, 'body:has([data-pa-filtros]) { overflow-x: clip; }') && preg_match('#^\s*body\s*\{[^}]*overflow-x:\s*clip#m', $css) === 0, '(D) CSS: overflow-x:clip (para o sticky funcionar) restrito à página que tem a barra — base global intocada');
 } finally {
     $_SESSION = $sessaoOriginal;
+    limparAuditoriaSetoresGerenciadosDeTeste($pdo, $criados['usuarios']); // antes de excluir os usuários temporários
     $_GET = $getOriginal;
     foreach ($criados['usuarios'] as $id) {
         $pdo->prepare('DELETE FROM usuario_setores_gerenciados WHERE usuario_id = ?')->execute([$id]);

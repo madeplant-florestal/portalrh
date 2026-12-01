@@ -22,6 +22,7 @@
  */
 
 require __DIR__ . '/../../app/core/bootstrap.php';
+require_once __DIR__ . '/support/limpeza_auditoria_setores_gerenciados.php';
 
 SchemaManager::ensure();
 $pdo = Database::conn();
@@ -230,6 +231,7 @@ try {
         }
         $pdo->prepare("DELETE FROM colaboradores_metadados WHERE identificador IN ($placeholders)")->execute($criados['metadados']);
     }
+    limparAuditoriaSetoresGerenciadosDeTeste($pdo, $criados['usuarios']); // antes de excluir os usuários temporários
     foreach ($criados['usuarios'] as $id) {
         $pdo->prepare('DELETE FROM usuario_permissoes WHERE usuario_id = ?')->execute([$id]);
         $pdo->prepare('DELETE FROM usuario_setores_gerenciados WHERE usuario_id = ?')->execute([$id]);

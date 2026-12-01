@@ -25,6 +25,7 @@
  */
 
 require __DIR__ . '/../../app/core/bootstrap.php';
+require_once __DIR__ . '/support/limpeza_auditoria_setores_gerenciados.php';
 
 $pdo = Database::conn();
 $falhas = [];
@@ -169,6 +170,7 @@ try {
     }
     echo "\nCOLABORADORES_NAVEGACAO_GESTOR_OK\n";
 } finally {
+    limparAuditoriaSetoresGerenciadosDeTeste($pdo, $criados['usuarios']); // antes de excluir os usuários temporários
     if (!empty($criados['usuarios'])) {
         $ph = implode(',', array_fill(0, count($criados['usuarios']), '?'));
         $pdo->prepare("DELETE FROM usuario_setores_gerenciados WHERE usuario_id IN ($ph)")->execute($criados['usuarios']);

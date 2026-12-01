@@ -33,6 +33,7 @@
  */
 
 require __DIR__ . '/../../app/core/bootstrap.php';
+require_once __DIR__ . '/support/limpeza_auditoria_setores_gerenciados.php';
 
 $pdo = Database::conn();
 $falhas = [];
@@ -229,6 +230,7 @@ try {
         $ph = implode(',', array_fill(0, count($criados['metadados']), '?'));
         $pdo->prepare("DELETE FROM colaboradores_metadados WHERE id IN ($ph)")->execute($criados['metadados']);
     }
+    limparAuditoriaSetoresGerenciadosDeTeste($pdo, $criados['usuarios']); // antes de excluir os usuários temporários
     if (!empty($criados['usuarios'])) {
         $ph = implode(',', array_fill(0, count($criados['usuarios']), '?'));
         $pdo->prepare("DELETE FROM usuario_setores_gerenciados WHERE usuario_id IN ($ph)")->execute($criados['usuarios']);

@@ -70,6 +70,9 @@ foreach ($kpis as $k) {
 $valorTurnoverPeriodo = $painel['turnover']['ativos_periodo'] > 0 ? $pct($painel['turnover']['geral_percentual']) : 'Sem base';
 $check($rot === ['Headcount Atual', 'Turnover Geral', 'Turnover do Período', 'Admissões', 'Desligamentos', 'Anúncios Ativos'], '(A) os 5 KPIs de sempre, na ordem, + Turnover do Período ao lado do Turnover Geral');
 $check($val === [$n0($painel['headcount']['atual']), $pct($card['percentual']), $valorTurnoverPeriodo, $n0($painel['admissoes']['periodo']), $n0($painel['desligamentos']['periodo']), $n0($painel['vagas']['anuncios_ativos'])], '(A) valores dos KPIs = painel (sem recálculo)');
+$secaoKpis = $x->query("//section[@aria-label='Resumo executivo']")->item(0);
+$classesSecao = $secaoKpis === null ? '' : ' ' . $secaoKpis->getAttribute('class') . ' ';
+$check(str_contains($classesSecao, ' pa-kpis-resumo ') && str_contains($classesSecao, ' min-[1440px]:grid-cols-6 ') && str_contains($classesSecao, ' md:grid-cols-3 ') && str_contains($classesSecao, ' grid-cols-1 '), '(A) resumo compacto: 6 colunas a partir de 1440 px, 3 no tablet, 1 no celular (classe .pa-kpis-resumo só no resumo)');
 $kTurn = $kpis->item(1);
 $comp = $card['modo'] === 'mes_mais_recente' && preg_match('/—\s*(.+)$/u', $card['rotulo'], $m) ? trim($m[1]) : null;
 $check($comp === null ? str_contains($txt($kTurn), 'no período') : str_contains($txt($kTurn), 'competência ' . $comp . ' · mês mais recente do período') && str_contains($txt($kTurn), 'vs. ' . $card['comparativo_rotulo']), '(A) Turnover Geral identifica a competência e o comparativo (' . ($comp ?? 'período') . ')');

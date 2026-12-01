@@ -141,8 +141,9 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
   });
 
   for (const vp of [
-    // 2026-12: 6 KPIs (+ Turnover do Período) em 3 + 3 no desktop — 6 por linha ficaria estreito demais a 1280px.
-    { nome: 'desktop', width: 1440, height: 1000, kpisPorLinha: 3, graficoDoisTercos: true },
+    // 2026-12: 6 KPIs em UMA linha a partir de 1440 px (resumo compacto); abaixo disso 3 + 3, tablet 3 e celular 1.
+    { nome: 'desktop-largo', width: 1920, height: 1000, kpisPorLinha: 6, graficoDoisTercos: true, alturaMaxKpi: 140 },
+    { nome: 'desktop', width: 1440, height: 1000, kpisPorLinha: 6, graficoDoisTercos: true },
     { nome: 'desktop-1280', width: 1280, height: 900, kpisPorLinha: 3, graficoDoisTercos: true },
     { nome: 'tablet', width: 820, height: 1180, kpisPorLinha: 3, graficoDoisTercos: false },
     { nome: 'celular', width: 390, height: 844, kpisPorLinha: 1, graficoDoisTercos: false },
@@ -164,6 +165,9 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
           kpisPorLinha: linha1.length,
           alturasIguais: Math.max(...linha1.map((k) => k.height)) - Math.min(...linha1.map((k) => k.height)) < 1,
           kpiMaisEstreito: Math.min(...kpis.map((k) => k.width)),
+          alturaKpi: Math.max(...kpis.map((k) => k.height)),
+          // texto essencial nunca cortado: nenhum <p> do resumo com conteúdo maior que a caixa
+          textoCortado: [...document.querySelectorAll('[aria-label="Resumo executivo"] .pa-kpi p')].filter((p) => p.scrollWidth > p.clientWidth + 1).length,
           proporcaoGrafico: evol.width / secao.width,
         };
       });
@@ -171,6 +175,8 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
       expect(vg.kpisPorLinha).toBe(vp.kpisPorLinha);
       expect(vg.alturasIguais).toBe(true);
       expect(vg.kpiMaisEstreito).toBeGreaterThan(150);
+      expect(vg.textoCortado).toBe(0);
+      if (vp.alturaMaxKpi) expect(vg.alturaKpi).toBeLessThanOrEqual(vp.alturaMaxKpi);
       if (vp.graficoDoisTercos) expect(vg.proporcaoGrafico).toBeGreaterThan(0.6);
 
       await page.getByRole('tab', { name: 'Integração' }).click();

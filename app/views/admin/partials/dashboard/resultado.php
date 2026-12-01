@@ -246,15 +246,15 @@ $estadoLinksAba = array_filter([
     ];
   ?>
 
-  <!-- A — Resumo executivo: 6 KPIs (os 5 de antes, intocados, + Turnover do Período ao lado do Turnover Geral) -->
-  <section class="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3" aria-label="Resumo executivo">
+  <!-- A — Resumo executivo: 6 KPIs (os 5 de antes, intocados, + Turnover do Período ao lado do Turnover Geral); compacto, 6 por linha a partir de 1440 px -->
+  <section class="pa-kpis-resumo grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 min-[1440px]:grid-cols-6" aria-label="Resumo executivo">
     <?php foreach ($kpis as $kpi): ?>
       <?php $hrefKpi = $linkAba($kpi['aba']); ?>
       <?php if ($hrefKpi !== null): ?><a href="<?= Security::e($hrefKpi) ?>" data-pa-ir-aba="<?= Security::e($kpi['aba']) ?>" aria-label="<?= Security::e($kpi['label'] . ': ' . $kpi['valor'] . ' — ver detalhes em ' . $abas[$kpi['aba']]) ?>"<?php else: ?><div<?php endif; ?>
         class="pa-kpi<?= !empty($kpi['destaque']) ? ' pa-kpi--destaque' : '' ?><?= $hrefKpi !== null ? ' pa-kpi--link' : '' ?>"<?= isset($kpi['kpi']) ? ' data-pa-kpi="' . Security::e($kpi['kpi']) . '"' : '' ?>>
-        <div class="flex items-center gap-2.5">
-          <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-ds-md bg-primary-50 text-primary-700" aria-hidden="true">
-            <svg class="h-[17px] w-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"><?= dashboard_icon($kpi['icone']) ?></svg>
+        <div class="flex items-center gap-2">
+          <span class="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-ds-md bg-primary-50 text-primary-700" aria-hidden="true">
+            <svg class="h-[14px] w-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"><?= dashboard_icon($kpi['icone']) ?></svg>
           </span>
           <p class="pa-kpi-rotulo"><?= Security::e($kpi['label']) ?></p>
         </div>

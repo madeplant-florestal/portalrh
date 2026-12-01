@@ -79,9 +79,64 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
     expect(erros).toEqual([]);
   });
 
+  test('Turnover do Período acompanha período, filtros, chips, Limpar filtros, abas, histórico e recarga', async ({ page }) => {
+    const erros = errosDeConsole(page);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const appBase = await getAppBase(page);
+    await login(page, appBase);
+    const kpi = page.locator('[aria-label="Resumo executivo"] [data-pa-kpi="turnover-periodo"]');
+    const ler = async () => ({
+      valor: (await kpi.locator('.pa-kpi-valor').innerText()).trim(),
+      apoio: (await kpi.locator('.pa-kpi-apoio').first().innerText()).trim(),
+      base: (await kpi.locator('[data-pa-kpi-base]').innerText()).trim(),
+    });
+    const formato = /^intervalo completo · \d{2}\/\d{2}\/\d{4} a \d{2}\/\d{2}\/\d{4}$/;
+
+    await page.goto(`${appBase}/admin/dashboard?periodo=6m`, { waitUntil: 'domcontentloaded' });
+    const seis = await ler();
+    expect(seis.apoio).toMatch(formato);
+    expect(seis.valor).toMatch(/^(\d{1,3},\d%|Sem base)$/);
+    expect(seis.base).toMatch(/desligamento\(s\) ÷ [\d.]+ colaboradores no período$/);
+    // Turnover Geral continua separado, com a competência mensal mais recente.
+    await expect(page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(1)).toContainText('Turnover Geral');
+    await expect(page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(2)).toContainText('Turnover do Período');
+
+    const f = page.locator('[data-pa-form-filtros]');
+    await Promise.all([page.waitForURL(/periodo=12m/, { waitUntil: 'domcontentloaded' }), f.locator('select[name="periodo"]').selectOption('12m')]);
+    const doze = await ler();
+    expect(doze.apoio).toMatch(formato);
+    expect(doze.apoio).not.toBe(seis.apoio); // as datas do cálculo acompanham o período
+    // Recarregar mantém o mesmo resultado. (Feito aqui, com a URL representando o estado exibido: os filtros aplicados
+    // por AJAX — chips, cliques, Limpar filtros — não vão para a URL hoje; comportamento pré-existente de todo o painel.)
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    expect(await ler()).toEqual(doze);
+
+    // Filtro de Setor (barra) -> chip; remover o chip (AJAX) e Limpar filtros (AJAX) devolvem o valor sem filtro.
+    await Promise.all([page.waitForURL(/setor=__sem_setor__/, { waitUntil: 'domcontentloaded' }), f.locator('select[name="setor"]').selectOption('__sem_setor__')]);
+    await expect(page.locator('[data-pa-chip-dimensao="setor"]')).toBeVisible();
+    await expect(kpi).toBeVisible();
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/admin/dashboard/dados')), page.locator('[data-pa-remover-chip="setor"]').click()]);
+    await expect(page.locator('[data-pa-chip-dimensao="setor"]')).toHaveCount(0);
+    expect(await ler()).toEqual(doze);
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/admin/dashboard/dados')), page.locator('#pa-painel-turnover [data-pa-dimensao="sexo"]').first().evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true })))]);
+    await expect(page.locator('[data-pa-chip-dimensao="sexo"]')).toBeVisible();
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/admin/dashboard/dados')), page.locator('[data-pa-limpar-filtros]').click()]);
+    await expect(page.locator('[data-pa-chip-dimensao]')).toHaveCount(0);
+    expect(await ler()).toEqual(doze);
+
+    // Abas: o KPI leva à aba Turnover; voltar pelo histórico restaura a Visão geral com o mesmo KPI.
+    await kpi.click();
+    await expect.poll(() => abaAtiva(page)).toBe('turnover');
+    await page.goBack();
+    await expect.poll(() => abaAtiva(page)).toBe('visao-geral');
+    expect(await ler()).toEqual(doze);
+    expect(erros).toEqual([]);
+  });
+
   for (const vp of [
-    { nome: 'desktop', width: 1440, height: 1000, kpisPorLinha: 5, graficoDoisTercos: true },
-    { nome: 'desktop-1280', width: 1280, height: 900, kpisPorLinha: 5, graficoDoisTercos: true },
+    // 2026-12: 6 KPIs (+ Turnover do Período) em 3 + 3 no desktop — 6 por linha ficaria estreito demais a 1280px.
+    { nome: 'desktop', width: 1440, height: 1000, kpisPorLinha: 3, graficoDoisTercos: true },
+    { nome: 'desktop-1280', width: 1280, height: 900, kpisPorLinha: 3, graficoDoisTercos: true },
     { nome: 'tablet', width: 820, height: 1180, kpisPorLinha: 3, graficoDoisTercos: false },
     { nome: 'celular', width: 390, height: 844, kpisPorLinha: 1, graficoDoisTercos: false },
   ]) {

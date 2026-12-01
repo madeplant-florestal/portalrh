@@ -185,6 +185,29 @@ $estadoLinksAba = array_filter([
     };
     $classeVariacaoTurnover = $turnoverCard['variacao_pontos_percentuais'] > 0 ? 'pa-variacao--atencao'
         : ($turnoverCard['variacao_pontos_percentuais'] < 0 ? 'pa-variacao--favoravel' : '');
+
+    // Turnover do Período (2026-12): o INTERVALO COMPLETO filtrado, ao lado do Turnover Geral (que segue mostrando a
+    // competência mensal mais recente). Só apresentação: os totais já são calculados por PeopleAnalyticsService::
+    // montarPainel() para o intervalo inteiro (desligamentos.periodo ÷ turnover.ativos_periodo, mesmas regras de
+    // elegibilidade/transferência/exclusão analítica) e o comparativo usa a mesma fórmula (turnover.comparativo).
+    // Nunca soma nem média de meses. Sem colaboradores no intervalo, "Sem base" (nunca um 0,0% artificial).
+    $fmtIntervalo = static fn(DateTimeInterface $i, DateTimeInterface $f): string => $i->format('d/m/Y') . ' a ' . $f->format('d/m/Y');
+    $tpBase = (int)$painel['turnover']['ativos_periodo'];
+    $tpDesl = (int)$painel['desligamentos']['periodo'];
+    $tpComp = $painel['turnover']['comparativo'];
+    $tpCompBase = (int)$tpComp['ativos_periodo'];
+    $tpIntervaloComp = $fmtIntervalo($painel['comparativo']['periodo']['inicio'], $painel['comparativo']['periodo']['fim']);
+    if ($tpBase <= 0) {
+        $tpVariacao = 'sem colaboradores no período';
+    } elseif ($tpCompBase <= 0) {
+        $tpVariacao = 'comparativo sem base (' . $tpIntervaloComp . ')';
+    } else {
+        $tpVariacao = $fmtVariacaoPP((float)$tpComp['variacao_pontos_percentuais']) . ' vs. ' . $tpIntervaloComp . ' (' . $fmtPct1($tpComp['percentual']) . ')';
+    }
+    $tpClasse = $tpBase > 0 && $tpCompBase > 0
+        ? ($tpComp['variacao_pontos_percentuais'] > 0 ? 'pa-variacao--atencao' : ($tpComp['variacao_pontos_percentuais'] < 0 ? 'pa-variacao--favoravel' : ''))
+        : '';
+
     $kpis = [
         [
             'icone' => 'users', 'label' => 'Headcount Atual', 'valor' => $fmtN($painel['headcount']['atual']),
@@ -197,6 +220,13 @@ $estadoLinksAba = array_filter([
                 . ($mesMaisRecente ? $turnoverCard['comparativo_rotulo'] . ' (' . $fmtPct1($turnoverCard['comparativo_percentual']) . ')' : $fmtPct1($turnoverCard['comparativo_percentual'])),
             'apoio' => $competenciaTurnover !== null ? 'competência ' . $competenciaTurnover . ' · mês mais recente do período' : 'no período',
             'classe' => $classeVariacaoTurnover, 'aba' => 'turnover', 'destaque' => true,
+        ],
+        [
+            'icone' => 'refresh', 'label' => 'Turnover do Período', 'valor' => $tpBase > 0 ? $fmtPct1($painel['turnover']['geral_percentual']) : 'Sem base',
+            'variacao' => $tpVariacao,
+            'apoio' => 'intervalo completo · ' . $fmtIntervalo($painel['periodo']['inicio'], $painel['periodo']['fim']),
+            'base' => $fmtN($tpDesl) . ' desligamento(s) ÷ ' . $fmtN($tpBase) . ' colaboradores no período',
+            'classe' => $tpClasse, 'aba' => 'turnover', 'kpi' => 'turnover-periodo',
         ],
         [
             'icone' => 'calendar', 'label' => 'Admissões', 'valor' => $fmtN($painel['admissoes']['periodo']),
@@ -216,12 +246,12 @@ $estadoLinksAba = array_filter([
     ];
   ?>
 
-  <!-- A — Resumo executivo: 5 KPIs (mesmos valores, comparativos e nomenclaturas de antes) -->
-  <section class="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5" aria-label="Resumo executivo">
+  <!-- A — Resumo executivo: 6 KPIs (os 5 de antes, intocados, + Turnover do Período ao lado do Turnover Geral) -->
+  <section class="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3" aria-label="Resumo executivo">
     <?php foreach ($kpis as $kpi): ?>
       <?php $hrefKpi = $linkAba($kpi['aba']); ?>
       <?php if ($hrefKpi !== null): ?><a href="<?= Security::e($hrefKpi) ?>" data-pa-ir-aba="<?= Security::e($kpi['aba']) ?>" aria-label="<?= Security::e($kpi['label'] . ': ' . $kpi['valor'] . ' — ver detalhes em ' . $abas[$kpi['aba']]) ?>"<?php else: ?><div<?php endif; ?>
-        class="pa-kpi<?= !empty($kpi['destaque']) ? ' pa-kpi--destaque' : '' ?><?= $hrefKpi !== null ? ' pa-kpi--link' : '' ?>">
+        class="pa-kpi<?= !empty($kpi['destaque']) ? ' pa-kpi--destaque' : '' ?><?= $hrefKpi !== null ? ' pa-kpi--link' : '' ?>"<?= isset($kpi['kpi']) ? ' data-pa-kpi="' . Security::e($kpi['kpi']) . '"' : '' ?>>
         <div class="flex items-center gap-2.5">
           <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-ds-md bg-primary-50 text-primary-700" aria-hidden="true">
             <svg class="h-[17px] w-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"><?= dashboard_icon($kpi['icone']) ?></svg>
@@ -230,6 +260,7 @@ $estadoLinksAba = array_filter([
         </div>
         <p class="pa-kpi-valor"><?= Security::e($kpi['valor']) ?></p>
         <p class="pa-kpi-apoio"><?= Security::e($kpi['apoio']) ?></p>
+        <?php if (isset($kpi['base'])): ?><p class="pa-kpi-apoio" data-pa-kpi-base><?= Security::e($kpi['base']) ?></p><?php endif; ?>
         <p class="pa-kpi-variacao <?= $kpi['classe'] ?>"><?= Security::e($kpi['variacao']) ?></p>
       <?php if ($hrefKpi !== null): ?></a><?php else: ?></div><?php endif; ?>
     <?php endforeach; ?>
@@ -1216,6 +1247,7 @@ $estadoLinksAba = array_filter([
       <div><dt>Headcount atual</dt><dd>Fotografia do quadro na data final do período (limitada a hoje): contratos vigentes nessa data — admissão até a data e demissão vazia ou a partir dela. Conta contratos, não pessoas. Não é o denominador do turnover.</dd></div>
       <div><dt>Colaboradores no período</dt><dd>Contratos que estiveram ativos em algum momento do período (ou do mês, nos gráficos mensais). É a base do turnover.</dd></div>
       <div><dt>Turnover</dt><dd>Desligamentos do período ÷ colaboradores no período × 100. Quando o período tem mais de um mês, o Turnover Geral mostra o mês mais recente (a competência aparece no card) — o turnover nunca é uma média de meses. Não é o Turnover Acumulado de Indicadores de RH, que usa outra fórmula.</dd></div>
+      <div><dt>Turnover do Período</dt><dd>A mesma fórmula aplicada ao intervalo completo selecionado: todos os desligamentos do intervalo ÷ colaboradores ativos em algum momento do intervalo × 100 (as datas aparecem no card). Não é soma nem média dos turnovers mensais. Sem colaboradores no intervalo, aparece "Sem base".</dd></div>
       <div><dt>Admissões e desligamentos</dt><dd>Eventos com data dentro do período. Transferências entre empresas do grupo são movimentações internas: não contam como admissão nem como desligamento.</dd></div>
       <div><dt>Composição dos desligamentos</dt><dd>Voluntário, involuntário e outros a partir do motivo formal da rescisão registrado no cadastro, sempre da mesma competência do Turnover Geral.</dd></div>
       <div><dt>Comparativo</dt><dd>O mesmo cálculo no período escolhido em "Comparar com": mesmo período do ano anterior ou período imediatamente anterior. Variações de taxa em pontos percentuais (p.p.).</dd></div>

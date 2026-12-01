@@ -3,7 +3,7 @@
 /**
  * Integração — People Analytics, readequação de UI, Etapa D (2026-12): Visão geral, Integração/NPS e "Como calculamos".
  * Prova que a VIEW só apresenta o que o painel já entrega (nenhuma consulta, nenhum cálculo de negócio):
- *   A. 5 KPIs com os mesmos valores/comparativos; competência do Turnover explícita; cor semântica SÓ no turnover;
+ *   A. 5 KPIs com os mesmos valores/comparativos (+ Turnover do Período, 2026-12); competência do Turnover explícita; cor semântica SÓ no turnover;
  *      links para as abas só quando a aba existe (viewer nunca recebe link para Colaboradores);
  *   B. composição dos desligamentos com a MESMA competência do card de turnover; o bloco grande antigo saiu sem perder
  *      dado (desligamentos e colaboradores do mês continuam visíveis); estado vazio;
@@ -66,8 +66,10 @@ foreach ($kpis as $k) {
     $rot[] = $txt($x->query(".//p[contains(@class,'pa-kpi-rotulo')]", $k)->item(0));
     $val[] = $txt($x->query(".//p[contains(@class,'pa-kpi-valor')]", $k)->item(0));
 }
-$check($rot === ['Headcount Atual', 'Turnover Geral', 'Admissões', 'Desligamentos', 'Anúncios Ativos'], '(A) os 5 KPIs, com as nomenclaturas de sempre, na ordem');
-$check($val === [$n0($painel['headcount']['atual']), $pct($card['percentual']), $n0($painel['admissoes']['periodo']), $n0($painel['desligamentos']['periodo']), $n0($painel['vagas']['anuncios_ativos'])], '(A) valores dos KPIs = painel (sem recálculo)');
+// 2026-12: + "Turnover do Período" (intervalo completo) logo após o Turnover Geral; os 5 de antes seguem intocados.
+$valorTurnoverPeriodo = $painel['turnover']['ativos_periodo'] > 0 ? $pct($painel['turnover']['geral_percentual']) : 'Sem base';
+$check($rot === ['Headcount Atual', 'Turnover Geral', 'Turnover do Período', 'Admissões', 'Desligamentos', 'Anúncios Ativos'], '(A) os 5 KPIs de sempre, na ordem, + Turnover do Período ao lado do Turnover Geral');
+$check($val === [$n0($painel['headcount']['atual']), $pct($card['percentual']), $valorTurnoverPeriodo, $n0($painel['admissoes']['periodo']), $n0($painel['desligamentos']['periodo']), $n0($painel['vagas']['anuncios_ativos'])], '(A) valores dos KPIs = painel (sem recálculo)');
 $kTurn = $kpis->item(1);
 $comp = $card['modo'] === 'mes_mais_recente' && preg_match('/—\s*(.+)$/u', $card['rotulo'], $m) ? trim($m[1]) : null;
 $check($comp === null ? str_contains($txt($kTurn), 'no período') : str_contains($txt($kTurn), 'competência ' . $comp . ' · mês mais recente do período') && str_contains($txt($kTurn), 'vs. ' . $card['comparativo_rotulo']), '(A) Turnover Geral identifica a competência e o comparativo (' . ($comp ?? 'período') . ')');
@@ -79,7 +81,7 @@ $semantica = static function (float $pp) use ($renderizar, $painel, $xpath): arr
     $p['desligamentos']['variacao_absoluta'] = -9;
     $xx = $xpath($renderizar($p));
     $classes = [];
-    foreach ($xx->query("//section[@aria-label='Resumo executivo']//p[contains(@class,'pa-kpi-variacao')]") as $v) {
+    foreach ($xx->query("//section[@aria-label='Resumo executivo']/*[not(@data-pa-kpi='turnover-periodo')]//p[contains(@class,'pa-kpi-variacao')]") as $v) {
         $classes[] = trim(str_replace('pa-kpi-variacao', '', $v->getAttribute('class')));
     }
     return $classes;
@@ -89,11 +91,11 @@ $hrefs = [];
 foreach ($kpis as $k) {
     $hrefs[] = $k->nodeName === 'a' ? $k->getAttribute('data-pa-ir-aba') : null;
 }
-$check($hrefs === ['colaboradores', 'turnover', 'colaboradores', 'turnover', 'recrutamento'], '(A) admin/RH: cada KPI leva à aba do assunto');
+$check($hrefs === ['colaboradores', 'turnover', 'turnover', 'colaboradores', 'turnover', 'recrutamento'], '(A) admin/RH: cada KPI leva à aba do assunto');
 $hv = $renderizar($painel, array_diff_key($todasAbas, ['colaboradores' => 1]));
 $xv = $xpath($hv);
 $kv = $xv->query("//section[@aria-label='Resumo executivo']/*[contains(concat(' ', @class, ' '), ' pa-kpi ')]");
-$check($kv->item(0)->nodeName === 'div' && $kv->item(2)->nodeName === 'div' && !str_contains($hv, 'aba=colaboradores') && !str_contains($hv, 'data-pa-ir-aba="colaboradores"'), '(A) viewer (sem aba Colaboradores): Headcount/Admissões sem link; nenhum link para dado nominal');
+$check($kv->item(0)->nodeName === 'div' && $kv->item(3)->nodeName === 'div' && !str_contains($hv, 'aba=colaboradores') && !str_contains($hv, 'data-pa-ir-aba="colaboradores"'), '(A) viewer (sem aba Colaboradores): Headcount/Admissões sem link; nenhum link para dado nominal');
 
 // ---- B. composição -----------------------------------------------------------------------------------------------
 $compNode = $x->query("//article[@data-pa-composicao]")->item(0);
@@ -180,7 +182,7 @@ $met = $x->query("//details[@data-pa-metodologia]");
 $dentroDasAbas = $x->query("//div[@role='tabpanel']//details[@data-pa-metodologia]")->length;
 $textoMet = $txt($met->item(0));
 $check($met->length === 1 && $dentroDasAbas === 0 && !$met->item(0)->hasAttribute('open'), '(F) "Como calculamos" único, recolhido e fora das abas (vale para todas)');
-foreach (['Headcount atual', 'Colaboradores no período', 'Turnover', 'Admissões e desligamentos', 'Comparativo', 'NPS de Integração', 'Satisfação geral e taxa de resposta', 'Origem dos dados'] as $termo) {
+foreach (['Headcount atual', 'Colaboradores no período', 'Turnover', 'Turnover do Período', 'Admissões e desligamentos', 'Comparativo', 'NPS de Integração', 'Satisfação geral e taxa de resposta', 'Origem dos dados'] as $termo) {
     if (!str_contains($textoMet, $termo)) {
         $check(false, "(F) metodologia sem o termo {$termo}");
     }

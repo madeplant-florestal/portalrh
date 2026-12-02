@@ -42,12 +42,27 @@ class AdminPipelineController extends Controller
         $vagas = Vaga::all();
         $setores = Candidatura::setoresDisponiveis();
 
+        // Banco de Talentos (BT-01): coluna própria de cadastros espontâneos DISPONÍVEIS, só na visão geral (sem filtro por vaga) e só para quem
+        // tem banco_talentos.visualizar. Independente das etapas/candidaturas (nunca vira candidatura). Qualquer falha (ex.: migration ainda não
+        // aplicada) apenas omite a coluna — o Kanban de candidaturas segue idêntico.
+        $talentos = null;
+        if (!$vagaId && Authorization::temPermissao('banco_talentos.visualizar') && BancoTalentosRepository::disponivel()) {
+            try {
+                $repoTalentos = new BancoTalentosRepository();
+                $talentos = ['itens' => $repoTalentos->paraKanban(50), 'total' => $repoTalentos->totalKanban()];
+            } catch (Throwable $e) {
+                Logger::warning('Kanban: coluna do Banco de Talentos omitida', ['erro' => $e->getMessage()]);
+                $talentos = null;
+            }
+        }
+
         $this->view->render('admin/pipeline/index', [
             'kanban' => $kanban,
             'vagas' => $vagas,
             'selectedVaga' => $vagaId,
             'setores' => $setores,
             'selectedSetor' => $setorId,
+            'talentos' => $talentos,
             'csrf' => Security::csrfToken(),
             'stageCount' => count($stages),
             // Só exibição: mover cards segue exigindo admin/rh (move()); quem entrou pela permissão pipeline.visualizar vê o quadro sem arrastar.

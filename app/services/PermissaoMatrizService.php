@@ -20,7 +20,7 @@ final class PermissaoMatrizService
         'indicadores' => ['Indicadores e Dashboards', ['dashboard', 'indicadores_rh', 'dashboard_turnover', 'dashboard_recrutamento', 'dashboard_entrevista_desligamento', 'dashboard_integracao_agregado']],
         'pessoas' => ['Gestão de Pessoas', ['colaboradores', 'movimentacao_pessoal', 'beneficios', 'integracao_colaborador', 'pesquisa_experiencia', 'pesquisa_reacao_integracao', 'entrevista_desligamento', 'mensagens', 'comunicacoes']],
         'avaliacoes' => ['Avaliações e Desenvolvimento', ['avaliacao_experiencia', 'avaliacao_desempenho', 'feedback', 'pdi', 'avaliacoes']],
-        'recrutamento' => ['Recrutamento e Seleção', ['solicitacao_vaga', 'kanban_vagas', 'vagas', 'candidaturas', 'pipeline', 'indicacoes', 'recruitment_webhooks']],
+        'recrutamento' => ['Recrutamento e Seleção', ['solicitacao_vaga', 'kanban_vagas', 'vagas', 'candidaturas', 'pipeline', 'banco_talentos', 'indicacoes', 'recruitment_webhooks']],
         'administracao' => ['Administração e Configurações', ['empresas', 'setores', 'cargos', 'manual']],
     ];
 
@@ -35,7 +35,7 @@ final class PermissaoMatrizService
         'avaliacao_experiencia' => 'Avaliação de Experiência', 'avaliacao_desempenho' => 'Avaliação de Desempenho', 'feedback' => 'Feedback',
         'pdi' => 'PDI', 'avaliacoes' => 'Avaliações (cadastro)',
         'solicitacao_vaga' => 'Solicitação de Vagas', 'kanban_vagas' => 'Kanban de Vagas', 'vagas' => 'Vagas', 'candidaturas' => 'Candidaturas',
-        'pipeline' => 'Pipeline', 'indicacoes' => 'Indicações', 'recruitment_webhooks' => 'Webhooks de Recrutamento',
+        'pipeline' => 'Pipeline', 'banco_talentos' => 'Banco de Talentos', 'indicacoes' => 'Indicações', 'recruitment_webhooks' => 'Webhooks de Recrutamento',
         'empresas' => 'Empresas', 'setores' => 'Setores', 'cargos' => 'Cargos', 'manual' => 'Manual',
     ];
 

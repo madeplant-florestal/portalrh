@@ -110,6 +110,7 @@ final class PermissaoPerfilPolicy
         'pipeline' => [self::BLOQUEIO_REQUER_ESCOPO, 'Pipeline de candidatos: o quadro ainda usa o setor da solicitação e expõe metadados de entrevista; a movimentação setorial existe (3.2B.3) mas não está integrada. Segue Admin/RH até a 3.2C.2.'],
         'vagas' => [self::BLOQUEIO_REQUER_ESCOPO, 'Vagas: só a CONSULTA setorial (vagas.visualizar) é concedível. Criar, editar, excluir e publicar seguem Admin/RH (escrita não liberada ao Gestor).'],
         'indicacoes' => [self::BLOQUEIO_GLOBAL_NOMINAL, 'Indicações: dados nominais e financeiros (pagamento de comissão).'],
+        'banco_talentos' => [self::BLOQUEIO_GLOBAL_NOMINAL, 'Banco de Talentos (BT-01): cadastros espontâneos com CPF, contato e currículo — dado pessoal nominal, sem escopo setorial (candidato não pertence a setor). Só Admin/RH.'],
         'recruitment_webhooks' => [self::BLOQUEIO_ADMINISTRATIVA, 'Webhooks de recrutamento: configuração crítica de integração (Admin/RH).'],
         'movimentacao_pessoal' => [self::BLOQUEIO_REQUER_ESCOPO, 'Movimentação de Pessoal: documento nominal com dados salariais e assinatura de RH, sem escopo setorial.'],
         'mensagens' => [self::BLOQUEIO_ADMINISTRATIVA, 'Mensagens: configuração corporativa de modelos (Admin/RH).'],
@@ -170,6 +171,8 @@ final class PermissaoPerfilPolicy
         'solicitacao_vaga.aprovar_lider', 'dashboard_integracao_agregado.visualizar',
         'candidaturas.visualizar', 'candidaturas.editar',
         'pipeline.visualizar', 'pipeline.movimentar',
+        // BT-01: Banco de Talentos é dado pessoal NOMINAL (CPF, e-mail, telefone, currículo) — só Admin/RH; Gestor/Viewer incompatíveis (negação por padrão).
+        'banco_talentos.visualizar', 'banco_talentos.gerenciar',
         'indicacoes.visualizar', 'indicacoes.gerenciar_pagamento',
         'recruitment_webhooks.visualizar', 'recruitment_webhooks.gerenciar',
         'empresas.visualizar', 'empresas.criar', 'empresas.editar', 'empresas.excluir',

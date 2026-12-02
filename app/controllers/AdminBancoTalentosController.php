@@ -1,0 +1,149 @@
+<?php
+
+/**
+ * Banco de Talentos — gestão pelo RH (BT-01), integrada ao módulo Recrutamento e Seleção.
+ *
+ * Autorização: papel admin/RH (como o Kanban de candidatos; viewer/gestor são INCOMPATÍVEIS na política central) + permissão explícita
+ * `banco_talentos.visualizar` (leitura, currículo) / `banco_talentos.gerenciar` (intervenções). Admin e RH usam o bypass central de
+ * Authorization — nenhuma permissão é concedida automaticamente a ninguém. Dado pessoal é nominal: CPF sempre mascarado na tela
+ * (a busca aceita o CPF completo); download de currículo só por esta rota autorizada e auditado. Nenhuma exclusão física.
+ */
+class AdminBancoTalentosController extends Controller
+{
+    private const SITUACOES = ['', 'ativos', 'vencendo', 'inativos', 'retirados', 'pendentes'];
+    private const POR_PAGINA = 20;
+
+    public function index(): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.visualizar');
+        if (!BancoTalentosRepository::disponivel()) {
+            $this->indisponivel();
+            return;
+        }
+        $service = new BancoTalentosService();
+        $repo = $service->repositorio();
+        $agora = new DateTimeImmutable('now');
+        $dias = max(BancoTalentosService::configuracao()['avisos_dias']);
+        $situacao = Security::sanitizeString($_GET['situacao'] ?? '');
+        $disp = Security::sanitizeString($_GET['disponibilidade'] ?? '');
+        $filtros = [
+            'q' => mb_substr(Security::sanitizeString($_GET['q'] ?? ''), 0, 120),
+            'cargo_id' => (int)($_GET['cargo_id'] ?? 0),
+            'disponibilidade' => in_array($disp, ['disponivel', 'indisponivel'], true) ? $disp : '',
+            'situacao' => in_array($situacao, self::SITUACOES, true) ? $situacao : '',
+        ];
+        $pagina = max(1, (int)($_GET['pagina'] ?? 1));
+        $lista = $repo->listar($filtros, $pagina, self::POR_PAGINA, $agora, $dias);
+
+        $this->view->render('admin/banco_talentos/index', [
+            'itens' => $lista['itens'], 'total' => $lista['total'], 'pagina' => $pagina, 'porPagina' => self::POR_PAGINA,
+            'filtros' => $filtros, 'contagens' => $repo->contagens($agora, $dias), 'diasAviso' => $dias,
+            'cargos' => (new CatalogoMetadadosRepository('cargos'))->listarOficiais(),
+            'agora' => $agora,
+        ], 'layouts/app-shell');
+    }
+
+    public function show(string $id): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.visualizar');
+        if (!BancoTalentosRepository::disponivel()) {
+            $this->indisponivel();
+            return;
+        }
+        $repo = (new BancoTalentosService())->repositorio();
+        $c = $repo->find((int)$id);
+        if ($c === null) {
+            http_response_code(404);
+            echo 'Cadastro não encontrado';
+            return;
+        }
+        $this->view->render('admin/banco_talentos/show', [
+            'c' => $c, 'cargos' => $repo->cargosDoCadastro((int)$c['id']), 'consentimentos' => $repo->consentimentos((int)$c['id']),
+            'historico' => $repo->historico((int)$c['id']), 'avisos' => $repo->avisos((int)$c['id']),
+            'situacao' => BancoTalentosService::situacao($c), 'csrf' => Security::csrfToken(),
+            'podeGerenciar' => Authorization::temPermissao('banco_talentos.gerenciar'),
+            'flash' => $_SESSION['bt_admin_flash'] ?? null,
+        ], 'layouts/app-shell');
+        unset($_SESSION['bt_admin_flash']);
+    }
+
+    public function curriculo(string $id): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.visualizar');
+        $c = BancoTalentosRepository::disponivel() ? (new BancoTalentosService())->repositorio()->find((int)$id) : null;
+        $arquivo = $c !== null ? basename((string)($c['curriculo_arquivo'] ?? '')) : '';
+        $dir = realpath(Upload::dirCurriculosBancoTalentos());
+        $caminho = $arquivo !== '' && $dir !== false ? realpath($dir . DIRECTORY_SEPARATOR . $arquivo) : false;
+        if ($caminho === false || strncmp($caminho, $dir . DIRECTORY_SEPARATOR, strlen($dir) + 1) !== 0 || !is_file($caminho)) {
+            http_response_code(404);
+            echo 'Currículo não encontrado';
+            return;
+        }
+        AuditLog::log((int)($_SESSION['user_id'] ?? 0) ?: null, null, 'banco_talentos.curriculo_baixado', 'cadastro_id=' . (int)$c['id'], Security::clientIp());
+        if (!headers_sent()) {
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: attachment; filename="curriculo-' . (int)$c['id'] . '.pdf"');
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: private, no-store');
+            header('Content-Length: ' . filesize($caminho));
+        }
+        readfile($caminho);
+    }
+
+    public function disponibilidade(string $id): void
+    {
+        $uid = $this->acao($id, 'banco_talentos.gerenciar');
+        $ok = (new BancoTalentosService())->definirDisponibilidade((int)$id, (string)($_POST['disponibilidade'] ?? ''), $uid);
+        $this->concluir((int)$id, $ok ? 'Disponibilidade atualizada.' : 'Não foi possível atualizar a disponibilidade deste cadastro.', 'banco_talentos.disponibilidade');
+    }
+
+    public function inativar(string $id): void
+    {
+        $uid = $this->acao($id, 'banco_talentos.gerenciar');
+        $ok = (new BancoTalentosService())->inativarPeloRh((int)$id, $uid, (string)($_POST['motivo'] ?? ''));
+        $this->concluir((int)$id, $ok ? 'Cadastro inativado. Futuros convites ficam bloqueados; só o candidato pode reativá-lo (com consentimento).' : 'Só cadastros ativos podem ser inativados.', 'banco_talentos.inativar');
+    }
+
+    public function nota(string $id): void
+    {
+        $uid = $this->acao($id, 'banco_talentos.gerenciar');
+        $ok = (new BancoTalentosService())->registrarNota((int)$id, $uid, (string)($_POST['nota'] ?? ''));
+        $this->concluir((int)$id, $ok ? 'Anotação registrada no histórico.' : 'Escreva a anotação.', 'banco_talentos.nota');
+    }
+
+    // ---- internos --------------------------------------------------------------------------------------------------------------
+
+    /** Gate de uma ação POST (papel + permissão + CSRF + cadastro existente). @return int id do usuário */
+    private function acao(string $id, string $permissao): int
+    {
+        Auth::requireRole(["admin", "rh"]);
+        Authorization::requirePermissao($permissao);
+        if (!Security::csrfCheck($_POST['csrf'] ?? '')) {
+            http_response_code(400);
+            echo 'Falha na verificação de segurança (CSRF).';
+            exit;
+        }
+        if (!BancoTalentosRepository::disponivel() || (new BancoTalentosService())->repositorio()->find((int)$id) === null) {
+            http_response_code(404);
+            echo 'Cadastro não encontrado';
+            exit;
+        }
+        return (int)($_SESSION['user_id'] ?? 0);
+    }
+
+    private function concluir(int $id, string $mensagem, string $acaoAuditoria): void
+    {
+        AuditLog::log((int)($_SESSION['user_id'] ?? 0) ?: null, null, $acaoAuditoria, 'cadastro_id=' . $id, Security::clientIp());
+        $_SESSION['bt_admin_flash'] = $mensagem;
+        redirect('/admin/banco-de-talentos/' . $id);
+    }
+
+    private function indisponivel(): void
+    {
+        http_response_code(503);
+        echo 'O Banco de Talentos ainda não está disponível neste ambiente (migration pendente).';
+    }
+}

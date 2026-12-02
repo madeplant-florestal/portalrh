@@ -110,6 +110,7 @@ class PortalNavegacaoService
                     ['href' => '/admin/pipeline', 'regra' => 'staff'],
                     ['href' => '/admin/vagas', 'regra' => 'staff_ou:vagas.visualizar'],
                     ['href' => '/admin/indicacoes', 'regra' => 'staff'],
+                    ['href' => '/admin/banco-de-talentos', 'regra' => 'staff'],
                 ]],
             ['chave' => 'solicitacoes-vaga', 'titulo' => 'Solicitações de Vaga', 'icone' => 'vagas',
                 'descricao' => 'Abra e acompanhe solicitações de vaga.',
@@ -240,6 +241,7 @@ class PortalNavegacaoService
                 ['chave' => 'candidaturas', 'label' => 'Candidaturas', 'href' => '/admin/candidaturas', 'regra' => 'staff_ou:candidaturas.visualizar'],
                 ['chave' => 'pipeline', 'label' => 'Pipeline Kanban', 'href' => '/admin/pipeline', 'regra' => 'staff'],
                 ['chave' => 'indicacoes', 'label' => 'Indicações', 'href' => '/admin/indicacoes', 'regra' => 'staff'],
+                ['chave' => 'banco-talentos', 'label' => 'Banco de Talentos', 'href' => '/admin/banco-de-talentos', 'regra' => 'staff'], // BT-01; gate real: admin/RH + banco_talentos.visualizar (bypass central)
             ]],
             // Configurações → Integrações (2026-10): ver o comentário equivalente em definicao().
             'configuracoes' => ['titulo' => 'Configurações', 'abas' => [

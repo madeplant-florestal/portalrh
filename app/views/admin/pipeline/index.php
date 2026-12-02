@@ -101,6 +101,34 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
             </div>
         </div>
     <?php endforeach; ?>
+    <?php if (!empty($talentos)): ?>
+        <?php // Coluna do Banco de Talentos (BT-01): fora das colunas de etapa de propósito (sem data-kanban-column/-card) — não aceita nem origina arrastes. ?>
+        <div class="kanban-column-shell flex h-full flex-col rounded-xl border-t-4 bg-surface-secondary shadow-sm" data-talentos-column="1" style="border-color: #3B4822">
+            <div class="sticky top-0 z-10 flex items-center justify-between rounded-t-xl border-b bg-white p-3">
+                <h3 class="font-semibold text-text-primary">Talentos disponíveis</h3>
+                <span class="bg-border text-text-secondary text-xs px-2 py-1 rounded-full" data-talentos-count="1"><?= (int)$talentos['total'] ?></span>
+            </div>
+            <div class="kanban-column flex-1 space-y-3 overflow-y-auto p-2">
+                <p class="px-1 text-[11px] text-text-muted">Banco de Talentos · cadastros espontâneos, sem vaga. Não são candidaturas.</p>
+                <?php if (empty($talentos['itens'])): ?>
+                    <div class="rounded-lg border border-dashed border-border bg-white/70 px-4 py-6 text-center text-xs text-text-muted">Nenhum talento disponível.</div>
+                <?php endif; ?>
+                <?php foreach ($talentos['itens'] as $t): ?>
+                    <div class="rounded-lg border border-border bg-white p-3 shadow-sm transition-shadow hover:shadow-md" data-talento-card="1">
+                        <h4 class="w-full truncate text-sm font-medium text-text-primary" title="<?= Security::e($t['nome']) ?>"><?= Security::e($t['nome']) ?></h4>
+                        <?php if (!empty($t['cargos'])): ?><p class="mt-1 line-clamp-2 text-xs text-text-secondary"><?= Security::e($t['cargos']) ?></p><?php endif; ?>
+                        <div class="mt-3 flex items-center justify-between gap-3">
+                            <a href="<?= $base ?>/admin/banco-de-talentos/<?= (int)$t['id'] ?>" class="text-xs font-medium text-primary-700 hover:text-primary-800 hover:underline">Ver cadastro</a>
+                            <span class="text-xs text-text-muted"><?= DateHelper::formatLocal($t['created_at'], 'd/m') ?></span>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+                <?php if ((int)$talentos['total'] > count($talentos['itens'])): ?>
+                    <a href="<?= $base ?>/admin/banco-de-talentos?situacao=ativos&amp;disponibilidade=disponivel" class="block rounded-lg border border-dashed border-border bg-white/70 px-3 py-2 text-center text-xs font-medium text-primary-700 hover:underline">Ver todos (<?= (int)$talentos['total'] ?>)</a>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
   </div>
 
   <div class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" data-stage-modal="1">

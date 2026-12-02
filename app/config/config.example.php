@@ -62,6 +62,8 @@ return [
     ],
     // E-mail (Mailer + PHPMailer/SMTP autenticado). Envio DESLIGADO por padrão: ligue `enabled` em app/config/local.php (fora do Git) junto das credenciais.
     // Hostinger: smtp.hostinger.com, porta 465 + 'ssl' (TLS implícito) ou 587 + 'tls' (STARTTLS). A senha vai SOMENTE no local.php.
+    // Banco de Talentos (BT-01) — opcional; valores inválidos voltam aos padrões (12 meses; avisos 30 e 7 dias antes do vencimento).
+    // 'banco_talentos' => ['validade_meses' => 12, 'avisos_dias' => [30, 7]],
     'mail' => [
         'enabled' => false,
         'driver' => 'smtp',

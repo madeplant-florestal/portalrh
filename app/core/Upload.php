@@ -86,6 +86,56 @@ class Upload
         return ['nome_armazenado' => $nomeArmazenado, 'mime' => $mime, 'tamanho' => $size];
     }
 
+    /** Pasta (fora de public/) dos currículos do Banco de Talentos. */
+    public static function dirCurriculosBancoTalentos(): string
+    {
+        return STORAGE_PATH . DIRECTORY_SEPARATOR . 'banco_talentos_curriculos';
+    }
+
+    /**
+     * Currículo do Banco de Talentos (BT-01): só PDF, validado por CONTEÚDO (finfo + assinatura %PDF-), tamanho limitado, nome aleatório
+     * (o nome original nunca vai ao disco — sem path traversal nem informação pessoal no nome) e pasta FORA de public/ (nunca servida
+     * diretamente; o download é sempre por rota autorizada). Devolve só o nome armazenado.
+     */
+    public static function saveCurriculoBancoTalentos(array $file): string
+    {
+        self::validarCurriculoBancoTalentos($file);
+        $tmp = (string)$file['tmp_name'];
+        $dir = self::dirCurriculosBancoTalentos();
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $nome = bin2hex(random_bytes(16)) . '.pdf';
+        // CLI só nos testes automatizados (arquivo local não é "upload HTTP"); na web só move_uploaded_file é aceito.
+        $ok = PHP_SAPI === 'cli' ? @copy($tmp, $dir . DIRECTORY_SEPARATOR . $nome) : move_uploaded_file($tmp, $dir . DIRECTORY_SEPARATOR . $nome);
+        if (!$ok) {
+            throw new \RuntimeException('Não foi possível salvar o currículo.');
+        }
+        return $nome;
+    }
+
+    /** Valida (sem gravar) o currículo do Banco de Talentos — usada ANTES de qualquer consulta de CPF para não vazar existência por diferença de erro. */
+    public static function validarCurriculoBancoTalentos(array $file): void
+    {
+        $max = (int)(Config::app()['security']['max_upload_bytes'] ?? (5 * 1024 * 1024));
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new \RuntimeException('Falha no upload do currículo.');
+        }
+        $size = (int)($file['size'] ?? 0);
+        if ($size <= 0 || $size > $max) {
+            throw new \RuntimeException('O currículo excede o tamanho máximo permitido.');
+        }
+        $tmp = (string)($file['tmp_name'] ?? '');
+        if ($tmp === '' || !is_file($tmp)) {
+            throw new \RuntimeException('Falha no upload do currículo.');
+        }
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp);
+        $inicio = (string)@file_get_contents($tmp, false, null, 0, 5);
+        if ($mime !== 'application/pdf' || $inicio !== '%PDF-' || strtolower(pathinfo((string)($file['name'] ?? ''), PATHINFO_EXTENSION)) !== 'pdf') {
+            throw new \RuntimeException('Tipo de arquivo não permitido. Envie o currículo em PDF.');
+        }
+    }
+
     public static function saveImage(array $file, string $subdir = 'logos'): string
     {
         $config = Config::app();

@@ -1,0 +1,316 @@
+<?php
+
+/**
+ * Acesso a dados do Banco de Talentos (BT-01). Prepared statements posicionais; nomes de coluna dinâmicos só contra whitelist.
+ * Tabelas: banco_talentos_cadastros / _cargos_interesse / _consentimentos / _historico / _verificacoes / _avisos
+ * (migration 2026-12-03-banco-talentos.sql). Nunca toca `candidaturas`.
+ */
+class BancoTalentosRepository
+{
+    private const COLUNAS_ATUALIZAVEIS = [
+        'nome', 'email', 'telefone', 'experiencia', 'qualificacoes', 'disponibilidade', 'status', 'email_verificado_em', 'expira_em',
+        'termo_versao', 'curriculo_arquivo', 'curriculo_atualizado_em',
+    ];
+
+    private static ?bool $disponivel = null;
+    private PDO $pdo;
+
+    public function __construct(?PDO $pdo = null)
+    {
+        $this->pdo = $pdo ?? Database::conn();
+    }
+
+    public function pdo(): PDO
+    {
+        return $this->pdo;
+    }
+
+    /**
+     * As tabelas existem? Código publicado ANTES da migration não pode quebrar o Kanban, a navegação nem as páginas públicas: quem chama
+     * degrada (coluna/aba omitidas, página pública em "indisponível").
+     */
+    public static function disponivel(bool $recarregar = false): bool
+    {
+        if (self::$disponivel !== null && !$recarregar) {
+            return self::$disponivel;
+        }
+        try {
+            $n = (int)Database::conn()->query(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN
+                 ('banco_talentos_cadastros','banco_talentos_cargos_interesse','banco_talentos_consentimentos','banco_talentos_historico','banco_talentos_verificacoes','banco_talentos_avisos')"
+            )->fetchColumn();
+            self::$disponivel = $n === 6;
+        } catch (Throwable $e) {
+            self::$disponivel = false;
+        }
+        return self::$disponivel;
+    }
+
+    public function findByCpf(string $cpf): ?array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM banco_talentos_cadastros WHERE cpf = ? LIMIT 1');
+        $st->execute([$cpf]);
+        return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    public function find(int $id): ?array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM banco_talentos_cadastros WHERE id = ? LIMIT 1');
+        $st->execute([$id]);
+        return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    public function inserir(array $d): int
+    {
+        $st = $this->pdo->prepare(
+            'INSERT INTO banco_talentos_cadastros (cpf, nome, email, telefone, experiencia, qualificacoes, disponibilidade, status, termo_versao, curriculo_arquivo, curriculo_atualizado_em)
+             VALUES (?, ?, ?, ?, ?, ?, ?, \'pendente\', ?, ?, ?)'
+        );
+        $st->execute([$d['cpf'], $d['nome'], $d['email'], $d['telefone'], $d['experiencia'], $d['qualificacoes'] ?? null, $d['disponibilidade'],
+            $d['termo_versao'], $d['curriculo_arquivo'] ?? null, isset($d['curriculo_arquivo']) ? date('Y-m-d H:i:s') : null]);
+        return (int)$this->pdo->lastInsertId();
+    }
+
+    /** @param array<string,mixed> $campos somente chaves de COLUNAS_ATUALIZAVEIS (whitelist) */
+    public function atualizar(int $id, array $campos): void
+    {
+        $campos = array_intersect_key($campos, array_flip(self::COLUNAS_ATUALIZAVEIS));
+        if ($campos === []) {
+            return;
+        }
+        $sets = [];
+        foreach (array_keys($campos) as $coluna) {
+            $sets[] = "{$coluna} = ?";
+        }
+        $st = $this->pdo->prepare('UPDATE banco_talentos_cadastros SET ' . implode(', ', $sets) . ' WHERE id = ?');
+        $st->execute([...array_values($campos), $id]);
+    }
+
+    /** @param int[] $cargoIds */
+    public function substituirCargos(int $cadastroId, array $cargoIds): void
+    {
+        $this->pdo->prepare('DELETE FROM banco_talentos_cargos_interesse WHERE cadastro_id = ?')->execute([$cadastroId]);
+        $ins = $this->pdo->prepare('INSERT INTO banco_talentos_cargos_interesse (cadastro_id, cargo_id) VALUES (?, ?)');
+        foreach (array_values(array_unique($cargoIds)) as $cargoId) {
+            $ins->execute([$cadastroId, (int)$cargoId]);
+        }
+    }
+
+    /** @return array<int,array{id:int,codigo_cargo:?string,nome:string}> cargos de interesse com o identificador OFICIAL preservado */
+    public function cargosDoCadastro(int $cadastroId): array
+    {
+        $st = $this->pdo->prepare(
+            'SELECT c.id, c.codigo_cargo, COALESCE(NULLIF(c.descricao_oficial, \'\'), c.nome) AS nome
+             FROM banco_talentos_cargos_interesse ci JOIN cargos c ON c.id = ci.cargo_id
+             WHERE ci.cadastro_id = ? ORDER BY nome'
+        );
+        $st->execute([$cadastroId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function registrarConsentimento(int $cadastroId, string $acao, string $versao, string $finalidade, string $origem, ?string $expiraEm): void
+    {
+        $this->pdo->prepare('INSERT INTO banco_talentos_consentimentos (cadastro_id, acao, termo_versao, finalidade, origem, expira_em) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$cadastroId, $acao, $versao, $finalidade, $origem, $expiraEm]);
+    }
+
+    public function consentimentos(int $cadastroId): array
+    {
+        $st = $this->pdo->prepare('SELECT acao, termo_versao, finalidade, origem, expira_em, created_at FROM banco_talentos_consentimentos WHERE cadastro_id = ? ORDER BY id DESC');
+        $st->execute([$cadastroId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function registrarHistorico(int $cadastroId, string $evento, ?string $detalhe, ?int $usuarioId): void
+    {
+        $this->pdo->prepare('INSERT INTO banco_talentos_historico (cadastro_id, evento, detalhe, usuario_id) VALUES (?, ?, ?, ?)')
+            ->execute([$cadastroId, $evento, $detalhe !== null ? mb_substr($detalhe, 0, 500) : null, $usuarioId]);
+    }
+
+    public function historico(int $cadastroId): array
+    {
+        $st = $this->pdo->prepare(
+            'SELECT h.evento, h.detalhe, h.usuario_id, h.created_at, u.nome AS usuario_nome
+             FROM banco_talentos_historico h LEFT JOIN usuarios u ON u.id = h.usuario_id
+             WHERE h.cadastro_id = ? ORDER BY h.id DESC'
+        );
+        $st->execute([$cadastroId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // ---- verificações (tokens) ---------------------------------------------------------------------------------------------
+    public function criarVerificacao(int $cadastroId, string $proposito, string $tokenHash, string $expiraEm): void
+    {
+        // Um token vigente por (cadastro, propósito): o anterior deixa de valer (link antigo não pode ser reaproveitado).
+        $this->pdo->prepare('UPDATE banco_talentos_verificacoes SET usado_em = NOW() WHERE cadastro_id = ? AND proposito = ? AND usado_em IS NULL')->execute([$cadastroId, $proposito]);
+        $this->pdo->prepare('INSERT INTO banco_talentos_verificacoes (cadastro_id, proposito, token_hash, expira_em) VALUES (?, ?, ?, ?)')
+            ->execute([$cadastroId, $proposito, $tokenHash, $expiraEm]);
+    }
+
+    public function buscarVerificacao(string $tokenHash): ?array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM banco_talentos_verificacoes WHERE token_hash = ? LIMIT 1');
+        $st->execute([$tokenHash]);
+        return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /** Consome o token de forma atômica: só um pedido consegue marcar `usado_em` (concorrência/duplo clique). */
+    public function consumirVerificacao(int $id): bool
+    {
+        $st = $this->pdo->prepare('UPDATE banco_talentos_verificacoes SET usado_em = NOW() WHERE id = ? AND usado_em IS NULL AND expira_em > NOW()');
+        $st->execute([$id]);
+        return $st->rowCount() === 1;
+    }
+
+    // ---- listagem administrativa --------------------------------------------------------------------------------------------
+    /**
+     * @param array{q?:string,cargo_id?:int,disponibilidade?:string,situacao?:string} $f
+     * @return array{itens:array<int,array>,total:int}
+     */
+    public function listar(array $f, int $pagina, int $porPagina, DateTimeImmutable $agora, int $diasAviso): array
+    {
+        [$where, $params] = $this->condicoes($f, $agora, $diasAviso);
+        $sqlWhere = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM banco_talentos_cadastros c' . $sqlWhere);
+        $st->execute($params);
+        $total = (int)$st->fetchColumn();
+        $offset = max(0, ($pagina - 1) * $porPagina);
+        $st = $this->pdo->prepare(
+            'SELECT c.id, c.cpf, c.nome, c.email, c.telefone, c.disponibilidade, c.status, c.expira_em, c.created_at, c.curriculo_arquivo,
+                    (SELECT GROUP_CONCAT(COALESCE(NULLIF(cg.descricao_oficial, \'\'), cg.nome) ORDER BY cg.nome SEPARATOR \' • \')
+                       FROM banco_talentos_cargos_interesse ci JOIN cargos cg ON cg.id = ci.cargo_id WHERE ci.cadastro_id = c.id) AS cargos
+             FROM banco_talentos_cadastros c' . $sqlWhere . ' ORDER BY c.created_at DESC, c.id DESC LIMIT ' . (int)$porPagina . ' OFFSET ' . (int)$offset
+        );
+        $st->execute($params);
+        return ['itens' => $st->fetchAll(PDO::FETCH_ASSOC), 'total' => $total];
+    }
+
+    /** @return array{0:string[],1:array} */
+    private function condicoes(array $f, DateTimeImmutable $agora, int $diasAviso): array
+    {
+        $where = [];
+        $params = [];
+        $q = trim((string)($f['q'] ?? ''));
+        if ($q !== '') {
+            $digitos = preg_replace('/\D/', '', $q) ?? '';
+            if (strlen($digitos) === 11) {
+                $where[] = 'c.cpf = ?';
+                $params[] = $digitos;
+            } else {
+                $like = '%' . addcslashes($q, '\\%_') . '%';
+                $where[] = '(c.nome LIKE ? OR c.email LIKE ?)';
+                $params[] = $like;
+                $params[] = $like;
+            }
+        }
+        if (!empty($f['cargo_id'])) {
+            $where[] = 'EXISTS (SELECT 1 FROM banco_talentos_cargos_interesse ci WHERE ci.cadastro_id = c.id AND ci.cargo_id = ?)';
+            $params[] = (int)$f['cargo_id'];
+        }
+        if (in_array($f['disponibilidade'] ?? '', ['disponivel', 'indisponivel'], true)) {
+            $where[] = 'c.disponibilidade = ?';
+            $params[] = $f['disponibilidade'];
+        }
+        $situacao = (string)($f['situacao'] ?? '');
+        $agoraSql = $agora->format('Y-m-d H:i:s');
+        switch ($situacao) {
+            case 'ativos':
+                $where[] = "c.status = 'ativo'";
+                break;
+            case 'vencendo':
+                $where[] = "c.status = 'ativo' AND c.expira_em IS NOT NULL AND c.expira_em <= ?";
+                $params[] = $agora->modify("+{$diasAviso} days")->format('Y-m-d H:i:s');
+                break;
+            case 'inativos':
+                $where[] = "c.status = 'inativo'";
+                break;
+            case 'retirados':
+                $where[] = "c.status = 'retirado'";
+                break;
+            case 'pendentes':
+                $where[] = "c.status = 'pendente'";
+                break;
+            default: // "todos" não mistura cadastros que nem confirmaram o e-mail
+                $where[] = "c.status <> 'pendente'";
+        }
+        unset($agoraSql);
+        return [$where, $params];
+    }
+
+    /** Coluna "Talentos disponíveis" do Kanban: ativos e disponíveis (nunca pendentes, inativos, retirados nem indisponíveis). */
+    public function paraKanban(int $limite): array
+    {
+        $st = $this->pdo->prepare(
+            'SELECT c.id, c.nome, c.created_at, c.expira_em,
+                    (SELECT GROUP_CONCAT(COALESCE(NULLIF(cg.descricao_oficial, \'\'), cg.nome) ORDER BY cg.nome SEPARATOR \' • \')
+                       FROM banco_talentos_cargos_interesse ci JOIN cargos cg ON cg.id = ci.cargo_id WHERE ci.cadastro_id = c.id) AS cargos
+             FROM banco_talentos_cadastros c
+             WHERE c.status = \'ativo\' AND c.disponibilidade = \'disponivel\' ORDER BY c.created_at DESC, c.id DESC LIMIT ' . (int)$limite
+        );
+        $st->execute();
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function totalKanban(): int
+    {
+        return (int)$this->pdo->query("SELECT COUNT(*) FROM banco_talentos_cadastros WHERE status = 'ativo' AND disponibilidade = 'disponivel'")->fetchColumn();
+    }
+
+    /** @return array<string,int> contagem por situação para os atalhos da listagem */
+    public function contagens(DateTimeImmutable $agora, int $diasAviso): array
+    {
+        $limite = $agora->modify("+{$diasAviso} days")->format('Y-m-d H:i:s');
+        $st = $this->pdo->prepare(
+            "SELECT SUM(status = 'ativo') AS ativos,
+                    SUM(status = 'ativo' AND expira_em IS NOT NULL AND expira_em <= ?) AS vencendo,
+                    SUM(status = 'inativo') AS inativos,
+                    SUM(status = 'retirado') AS retirados,
+                    SUM(status = 'pendente') AS pendentes,
+                    SUM(status = 'ativo' AND disponibilidade = 'indisponivel') AS indisponiveis
+             FROM banco_talentos_cadastros"
+        );
+        $st->execute([$limite]);
+        $r = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        return array_map(static fn($v): int => (int)$v, $r + ['ativos' => 0, 'vencendo' => 0, 'inativos' => 0, 'retirados' => 0, 'pendentes' => 0, 'indisponiveis' => 0]);
+    }
+
+    // ---- vencimento ---------------------------------------------------------------------------------------------------------
+    public function ativosVencidos(DateTimeImmutable $agora): array
+    {
+        $st = $this->pdo->prepare("SELECT id, expira_em FROM banco_talentos_cadastros WHERE status = 'ativo' AND expira_em IS NOT NULL AND expira_em <= ?");
+        $st->execute([$agora->format('Y-m-d H:i:s')]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Ativos que vencem entre agora e agora+dias (para o aviso daquele intervalo). */
+    public function ativosAVencer(DateTimeImmutable $agora, int $dias): array
+    {
+        $st = $this->pdo->prepare(
+            "SELECT id, nome, email, expira_em FROM banco_talentos_cadastros
+             WHERE status = 'ativo' AND expira_em IS NOT NULL AND expira_em > ? AND expira_em <= ?"
+        );
+        $st->execute([$agora->format('Y-m-d H:i:s'), $agora->modify("+{$dias} days")->format('Y-m-d H:i:s')]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function registrarAviso(int $cadastroId, string $tipo, string $validadeRef, ?string $enviadoEm, string $resultado): bool
+    {
+        $st = $this->pdo->prepare('INSERT IGNORE INTO banco_talentos_avisos (cadastro_id, tipo, validade_ref, enviado_em, resultado) VALUES (?, ?, ?, ?, ?)');
+        $st->execute([$cadastroId, $tipo, $validadeRef, $enviadoEm, $resultado]);
+        return $st->rowCount() === 1;
+    }
+
+    public function avisoJaRegistrado(int $cadastroId, string $tipo, string $validadeRef): bool
+    {
+        $st = $this->pdo->prepare('SELECT 1 FROM banco_talentos_avisos WHERE cadastro_id = ? AND tipo = ? AND validade_ref = ? LIMIT 1');
+        $st->execute([$cadastroId, $tipo, $validadeRef]);
+        return (bool)$st->fetchColumn();
+    }
+
+    public function avisos(int $cadastroId): array
+    {
+        $st = $this->pdo->prepare('SELECT tipo, validade_ref, enviado_em, resultado, created_at FROM banco_talentos_avisos WHERE cadastro_id = ? ORDER BY id DESC');
+        $st->execute([$cadastroId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+}

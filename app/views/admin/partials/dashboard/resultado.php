@@ -73,6 +73,7 @@ $abrirPainelAba = static function (string $slug) use ($abaSelecionada): string {
 $ctxTurnover = ($contextoTurnover ?? []) + [
     'ano_acumulado' => (int)DateHelper::hojeOperacional()->format('Y'), 'anos_acumulado' => [], 'ano_acumulado_explicito' => false,
     'dimensao_quadro' => 'unidade', 'dimensao_quadro_explicita' => false,
+    'unidade' => '', 'cargo' => '', 'centro_custo' => '', 'opcoes_dimensao' => ['unidades' => [], 'cargos' => [], 'centrosCusto' => []],
 ];
 
 // Estado completo da tela nos links das abas (sem JavaScript, a troca de aba recarrega sem perder filtro nenhum).
@@ -86,6 +87,7 @@ $estadoLinksAba = array_filter([
     'mes_evento' => $filtrosInterativos['mes_evento'] ?? '',
     'ano_acumulado' => !empty($ctxTurnover['ano_acumulado_explicito']) ? (string)$ctxTurnover['ano_acumulado'] : '',
     'dimensao_quadro' => !empty($ctxTurnover['dimensao_quadro_explicita']) ? $ctxTurnover['dimensao_quadro'] : '',
+    'unidade' => $ctxTurnover['unidade'], 'cargo' => $ctxTurnover['cargo'], 'centro_custo' => $ctxTurnover['centro_custo'],
     'por_pagina' => is_array($listagem ?? null) && (int)$listagem['per_page'] !== 20 ? (string)$listagem['per_page'] : '',
 ], static fn($v) => $v !== '' && $v !== null);
 ?>
@@ -106,6 +108,9 @@ $estadoLinksAba = array_filter([
      data-pa-mes-evento="<?= Security::e($filtrosInterativos['mes_evento'] ?? '') ?>"
      data-pa-ano-acumulado="<?= Security::e(!empty($ctxTurnover['ano_acumulado_explicito']) ? (string)$ctxTurnover['ano_acumulado'] : '') ?>"
      data-pa-dimensao-quadro="<?= Security::e(!empty($ctxTurnover['dimensao_quadro_explicita']) ? $ctxTurnover['dimensao_quadro'] : '') ?>"
+     data-pa-unidade="<?= Security::e($ctxTurnover['unidade']) ?>"
+     data-pa-cargo="<?= Security::e($ctxTurnover['cargo']) ?>"
+     data-pa-centro-custo="<?= Security::e($ctxTurnover['centro_custo']) ?>"
      data-pa-pagina="<?= Security::e((string)($listagem['page'] ?? 1)) ?>"
      data-pa-por-pagina="<?= Security::e((string)($listagem['per_page'] ?? 20)) ?>">
 
@@ -129,6 +134,20 @@ $estadoLinksAba = array_filter([
             }
         }
         $chipsAtivos[] = ['dimensao' => 'setor', 'label' => 'Setor: ' . $nomeSetor];
+    }
+    // Filtros contextuais da aba Turnover (Unidade/Cargo/Centro de custo): chips só para quem recebe os blocos migrados (o backend já os zera sem permissão).
+    if ($ctxTurnover['unidade'] !== '') {
+        $nomeUnidade = $ctxTurnover['unidade'];
+        foreach ($ctxTurnover['opcoes_dimensao']['unidades'] as $u) {
+            if ((string)$u['codigo_unidade'] === $ctxTurnover['unidade']) { $nomeUnidade = $u['unidade'] ?? $nomeUnidade; break; }
+        }
+        $chipsAtivos[] = ['dimensao' => 'unidade', 'label' => 'Unidade: ' . $nomeUnidade];
+    }
+    if ($ctxTurnover['cargo'] !== '') {
+        $chipsAtivos[] = ['dimensao' => 'cargo', 'label' => 'Cargo: ' . $ctxTurnover['cargo']];
+    }
+    if ($ctxTurnover['centro_custo'] !== '') {
+        $chipsAtivos[] = ['dimensao' => 'centro_custo', 'label' => 'Centro de custo: ' . $ctxTurnover['centro_custo']];
     }
     if (($filtrosInterativos['sexo'] ?? '') !== '') {
         $nomeSexo = ['M' => 'Masculino', 'F' => 'Feminino', 'nao_informado' => 'Não informado'][$filtrosInterativos['sexo']] ?? $filtrosInterativos['sexo'];
@@ -696,6 +715,41 @@ $estadoLinksAba = array_filter([
     $permanencia = $painel['permanencia'];
     $fmtPctOuSemBase = static fn(?float $v): string => $v === null ? 'Sem base' : number_format($v, 1, ',', '.') . '%';
   ?>
+  <?= $secaoDivisor('Filtros dos indicadores migrados') ?>
+  <form method="get" class="pa-filtro-gestor" data-pa-form-contextual="1" data-pa-bloco="filtros-dimensao" aria-label="Filtros de Unidade, Cargo e Centro de custo">
+    <?php foreach (array_diff_key($estadoLinksAba, ['unidade' => 1, 'cargo' => 1, 'centro_custo' => 1]) + ['aba' => 'turnover'] as $campoCtx => $valorCtx): ?>
+      <input type="hidden" name="<?= Security::e($campoCtx) ?>" value="<?= Security::e((string)$valorCtx) ?>">
+    <?php endforeach; ?>
+    <label class="pa-campo">
+      <span class="pa-campo-rotulo">Unidade</span>
+      <select name="unidade" class="pa-controle" data-pa-filtro-dimensao-select="1">
+        <option value="">Todas as unidades</option>
+        <?php foreach ($ctxTurnover['opcoes_dimensao']['unidades'] as $opUnidade): ?>
+          <option value="<?= Security::e($opUnidade['codigo_unidade']) ?>" <?= $ctxTurnover['unidade'] === (string)$opUnidade['codigo_unidade'] ? 'selected' : '' ?>><?= Security::e($opUnidade['unidade'] ?? $opUnidade['codigo_unidade']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label class="pa-campo">
+      <span class="pa-campo-rotulo">Cargo</span>
+      <select name="cargo" class="pa-controle" data-pa-filtro-dimensao-select="1">
+        <option value="">Todos os cargos</option>
+        <?php foreach ($ctxTurnover['opcoes_dimensao']['cargos'] as $opCargo): ?>
+          <option value="<?= Security::e($opCargo) ?>" <?= $ctxTurnover['cargo'] === $opCargo ? 'selected' : '' ?>><?= Security::e($opCargo) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label class="pa-campo">
+      <span class="pa-campo-rotulo">Centro de custo</span>
+      <select name="centro_custo" class="pa-controle" data-pa-filtro-dimensao-select="1">
+        <option value="">Todos os centros de custo</option>
+        <?php foreach ($ctxTurnover['opcoes_dimensao']['centrosCusto'] as $opCentro): ?>
+          <option value="<?= Security::e($opCentro) ?>" <?= $ctxTurnover['centro_custo'] === $opCentro ? 'selected' : '' ?>><?= Security::e($opCentro) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <noscript><button type="submit" class="pa-aplicar">Aplicar</button></noscript>
+    <p class="text-[11px] text-text-muted">Valem só para os blocos abaixo (Turnover Precoce, Motivos, Permanência, Turnover Acumulado e quadro por dimensão), combinados com Empresa, Setor e Sexo; não alteram os KPIs nem as tabelas acima.</p>
+  </form>
   <?= $secaoDivisor('Permanência e motivos') ?>
   <section class="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover precoce, motivos de rescisão e tempo de permanência" data-pa-bloco="permanencia">
     <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="turnover-precoce">

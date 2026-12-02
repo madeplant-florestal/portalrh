@@ -100,7 +100,7 @@ class PeopleAnalyticsRepository
         // da aba Turnover — nunca identificam o indivíduo isoladamente.
         $sql = 'SELECT identificador, codigo_pessoa, admissao, demissao, motivo_rescisao_codigo,
                        motivo_rescisao_descricao, nascimento, sexo, codigo_setor, ativo,
-                       codigo_empresa, empresa, unidade, cargo, centro_custo, ausente_na_origem
+                       codigo_empresa, empresa, codigo_unidade, unidade, cargo, centro_custo, ausente_na_origem
                 FROM colaboradores_metadados';
         if ($where !== []) {
             $sql .= ' WHERE ' . implode(' AND ', $where);

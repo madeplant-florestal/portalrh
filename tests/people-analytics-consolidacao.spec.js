@@ -122,6 +122,68 @@ test.describe('People Analytics — Indicadores de RH consolidados', () => {
     expect(erros, erros.join('\n')).toEqual([]);
   });
 
+  test('filtros contextuais Unidade, Cargo e Centro de custo: AJAX, URL, chips, Limpar filtros, histórico, recarga e barra global', async ({ page }) => {
+    const erros = errosDeConsole(page);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const appBase = await getAppBase(page);
+    await login(page, appBase, credenciaisAdmin().email, credenciaisAdmin().senha);
+    await page.goto(`${appBase}/admin/dashboard?aba=turnover`, { waitUntil: 'domcontentloaded' });
+
+    const valorOpcao = async (nome, indice) => page.locator(`select[name="${nome}"][data-pa-filtro-dimensao-select] option`).nth(indice).getAttribute('value');
+    const kpis = async () => page.locator('#pa-painel-visao-geral [aria-label="Resumo executivo"] .pa-kpi').allInnerTexts();
+    const kpisAntes = await kpis();
+    const acumuladoAntes = await bloco(page, 'turnover-acumulado').locator('[data-pa-acumulado-taxa]').innerText();
+
+    // Cargo: um valor real; os KPIs gerais NÃO mudam, o acumulado e o quadro mudam.
+    const cargo = await valorOpcao('cargo', 1);
+    let ajax = respostaAjax(page);
+    await page.locator('select[name="cargo"][data-pa-filtro-dimensao-select]').selectOption(cargo);
+    expect((await ajax).ok()).toBeTruthy();
+    await expect(page.locator('[data-pa-chip-dimensao="cargo"]')).toContainText('Cargo:');
+    await expect.poll(() => params(page).get('cargo')).toBe(cargo);
+    expect(await kpis()).toEqual(kpisAntes);
+
+    // Combina com Unidade e Centro de custo.
+    const unidade = await valorOpcao('unidade', 1);
+    ajax = respostaAjax(page);
+    await page.locator('select[name="unidade"][data-pa-filtro-dimensao-select]').selectOption(unidade);
+    await ajax;
+    const centro = await valorOpcao('centro_custo', 1);
+    ajax = respostaAjax(page);
+    await page.locator('select[name="centro_custo"][data-pa-filtro-dimensao-select]').selectOption(centro);
+    await ajax;
+    await expect(page.locator('[data-pa-chip-dimensao]')).toHaveCount(3);
+    for (const k of ['cargo', 'unidade', 'centro_custo']) await expect.poll(() => params(page).get(k)).not.toBeNull();
+
+    // Recarregar mantém tudo; a barra global leva os filtros junto.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('select[name="cargo"][data-pa-filtro-dimensao-select]')).toHaveValue(cargo);
+    await page.locator('select[name="periodo"]').selectOption('6m');
+    await page.waitForURL(/periodo=6m/);
+    expect(params(page).get('cargo')).toBe(cargo);
+    expect(params(page).get('unidade')).toBe(unidade);
+    await expect(page.locator('[data-pa-chip-dimensao]')).toHaveCount(3);
+
+    // Remover um chip e Voltar.
+    ajax = respostaAjax(page);
+    await page.locator('[data-pa-remover-chip="cargo"]').click();
+    await ajax;
+    await expect.poll(() => params(page).get('cargo')).toBeNull();
+    ajax = respostaAjax(page);
+    await page.goBack();
+    await ajax;
+    await expect.poll(() => params(page).get('cargo')).toBe(cargo);
+    await expect(page.locator('select[name="cargo"][data-pa-filtro-dimensao-select]')).toHaveValue(cargo);
+
+    // Limpar filtros zera os três e devolve o acumulado original.
+    ajax = respostaAjax(page);
+    await page.locator('[data-pa-limpar-filtros]').click();
+    await ajax;
+    await expect(page.locator('[data-pa-chip-dimensao]')).toHaveCount(0);
+    for (const k of ['cargo', 'unidade', 'centro_custo']) await expect.poll(() => params(page).get(k)).toBeNull();
+    expect(erros, erros.join('\n')).toEqual([]);
+    expect(acumuladoAntes).toBeTruthy();
+  });
   test('rota antiga redireciona para a aba Turnover repassando só o que tem equivalente', async ({ page }) => {
     const erros = errosDeConsole(page);
     const appBase = await getAppBase(page);

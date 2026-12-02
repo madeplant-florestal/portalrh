@@ -75,6 +75,7 @@ try {
     $rh = $novo('rh', 'rh', []);
     $viewerSem = $novo('viewersem', 'viewer', []);
     $viewerDash = $novo('viewerdash', 'viewer', ['dashboard.visualizar']);
+    $viewerInd = $novo('viewerind', 'viewer', ['indicadores_rh.visualizar']);  // SÓ indicadores_rh.visualizar
     $viewerTudo = $novo('viewertudo', 'viewer', $codigos);                       // todas as permissões legadas
     $viewerSupTudo = $novo('viewersuptudo', 'viewer', $codigos);                 // + is_supervisor=1
     $viewerSupSem = $novo('viewersupsem', 'viewer', []);                         // is_supervisor=1 sem permissão alguma
@@ -111,6 +112,16 @@ try {
         $check($st === 200 && $semBlocos($corpo), "(People Analytics {$rotulo}) viewer SÓ com dashboard.visualizar NÃO recebe os indicadores migrados de Indicadores de RH (cargo/unidade/centro de custo, acumulado, precoce, motivos, permanência)");
         [$st, $corpo] = $requisitar($viewerTudo, 'viewer', false, 'AdminController', $metodo, $filtro);
         $check($st === 200 && $temBlocos($corpo) && !str_contains($corpo, $sentinela), "(People Analytics {$rotulo}) viewer com dashboard + indicadores_rh.visualizar recebe os cinco blocos migrados, sem dado nominal");
+        // Filtros contextuais (Unidade/Cargo/Centro de custo): só quem recebe os blocos os aplica; sem permissão são ignorados (nem chip, nem dado).
+        $filtroDim = $filtro + ['unidade' => 'U' . $suffix, 'cargo' => 'Cargo 2A'];
+        [$st, $corpo] = $requisitar($viewerDash, 'viewer', false, 'AdminController', $metodo, $filtroDim);
+        $check($st === 200 && $semBlocos($corpo) && !str_contains($corpo, 'Unidade: ') && !str_contains($corpo, 'filtros-dimensao'), "(People Analytics {$rotulo}) viewer SÓ com dashboard.visualizar: Unidade/Cargo na URL são ignorados — nenhum bloco, chip ou seletor é enviado");
+        [$st, $corpo] = $requisitar($viewerTudo, 'viewer', false, 'AdminController', $metodo, $filtroDim);
+        $check($st === 200 && $temBlocos($corpo) && str_contains($corpo, 'Unidade: ') && str_contains($corpo, 'Cargo: Cargo 2A') && str_contains($corpo, 'filtros-dimensao'), "(People Analytics {$rotulo}) viewer com as duas permissões: filtros Unidade e Cargo aplicados (chips e seletores presentes)");
+        [$st, $corpo] = $requisitar($viewerTudo, 'viewer', false, 'AdminController', $metodo, $filtro + ['unidade' => 'INEXISTENTE', 'cargo' => '<script>']);
+        $check($st === 200 && !str_contains($corpo, 'Unidade: INEXISTENTE') && !str_contains($corpo, '<script>alert'), "(People Analytics {$rotulo}) valor fora das opções reais é ignorado (whitelist)");
+        [$st, $corpo] = $requisitar($viewerInd, 'viewer', false, 'AdminController', $metodo, $filtro);
+        $check($st === 403 && trim($corpo) === 'Acesso negado', "(People Analytics {$rotulo}) viewer SÓ com indicadores_rh.visualizar: 403 no People Analytics (a permissão sozinha não dá acesso à interface)");
         foreach (['admin' => [$admin, 'admin'], 'RH' => [$rh, 'rh']] as $ator => [$uid, $papel]) {
             [$st, $corpo] = $requisitar($uid, $papel, false, 'AdminController', $metodo, $filtro);
             $check($st === 200 && $temBlocos($corpo), "(People Analytics {$rotulo}) {$ator} (bypass central) recebe os cinco blocos migrados");
@@ -177,6 +188,8 @@ try {
     $check($st === 403, '(Indicadores RH) is_supervisor=1 sem a permissão continua 403');
     [$st] = $requisitar($viewerSupTudo, 'viewer', true, 'AdminRhIndicadoresController', 'index');
     $check($st === 302, '(Indicadores RH) viewer supervisor COM a permissão passa o gate e é redirecionado (pela permissão, não pelo flag)');
+    [$st, $corpo] = $requisitar($viewerInd, 'viewer', false, 'AdminRhIndicadoresController', 'index');
+    $check($st === 302 && trim($corpo) === '', '(Indicadores RH) viewer SÓ com indicadores_rh.visualizar passa o gate da rota antiga e é redirecionado (o destino então responde 403 — ver People Analytics)');
     foreach (['admin' => [$admin, 'admin', false], 'RH' => [$rh, 'rh', false]] as $ator => [$uid, $role, $sup]) {
         [$st] = $requisitar($uid, $role, $sup, 'AdminRhIndicadoresController', 'index');
         $check($st === 302, "(Indicadores RH) {$ator} mantém acesso global à rota (redirecionado ao People Analytics)");

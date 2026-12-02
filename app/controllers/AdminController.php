@@ -77,8 +77,8 @@ class AdminController extends Controller
         }
         $pagina = max(1, (int)($_GET['pagina'] ?? 1));
 
-        $contextoTurnover = $this->contextoTurnoverDoRequest($periodoSelecionado);
         $podeVerIndicadoresRh = $this->podeVerIndicadoresRh();
+        $contextoTurnover = $this->contextoTurnoverDoRequest($periodoSelecionado, $podeVerIndicadoresRh);
 
         $filtrosListagem = $filtros;
         $filtrosListagem['contexto_lista'] = $filtrosInterativos['contexto_lista'];
@@ -89,7 +89,7 @@ class AdminController extends Controller
         $listagem = null;
         $erro = null;
         try {
-            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim, $podeVerIndicadoresRh ? $contextoTurnover['ano_acumulado'] : null);
+            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim, $podeVerIndicadoresRh ? $contextoTurnover['ano_acumulado'] : null, $this->filtrosServicoDimensao($contextoTurnover));
             $opcoesFiltro = $service->opcoesFiltro();
             // Lista nominal só para admin/RH; viewer recebe só os agregados (a lista nem é consultada).
             $listagem = $this->podeVerListaNominal() ? $service->listarColaboradores($filtrosListagem, $inicio, $fim, $pagina, $porPagina) : null;
@@ -198,8 +198,8 @@ class AdminController extends Controller
         }
         $pagina = max(1, (int)($_GET['pagina'] ?? 1));
 
-        $contextoTurnover = $this->contextoTurnoverDoRequest($periodoSelecionado);
         $podeVerIndicadoresRh = $this->podeVerIndicadoresRh();
+        $contextoTurnover = $this->contextoTurnoverDoRequest($periodoSelecionado, $podeVerIndicadoresRh);
 
         $filtrosListagem = $filtros;
         $filtrosListagem['contexto_lista'] = $filtrosInterativos['contexto_lista'];
@@ -208,7 +208,7 @@ class AdminController extends Controller
         header('Content-Type: application/json; charset=UTF-8');
         try {
             $service = new PeopleAnalyticsService();
-            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim, $podeVerIndicadoresRh ? $contextoTurnover['ano_acumulado'] : null);
+            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim, $podeVerIndicadoresRh ? $contextoTurnover['ano_acumulado'] : null, $this->filtrosServicoDimensao($contextoTurnover));
             $listagem = $this->podeVerListaNominal() ? $service->listarColaboradores($filtrosListagem, $inicio, $fim, $pagina, $porPagina) : null;
             $opcoesFiltro = $service->opcoesFiltro();
 
@@ -252,7 +252,7 @@ class AdminController extends Controller
      *
      * @return array{ano_acumulado:int,anos_acumulado:array<int,string>,ano_acumulado_explicito:bool,dimensao_quadro:string,dimensao_quadro_explicita:bool}
      */
-    private function contextoTurnoverDoRequest(string $periodoSelecionado): array
+    private function contextoTurnoverDoRequest(string $periodoSelecionado, bool $pode = false): array
     {
         $anoAtual = (int)DateHelper::hojeOperacional()->format('Y');
         $anos = [$anoAtual => "{$anoAtual} (ano atual)", $anoAtual - 1 => ($anoAtual - 1) . ' (ano anterior)'];
@@ -268,7 +268,47 @@ class AdminController extends Controller
             'ano_acumulado_explicito' => $anoExplicito,
             'dimensao_quadro' => $dimensaoExplicita ? $dimensaoBruta : 'unidade',
             'dimensao_quadro_explicita' => $dimensaoExplicita,
+        ] + $this->filtrosDimensaoDoRequest($pode);
+    }
+
+    /**
+     * Filtros CONTEXTUAIS da aba Turnover herdados da tela antiga: Unidade (codigo_unidade), Cargo e Centro de custo. Valem só para os blocos
+     * migrados (que os suportavam) e só para quem pode vê-los. Cada valor é validado contra as opções reais (RhIndicadoresService::opcoesFiltro,
+     * a mesma fonte da tela antiga) — o que não está na lista é ignorado. Sem permissão: nada é lido, nada é aplicado.
+     *
+     * @return array{unidade:string,cargo:string,centro_custo:string,opcoes_dimensao:array{unidades:array,cargos:array,centrosCusto:array}}
+     */
+    private function filtrosDimensaoDoRequest(bool $pode): array
+    {
+        $vazio = ['unidade' => '', 'cargo' => '', 'centro_custo' => '', 'opcoes_dimensao' => ['unidades' => [], 'cargos' => [], 'centrosCusto' => []]];
+        if (!$pode) {
+            return $vazio;
+        }
+        try {
+            $opcoes = (new RhIndicadoresService())->opcoesFiltro();
+        } catch (Throwable $e) {
+            Logger::warning('Opções de Unidade/Cargo/Centro de custo indisponíveis', ['erro' => $e->getMessage()]);
+            return $vazio;
+        }
+        $unidades = array_values(array_filter($opcoes['unidades'] ?? [], static fn(array $u): bool => (string)($u['codigo_unidade'] ?? '') !== ''));
+        $cargos = array_values(array_map('strval', $opcoes['cargos'] ?? []));
+        $centros = array_values(array_map('strval', $opcoes['centrosCusto'] ?? []));
+        $pedido = static fn(string $k): string => is_string($_GET[$k] ?? null) ? trim($_GET[$k]) : '';
+        $unidade = $pedido('unidade');
+        $cargo = $pedido('cargo');
+        $centro = $pedido('centro_custo');
+        return [
+            'unidade' => in_array($unidade, array_map(static fn(array $u): string => (string)$u['codigo_unidade'], $unidades), true) ? $unidade : '',
+            'cargo' => in_array($cargo, $cargos, true) ? $cargo : '',
+            'centro_custo' => in_array($centro, $centros, true) ? $centro : '',
+            'opcoes_dimensao' => ['unidades' => $unidades, 'cargos' => $cargos, 'centrosCusto' => $centros],
         ];
+    }
+
+    /** Filtros do contexto no formato do service (codigo_unidade/cargo/centro_custo); vazios ficam de fora. */
+    private function filtrosServicoDimensao(array $ctx): array
+    {
+        return array_filter(['codigo_unidade' => $ctx['unidade'] ?? '', 'cargo' => $ctx['cargo'] ?? '', 'centro_custo' => $ctx['centro_custo'] ?? ''], static fn(string $v): bool => $v !== '');
     }
 
     /**

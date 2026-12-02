@@ -59,7 +59,7 @@ Reprodução no banco local (mesma data, 12 meses): admissões 111 → 91 (20 or
 início 224 (bruto) × 178 (consolidado) e de fim 251 × 185; Turnover 34,9% (antiga, população bruta) × 45,7% (antiga, população consolidada) ×
 30,6% (People Analytics). A correção D01 (Turnover Acumulado) já aplicou a população consolidada ao acumulado; **o Turnover no período da tela
 antiga não foi corrigido** porque a tela deixou de existir. Os números de produção citados acima vêm dos prints do RH; a decomposição estrutural
-foi reproduzida localmente — confirmar em produção com as consultas de `consultas_producao_somente_leitura.sql` (conciliação 2026-12-01).
+foi reproduzida localmente. **D02 esclarecido em produção** (2026-12-02): os 8 desligamentos de outubro e a admissão de 20/10 já estão registrados na produção; a defasagem era apenas do espelho LOCAL (última sincronização local anterior a esses eventos). Não é falha de cálculo nem da sincronização METADADOS, e nada foi alterado nela.
 
 ### Fórmulas preservadas (nenhuma foi alterada)
 
@@ -81,10 +81,15 @@ Todas as fórmulas migradas **continuam em `RhIndicadoresService`** e são chama
 - **Contextuais da aba Turnover** (não são globais; mesmo padrão do Gestor em Integração): `ano_acumulado` (ano atual ou anterior; padrão: atual, ou
   o anterior quando o período geral é "Ano anterior") e `dimensao_quadro` (`unidade`/`cargo`/`centro_custo`, whitelist). Entram no estado único do
   `people-analytics-interativo.js` (AJAX, URL, histórico Voltar/Avançar, recarga); só valores explícitos vão para a URL; a barra global os preserva
-  em campos ocultos. Não entram nos chips nem em "Limpar filtros".
-- **Unidade, Cargo e Centro de custo como filtros globais NÃO foram migrados**: o equivalente funcional é o quadro por dimensão (ver o valor,
-  seu headcount e seu turnover). Quem precisar *filtrar* todos os indicadores por cargo/unidade/centro de custo terá de pedir um filtro novo
-  (decisão de produto, fora desta consolidação). Nota: o Setor da tela antiga era texto livre; no People Analytics é o código oficial.
+  em campos ocultos. O ano e a dimensão não entram nos chips nem em "Limpar filtros"; Unidade/Cargo/Centro de custo (abaixo) entram.
+- **Filtros contextuais Unidade, Cargo e Centro de custo (restaurados do painel antigo, aba Turnover):** três seletores no topo dos blocos migrados
+  (`unidade` = `codigo_unidade`, `cargo`, `centro_custo`; valores validados contra `RhIndicadoresService::opcoesFiltro()`, a mesma fonte da tela antiga).
+  Combinam por E lógico entre si e com Empresa, Setor e Sexo; aplicam-se **só** aos blocos que a tela antiga filtrava (Turnover Precoce, Motivos,
+  Permanência, Turnover Acumulado e quadro por dimensão): a população é filtrada ANTES da vigência analítica/consolidação, como a tela antiga filtrava no
+  SQL — por isso o resultado é idêntico ao dela nos mesmos filtros. **Não** alteram KPIs, Headcount, Turnover do Período, Admissões, Desligamentos, evolução
+  mensal nem as demais tabelas (não os suportavam; sem equivalência comprovada). Entram no estado único do JS (AJAX, URL, Voltar/Avançar, recarga), geram
+  chips removíveis, são zerados por "Limpar filtros", ficam em campos ocultos da barra global e só existem para quem recebe os blocos (sem a permissão a URL é
+  ignorada). O quadro por dimensão continua como visão agrupada, complementar. Nota: o Setor da tela antiga era texto livre; no People Analytics é o código oficial.
 
 ### Rota antiga, navegação e permissões
 
@@ -99,6 +104,26 @@ Todas as fórmulas migradas **continuam em `RhIndicadoresService`** e são chama
 - Navegação: saiu do módulo de abas `indicadores` e do card da Central (que agora tem só People Analytics). **Impacto a decidir pelo RH:** um
   usuário que tinha SÓ `indicadores_rh.visualizar` (sem `dashboard.visualizar`) deixa de ver o card e, ao abrir o endereço antigo, é redirecionado
   e recebe 403 no destino (`dashboard.visualizar`) — para esse perfil a consolidação reduz o acesso, e é decisão do RH conceder `dashboard.visualizar` a quem precisar (não alterado aqui). Nenhuma permissão foi criada ou alterada.
+
+### Usuários potencialmente afetados pela mudança de rota (consulta somente leitura)
+
+Viewers/perfis não-admin/RH **ativos** (`email_verified_at IS NOT NULL`) com `indicadores_rh.visualizar` e **sem** `dashboard.visualizar` não abrem mais o People Analytics (403) —
+a permissão sozinha não dá acesso à interface. Admin e RH usam o bypass central e não são afetados. A adequação (conceder `dashboard.visualizar`) é do Admin, quando autorizada;
+nada é alterado automaticamente. Conferir (leitura, só ids administrativos; no local: 0 usuários):
+
+```sql
+SELECT u.id, u.role, u.is_supervisor
+FROM usuarios u
+WHERE u.email_verified_at IS NOT NULL AND u.role NOT IN ('admin','rh')
+  AND EXISTS (SELECT 1 FROM usuario_permissoes up JOIN permissoes pe ON pe.id = up.permissao_id
+              WHERE up.usuario_id = u.id AND pe.codigo = 'indicadores_rh.visualizar')
+  AND NOT EXISTS (SELECT 1 FROM usuario_permissoes up JOIN permissoes pe ON pe.id = up.permissao_id
+              WHERE up.usuario_id = u.id AND pe.codigo = 'dashboard.visualizar');
+```
+
+Comportamento por perfil: **Admin/RH** — tudo (blocos, filtros, botão de sincronização). **Viewer só com `dashboard.visualizar`** — People Analytics sem os blocos migrados e sem
+os filtros contextuais (parâmetros ignorados); rota antiga 403. **Viewer com as duas** — blocos e filtros, só agregados (sem lista nominal), sem botão de sincronização; rota antiga redireciona.
+**Viewer só com `indicadores_rh.visualizar`** — rota antiga passa o gate e redireciona, mas o People Analytics responde 403.
 
 ### Evidências de teste (consolidação 2026-12)
 
@@ -119,7 +144,13 @@ Todas as fórmulas migradas **continuam em `RhIndicadoresService`** e são chama
   URL, Voltar/Avançar, recarga e barra global; redirecionamento; 1920/1440/1280/820/390 px sem rolagem horizontal; viewer só com dashboard (nenhum bloco,
   rota antiga 403) e viewer com as duas permissões (blocos, sem lista nominal, redirecionamento). Regressão: specs `people-analytics-*` e
   `dashboard-colaboradores-data` verdes.
-- **Suíte PHP completa: 207/207 verdes** (206 anteriores + a nova) e Playwright (Chromium desktop) verde nos specs acima. Um teste antigo
+- **Filtros contextuais (ajuste 2026-12):** na base sintética, 6 combinações (unidade, cargo, centro de custo e combinações de 2 e 3, mais Empresa+Setor+Unidade) dão saída
+  **idêntica à tela antiga nos mesmos filtros** (precoce+faixas, motivos, permanência, quadro por dimensão, acumulado mês a mês); KPIs, Turnover do Período, Admissões,
+  Desligamentos e evolução mensal permanecem inalterados; valores à mão e estados vazios. `integration_autorizacao_etapa2a`: blocos, chips, seletores e o parâmetro
+  de filtro **não chegam** (HTML nem payload `/dados`) a quem não tem `indicadores_rh.visualizar`; valores fora das opções reais são ignorados.
+- **Base real local com filtros:** 45 combinações (unidade, cargo, centro de custo × global/empresa 0002/empresa 0007): Turnover Acumulado **idêntico em 45/45**; as faixas do Turnover
+  Precoce só diferem onde há a rescisão técnica já conhecida (centro de custo "CC - OPEX", empresa 0007: 15 × 14 desligados).
+- **Suíte PHP completa: verde** (206 anteriores + a nova) e Playwright (Chromium desktop) verde nos specs acima. Um teste antigo
   (`integration_rh_indicadores_turnover_acumulado`) chamava a tela antiga e passou a validar o mesmo acumulado pelo People Analytics.
 
 ## Fonte de dados

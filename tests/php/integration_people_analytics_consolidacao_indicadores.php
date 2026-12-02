@@ -43,13 +43,15 @@ $d = static fn(int $diasAtras): string => $hoje->modify("-{$diasAtras} days")->f
 $criados = [];
 $insert = $pdo->prepare(
     'INSERT INTO colaboradores_metadados (identificador, codigo_empresa, codigo_unidade, unidade, cargo, centro_custo, numero_contrato, codigo_pessoa, cpf, nome, empresa,
-        admissao, demissao, motivo_rescisao_codigo, motivo_rescisao_descricao, ativo, ausente_na_origem, origem_metadados)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)'
+        admissao, demissao, motivo_rescisao_codigo, motivo_rescisao_descricao, ativo, ausente_na_origem, origem_metadados, codigo_setor, setor)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)'
 );
 $mk = static function (string $tag, ?string $unidade, ?string $cargo, ?string $cc, string $admissao, ?string $demissao, ?string $motivoCod, ?string $motivoDesc, string $cpf) use ($insert, &$criados, $suffix, $E): void {
     $id = 'ZZCI_' . $suffix . '_' . $tag;
-    $insert->execute([$id, $E, 'U' . $suffix, $unidade, $cargo, $cc, 'ZZC' . $tag, 'ZZP' . $suffix . $tag, $cpf, 'ZZNOME ' . $tag, 'ZZ Empresa ' . $E,
-        $admissao, $demissao, $motivoCod, $motivoDesc, $demissao === null ? 1 : 0, 'zzci-teste']);
+    // codigo_unidade próprio por unidade (filtro por código, como na tela antiga); setor: A,B,C = 1; D,E,F = 2.
+    $setorN = in_array($tag, ['A', 'B', 'C'], true) ? 1 : 2;
+    $insert->execute([$id, $E, 'U' . ($unidade === null ? '0' : substr($unidade, -1)) . $suffix, $unidade, $cargo, $cc, 'ZZC' . $tag, 'ZZP' . $suffix . $tag, $cpf, 'ZZNOME ' . $tag, 'ZZ Empresa ' . $E,
+        $admissao, $demissao, $motivoCod, $motivoDesc, $demissao === null ? 1 : 0, 'zzci-teste', 'ZZS' . $setorN . $suffix, 'ZZ Setor ' . $setorN]);
     $criados[] = $id;
 };
 $cpf = static fn(int $n): string => substr('8' . $n . $GLOBALS['suffix'] . '0000000000', 0, 11);
@@ -127,6 +129,49 @@ try {
     $mesCheio = max(1, (int)$hoje->format('n') - 1);
     $check(($hcAcumuladoGlobal[$mesCheio] ?? -1) === $hcPaMes($mesCheio), "(D) Headcount de fechamento do acumulado (mês {$mesCheio}, global) = Headcount do People Analytics na mesma data — população consolidada (D01)");
 
+    // ---- G. Filtros contextuais Unidade/Cargo/Centro de custo: equivalência com a tela antiga, nos mesmos filtros ----------------
+    $codU = static fn(string $n): string => 'U' . $n . $suffix;
+    $conjuntos = [
+        'unidade 1' => ['unidade' => $codU('1')],
+        'unidade 2' => ['unidade' => $codU('2')],
+        'cargo 1' => ['cargo' => 'ZZ Cargo 1'],
+        'centro de custo 2' => ['centro_custo' => 'ZZ CC 2'],
+        'unidade 2 + cargo 1' => ['unidade' => $codU('2'), 'cargo' => 'ZZ Cargo 1'],
+        'unidade 1 + cargo 2 + centro de custo 1' => ['unidade' => $codU('1'), 'cargo' => 'ZZ Cargo 2', 'centro_custo' => 'ZZ CC 1'],
+    ];
+    $mapa = static fn(array $l): array => array_column($l, 'quantidade', 'label');
+    $kpisBase = (new PeopleAnalyticsService())->montarPainel($filtro, $inicio, $hoje, null, null, $ano);
+    foreach ($conjuntos as $rotulo => $dims) {
+        $velho = (new RhIndicadoresService())->montarPainel($filtro + array_filter(['codigo_unidade' => $dims['unidade'] ?? '', 'cargo' => $dims['cargo'] ?? '', 'centro_custo' => $dims['centro_custo'] ?? '']), $inicio, $hoje, $ano);
+        $novo = (new PeopleAnalyticsService())->montarPainel($filtro, $inicio, $hoje, null, null, $ano, array_filter(['codigo_unidade' => $dims['unidade'] ?? '', 'cargo' => $dims['cargo'] ?? '', 'centro_custo' => $dims['centro_custo'] ?? '']));
+        $mA = $velho['turnover_acumulado_anual']['meses'];
+        $mB = $novo['turnover_acumulado_anual']['meses'];
+        $igualAc = count($mA) === count($mB);
+        foreach ($mA as $i => $m) {
+            $igualAc = $igualAc && ($mB[$i]['headcount_fechamento'] ?? -1) === $m['headcount_fechamento'] && $mB[$i]['desligados_acumulados'] === $m['desligados_acumulados'] && $mB[$i]['taxa'] === $m['taxa'];
+        }
+        $igualHc = true;
+        foreach (['unidade' => 'distribuicao_unidade', 'cargo' => 'distribuicao_cargo', 'centro_custo' => 'distribuicao_centro_custo'] as $campo => $chave) {
+            $a = $mapa($velho[$chave]);
+            $b = $mapa($novo['quadro_dimensoes'][$campo]['headcount']);
+            ksort($a);
+            ksort($b);
+            $igualHc = $igualHc && $a === $b;
+        }
+        $check($novo['turnover_precoce'] === $velho['turnover_precoce'] && $novo['motivos_rescisao'] === $velho['motivos_rescisao'] && $novo['permanencia'] === $velho['tempo_permanencia'] && $igualAc && $igualHc, "(G) filtro [{$rotulo}]: precoce+faixas, motivos, permanência, quadro por dimensão e acumulado idênticos aos da tela antiga nos mesmos filtros");
+        $check($novo['headcount'] === $kpisBase['headcount'] && $novo['turnover']['geral_percentual'] === $kpisBase['turnover']['geral_percentual'] && $novo['admissoes'] === $kpisBase['admissoes'] && $novo['desligamentos'] === $kpisBase['desligamentos'] && $novo['evolucao_mensal'] === $kpisBase['evolucao_mensal'], "(G) filtro [{$rotulo}]: Headcount, Turnover do Período, Admissões, Desligamentos e evolução mensal NÃO mudam (indicadores que não os suportavam)");
+    }
+    $n2 = (new PeopleAnalyticsService())->montarPainel($filtro, $inicio, $hoje, null, null, $ano, ['codigo_unidade' => $codU('2')]);
+    $check($n2['turnover_precoce']['total_desligamentos'] === 2 && $n2['turnover_precoce']['percentual_precoce'] === 100.0 && array_sum(array_column($n2['quadro_dimensoes']['cargo']['headcount'], 'quantidade')) === 0, '(G) à mão: unidade 2 (D, E) = 2 desligados, 100,0% precoce e headcount atual 0');
+    $n1 = (new PeopleAnalyticsService())->montarPainel($filtro, $inicio, $hoje, null, null, $ano, ['codigo_unidade' => $codU('1')]);
+    $check($n1['turnover_precoce']['total_desligamentos'] === 1 && $n1['turnover_precoce']['percentual_precoce'] === 0.0 && array_sum(array_column($n1['quadro_dimensoes']['unidade']['headcount'], 'quantidade')) === 2, '(G) à mão: unidade 1 (A, B, C) = 1 desligado (C, > 90 dias) = 0,0% precoce e 2 ativos');
+    // combinação com Setor (código oficial no People Analytics × texto na tela antiga: mesma dimensão nas fixtures) e com Empresa
+    $vS = (new RhIndicadoresService())->montarPainel($filtro + ['setor' => 'ZZ Setor 1', 'codigo_unidade' => $codU('1')], $inicio, $hoje, $ano);
+    $nS = (new PeopleAnalyticsService())->montarPainel($filtro + ['codigo_setor' => 'ZZS1' . $suffix], $inicio, $hoje, null, null, $ano, ['codigo_unidade' => $codU('1')]);
+    $check($nS['turnover_precoce'] === $vS['turnover_precoce'] && $nS['permanencia'] === $vS['tempo_permanencia'] && $nS['turnover_acumulado_anual']['resumo']['taxa'] === $vS['turnover_acumulado_anual']['resumo']['taxa'], '(G) combinação Empresa + Setor + Unidade idêntica à tela antiga');
+    $nVazio = (new PeopleAnalyticsService())->montarPainel($filtro, $inicio, $hoje, null, null, $ano, ['codigo_unidade' => 'NAO-EXISTE']);
+    $check($nVazio['turnover_precoce']['total_desligamentos'] === 0 && $nVazio['permanencia']['faixas'] === [] && $nVazio['quadro_dimensoes']['unidade']['headcount'] === [], '(G) combinação sem contratos: estados vazios, nunca zero fabricado');
+
     // ---- E. View ----------------------------------------------------------------------------------------------------------
     $abasTodas = ['visao-geral' => 'Visão geral', 'turnover' => 'Turnover e desligamentos', 'recrutamento' => 'Recrutamento', 'desenvolvimento' => 'Desenvolvimento', 'integracao' => 'Integração', 'colaboradores' => 'Colaboradores'];
     $abasViewer = array_diff_key($abasTodas, ['colaboradores' => 1]);
@@ -180,7 +225,7 @@ try {
     $hrefAba = $xe->query("//a[@data-pa-aba-link='integracao']")->item(0)->getAttribute('href');
     $check(str_contains($hrefAba, 'ano_acumulado=' . ($ano - 1)) && str_contains($hrefAba, 'dimensao_quadro=cargo'), '(E) Os links das abas (sem JavaScript) levam o ano de referência e a dimensão escolhidos');
     $hiddenForm = $xe->query("//form[@data-pa-form-contextual]//input[@name='dimensao_quadro']");
-    $check($hiddenForm->length === 1 && $xe->query("//form[@data-pa-form-contextual]//input[@name='aba'][@value='turnover']")->length === 2, '(E) Cada formulário contextual preserva os demais filtros e a aba, e não duplica o próprio campo');
+    $check($hiddenForm->length === 2 && $xe->query("//form[@data-pa-form-contextual]//input[@name='aba'][@value='turnover']")->length === 3, '(E) Cada formulário contextual preserva os demais filtros e a aba, e não duplica o próprio campo');
     $check(!str_contains($html, 'ZZNOME') && !str_contains($html, $cpf(1)) && $x->query("//div[@id='pa-painel-colaboradores']")->length === 0 && $x->query("//*[@data-pa-tabela-colaboradores]")->length === 0, '(E) Viewer: nenhum dado nominal (nome/CPF), sem aba nem lista de Colaboradores — os blocos migrados são só agregados');
     $check(str_contains($texto($x->query("//*[@data-pa-bloco='turnover-acumulado']")->item(0)), 'Metodologia própria') && str_contains($texto($x->query("//*[@data-pa-bloco='turnover-acumulado']")->item(0)), 'rescisões técnicas'), '(E) O acumulado se declara de metodologia própria e avisa a diferença para o KPI Desligamentos');
     // Permissão: os blocos migrados continuam atrás de `indicadores_rh.visualizar` (reidentificação alta) — a consolidação não amplia acesso.

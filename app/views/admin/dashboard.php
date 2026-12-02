@@ -153,6 +153,9 @@ $classeSyncOk = 'inline-flex h-10 items-center justify-center gap-2 whitespace-n
       <!-- Contexto da aba Turnover (ano de referência do acumulado, dimensão do quadro): só quando escolhidos explicitamente. -->
       <input type="hidden" name="ano_acumulado" value="<?= Security::e(!empty($contextoTurnover['ano_acumulado_explicito']) ? (string)$contextoTurnover['ano_acumulado'] : '') ?>" data-pa-campo-ano-acumulado="1">
       <input type="hidden" name="dimensao_quadro" value="<?= Security::e(!empty($contextoTurnover['dimensao_quadro_explicita']) ? $contextoTurnover['dimensao_quadro'] : '') ?>" data-pa-campo-dimensao-quadro="1">
+      <input type="hidden" name="unidade" value="<?= Security::e($contextoTurnover['unidade'] ?? '') ?>" data-pa-campo-unidade="1">
+      <input type="hidden" name="cargo" value="<?= Security::e($contextoTurnover['cargo'] ?? '') ?>" data-pa-campo-cargo="1">
+      <input type="hidden" name="centro_custo" value="<?= Security::e($contextoTurnover['centro_custo'] ?? '') ?>" data-pa-campo-centro-custo="1">
       <input type="hidden" name="aba" value="<?= Security::e($abaSelecionada ?? 'visao-geral') ?>" data-pa-campo-aba="1">
     </form>
   </section>

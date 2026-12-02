@@ -32,6 +32,9 @@
       gestor: d.paGestor || '',
       ano_acumulado: d.paAnoAcumulado || '',
       dimensao_quadro: d.paDimensaoQuadro || '',
+      unidade: d.paUnidade || '',
+      cargo: d.paCargo || '',
+      centro_custo: d.paCentroCusto || '',
       periodo: d.paPeriodo || '12m',
       mes: d.paMes || '',
       ano: d.paAno || '',
@@ -99,7 +102,7 @@
   // ficam fora da URL (nada de parâmetro desnecessário); vazios também.
   var PADROES_URL = { periodo: '12m', comparativo: 'ano_anterior', contexto_lista: 'ativos', pagina: '1', por_pagina: '20', aba: 'visao-geral' };
   var ORDEM_URL = ['periodo', 'mes', 'ano', 'data_inicio', 'data_fim', 'comparativo', 'empresa', 'setor', 'gestor', 'sexo', 'motivo',
-    'contexto_lista', 'mes_evento', 'ano_acumulado', 'dimensao_quadro', 'pagina', 'por_pagina', 'aba'];
+    'contexto_lista', 'mes_evento', 'ano_acumulado', 'dimensao_quadro', 'unidade', 'cargo', 'centro_custo', 'pagina', 'por_pagina', 'aba'];
 
   function urlDoEstado(state) {
     var params = new URLSearchParams();
@@ -150,6 +153,7 @@
     var gestorCampo = form.querySelector('input[data-pa-campo-gestor]');
     var anoAcumuladoCampo = form.querySelector('input[data-pa-campo-ano-acumulado]');
     var dimensaoQuadroCampo = form.querySelector('input[data-pa-campo-dimensao-quadro]');
+    var camposDimensao = { unidade: 'input[data-pa-campo-unidade]', cargo: 'input[data-pa-campo-cargo]', centro_custo: 'input[data-pa-campo-centro-custo]' };
     if (empresaSel && empresaSel.value !== state.empresa) empresaSel.value = state.empresa;
     if (setorSel && setorSel.value !== state.setor) setorSel.value = state.setor;
     // Gestor (Etapa B): escolhido na aba Integração, mas a barra global o leva junto ao trocar período/filtros.
@@ -157,6 +161,10 @@
     // Contexto da aba Turnover (ano do acumulado e dimensão do quadro): a barra global o leva junto ao trocar período/filtros.
     if (anoAcumuladoCampo && anoAcumuladoCampo.value !== state.ano_acumulado) anoAcumuladoCampo.value = state.ano_acumulado;
     if (dimensaoQuadroCampo && dimensaoQuadroCampo.value !== state.dimensao_quadro) dimensaoQuadroCampo.value = state.dimensao_quadro;
+    Object.keys(camposDimensao).forEach(function (chave) {
+      var campo = form.querySelector(camposDimensao[chave]);
+      if (campo && campo.value !== state[chave]) campo.value = state[chave];
+    });
   }
 
   function mostrarErro(mensagem) {
@@ -411,7 +419,7 @@
 
     if (evento.target.closest('[data-pa-limpar-filtros]')) {
       evento.preventDefault();
-      atualizar({ empresa: '', setor: '', sexo: '', motivo: '', contexto_lista: 'ativos', mes_evento: '', pagina: '1' });
+      atualizar({ empresa: '', setor: '', sexo: '', motivo: '', unidade: '', cargo: '', centro_custo: '', contexto_lista: 'ativos', mes_evento: '', pagina: '1' });
       return;
     }
 
@@ -523,6 +531,14 @@
     if (evento.target && evento.target.matches && evento.target.matches('[data-pa-ano-acumulado-select]')) {
       evento.preventDefault();
       atualizar({ ano_acumulado: evento.target.value });
+      return;
+    }
+    // Unidade / Cargo / Centro de custo (filtros contextuais herdados da tela antiga): valem só para os blocos migrados.
+    if (evento.target && evento.target.matches && evento.target.matches('[data-pa-filtro-dimensao-select]')) {
+      evento.preventDefault();
+      var patchDimensao = {};
+      patchDimensao[evento.target.name] = evento.target.value;
+      atualizar(patchDimensao);
       return;
     }
     if (evento.target && evento.target.matches && evento.target.matches('[data-pa-dimensao-quadro-select]')) {

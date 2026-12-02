@@ -144,7 +144,8 @@ class PeopleAnalyticsService
         DateTimeImmutable $fim,
         ?DateTimeImmutable $compInicio = null,
         ?DateTimeImmutable $compFim = null,
-        ?int $anoAcumulado = null
+        ?int $anoAcumulado = null,
+        array $filtrosDimensao = []
     ): array {
         $codigoEmpresa = $filtros['codigo_empresa'] ?? null;
         $codigoSetor = $filtros['codigo_setor'] ?? null;
@@ -449,19 +450,45 @@ class PeopleAnalyticsService
         // sobre os MESMOS $contratos já carregados (nenhuma consulta extra) e sobre a POPULAÇÃO CONSOLIDADA deste painel.
         // As fórmulas são as da tela antiga (RhIndicadoresService — turnoverPrecoce/motivosRescisao/tempoPermanencia/
         // turnoverAcumuladoAnual), apenas alimentadas pela população/desligamentos do People Analytics.
-        $turnoverPrecoce = RhIndicadoresService::turnoverPrecoce($desligamentos);
+        // Filtros CONTEXTUAIS da aba Turnover (codigo_unidade, cargo, centro_custo — os da tela antiga): aplicam-se SÓ aos blocos migrados, que
+        // os suportavam; Headcount/Turnover do Período/Admissões/Desligamentos e demais indicadores do painel NÃO os recebem. A população é filtrada
+        // ANTES da vigência analítica/consolidação (como a tela antiga filtrava no SQL), reaproveitando as mesmas regras.
+        $filtrosDim = array_filter(array_intersect_key($filtrosDimensao, ['codigo_unidade' => 1, 'cargo' => 1, 'centro_custo' => 1]), static fn($v): bool => (string)$v !== '');
+        if ($filtrosDim === []) {
+            $contratosMig = $contratos;
+            $contratosHeadcountMig = $contratosHeadcount;
+            $contratosHeadcountAtualMig = $contratosParaHeadcountAtual;
+            $contratosVigenciaMig = $contratosVigenciaAnalitica;
+            $desligamentosMig = $desligamentos;
+        } else {
+            $contratosMig = array_values(array_filter($contratos, static function (array $c) use ($filtrosDim): bool {
+                foreach ($filtrosDim as $campo => $valor) {
+                    if ((string)($c[$campo] ?? '') !== (string)$valor) {
+                        return false;
+                    }
+                }
+                return true;
+            }));
+            $contratosVigenciaMig = MetadadosMovimentacaoService::aplicarVigenciaAnalitica($contratosMig, $classificacao['continuas']);
+            $contratosHeadcountMig = $this->contratosParaHeadcount($contratosVigenciaMig, $classificacao['continuas']);
+            $contratosHeadcountAtualMig = $fimEhHoje
+                ? array_values(array_filter($contratosHeadcountMig, static fn(array $c): bool => (int)($c['ausente_na_origem'] ?? 0) === 0))
+                : $contratosHeadcountMig;
+            $desligamentosMig = $this->desligamentosNoPeriodo($this->filtrarPorIdentificadoresExcluidos($contratosMig, $excluirDemissaoIdsComFiltros), $inicio, $fim);
+        }
+        $turnoverPrecoce = RhIndicadoresService::turnoverPrecoce($desligamentosMig);
         // Turnover Acumulado: metodologia PRÓPRIA (desligamentos jan..M ÷ média dos headcounts de fechamento jan..M) — nunca
         // a do Turnover do Período. Numerador: contratos históricos desligados ($contratos, como na tela antiga, sem a
         // exclusão de rescisões técnicas do Cenário B); denominador: headcount de fechamento da população consolidada
         // (correção D01). Respeita Empresa/Setor/Sexo (população); ignora Motivo/Gestor.
         $turnoverAcumulado = $anoAcumulado !== null
-            ? RhIndicadoresService::turnoverAcumuladoAnual($contratos, $anoAcumulado, $hoje, $contratosHeadcount)
+            ? RhIndicadoresService::turnoverAcumuladoAnual($contratosMig, $anoAcumulado, $hoje, $contratosHeadcountMig)
             : null;
         $quadroDimensoes = [];
         foreach (array_keys(self::DIMENSOES_QUADRO) as $campoQuadro) {
             $quadroDimensoes[$campoQuadro] = [
-                'headcount' => $this->montarHeadcountPorDimensao($contratosParaHeadcountAtual, $fim, $campoQuadro),
-                'turnover' => RhIndicadoresService::turnoverPorDimensaoPeriodo($contratos, $campoQuadro, $inicio, $fim, $excluirDemissaoIdsComFiltros, $contratosVigenciaAnalitica),
+                'headcount' => $this->montarHeadcountPorDimensao($contratosHeadcountAtualMig, $fim, $campoQuadro),
+                'turnover' => RhIndicadoresService::turnoverPorDimensaoPeriodo($contratosMig, $campoQuadro, $inicio, $fim, $excluirDemissaoIdsComFiltros, $contratosVigenciaMig),
             ];
         }
 
@@ -533,8 +560,8 @@ class PeopleAnalyticsService
                 'turnover_percentual' => $turnoverGeralComp,
             ],
             'turnover_precoce' => $turnoverPrecoce,
-            'motivos_rescisao' => RhIndicadoresService::motivosRescisao($desligamentos),
-            'permanencia' => RhIndicadoresService::tempoPermanencia($contratosParaHeadcountAtual, $fim),
+            'motivos_rescisao' => RhIndicadoresService::motivosRescisao($desligamentosMig),
+            'permanencia' => RhIndicadoresService::tempoPermanencia($contratosHeadcountAtualMig, $fim),
             'turnover_acumulado_anual' => $turnoverAcumulado,
             'quadro_dimensoes' => $quadroDimensoes,
             'colaboradores_por_setor' => $this->montarDistribuicaoPorSetor($codigoEmpresa),

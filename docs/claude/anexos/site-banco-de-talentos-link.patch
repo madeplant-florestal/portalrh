@@ -1,0 +1,223 @@
+diff --git a/src/components/careers/TalentBankBand.test.tsx b/src/components/careers/TalentBankBand.test.tsx
+new file mode 100644
+index 0000000..2a2e0be
+--- /dev/null
++++ b/src/components/careers/TalentBankBand.test.tsx
+@@ -0,0 +1,60 @@
++import { render, screen } from "@testing-library/react";
++import { MemoryRouter } from "react-router-dom";
++import { describe, expect, it, vi } from "vitest";
++import TalentBankBand from "@/components/careers/TalentBankBand";
++import VacanciesBand from "@/components/careers/VacanciesBand";
++import { PORTAL_RH_TALENT_BANK_URL, PORTAL_RH_URL, type VacanciesResult } from "@/vacancies/vacanciesClient";
++
++vi.setConfig({ testTimeout: 20000 });
++
++describe("TalentBankBand — Banco de Talentos no Trabalhe Conosco", () => {
++  it("mostra a chamada e leva à página pública do Portal RH (https, sem parâmetros, sem dado pessoal)", () => {
++    render(<TalentBankBand />);
++    expect(screen.getByRole("heading", { name: "Não encontrou uma vaga para você?" })).toBeTruthy();
++    expect(screen.getByText(/Cadastre seu currículo em nosso Banco de Talentos/)).toBeTruthy();
++    const link = screen.getByRole("link", { name: /Cadastrar no Banco de Talentos/ }) as HTMLAnchorElement;
++    expect(link.getAttribute("href")).toBe(PORTAL_RH_TALENT_BANK_URL);
++    expect(PORTAL_RH_TALENT_BANK_URL).toBe(`${PORTAL_RH_URL}/banco-de-talentos`);
++    expect(new URL(link.href).search).toBe("");
++    expect(link.getAttribute("target")).toBe("_blank");
++    expect(link.getAttribute("rel")).toContain("noopener");
++    expect(link.getAttribute("rel")).toContain("noreferrer");
++  });
++
++  it("não depende da API de vagas: continua disponível com lista vazia e com o Portal fora do ar", async () => {
++    const vazio = async (): Promise<VacanciesResult> => ({ status: "ok", total: 0, vacancies: [] });
++    const erro = async (): Promise<VacanciesResult> => ({ status: "error", reason: "network" });
++    for (const loader of [vazio, erro]) {
++      const { unmount } = render(
++        <MemoryRouter>
++          <VacanciesBand
++            vacancies={{ eyebrow: "", title: "Vagas", description: "", emptyText: "Sem vagas", unavailableText: "Indisponível", portalLabel: "Portal" }}
++            loader={loader}
++          />
++          <TalentBankBand />
++        </MemoryRouter>,
++      );
++      expect(await screen.findByRole("link", { name: /Cadastrar no Banco de Talentos/ })).toBeTruthy();
++      unmount();
++    }
++  });
++});
++
++describe("TalentBankBand — variante da página anterior e ausência de coleta de dados", () => {
++  it("variante legacy (sem conteúdo do CMS) mostra a mesma chamada e o mesmo link", () => {
++    render(<TalentBankBand variant="legacy" />);
++    expect(screen.getByRole("heading", { name: "Não encontrou uma vaga para você?" })).toBeTruthy();
++    const link = screen.getByRole("link", { name: /Cadastrar no Banco de Talentos/ }) as HTMLAnchorElement;
++    expect(link.getAttribute("href")).toBe(PORTAL_RH_TALENT_BANK_URL);
++    expect(link.getAttribute("rel")).toContain("noopener");
++  });
++
++  it("o site não coleta dados: nenhum formulário, campo, CPF ou upload nas duas variantes", () => {
++    for (const variant of ["wwu", "legacy"] as const) {
++      const { container, unmount } = render(<TalentBankBand variant={variant} />);
++      expect(container.querySelector("form, input, textarea, select")).toBeNull();
++      expect(container.textContent ?? "").not.toMatch(/CPF/i);
++      unmount();
++    }
++  });
++});
+diff --git a/src/components/careers/TalentBankBand.tsx b/src/components/careers/TalentBankBand.tsx
+new file mode 100644
+index 0000000..a8bc9af
+--- /dev/null
++++ b/src/components/careers/TalentBankBand.tsx
+@@ -0,0 +1,62 @@
++import { ArrowRight } from "lucide-react";
++import { buttonStyles } from "@/components/ui/Button";
++import { Container, Section } from "@/components/ui/Section";
++import { cn } from "@/lib/utils";
++import { PORTAL_RH_TALENT_BANK_URL } from "@/vacancies/vacanciesClient";
++import { WWU_BAND_Y, WWU_WRAP, wwuButtonClass } from "./workWithUsParts";
++
++const TITLE = "Não encontrou uma vaga para você?";
++const TEXT =
++  "Cadastre seu currículo em nosso Banco de Talentos e informe os cargos de seu interesse. Nossa equipe de RH poderá considerar seu perfil em futuras oportunidades.";
++const LABEL = "Cadastrar no Banco de Talentos";
++
++/**
++ * Seção "Banco de Talentos" (#banco-de-talentos) da página Trabalhe Conosco. Fica SEMPRE visível — com vagas, sem vagas ou com o Portal RH fora do
++ * ar —, porque não depende da API de vagas: é só um link para a página pública segura do Portal RH, onde acontecem o cadastro, o upload do
++ * currículo, o consentimento e a verificação do e-mail. O site não coleta nem guarda nenhum dado do candidato, e a inscrição espontânea
++ * NÃO é uma candidatura a vaga. Nenhum dado pessoal vai na URL (link estático, sem parâmetros).
++ *
++ * `variant="wwu"` (padrão): layout oficial do template do RH (WorkWithUsPage). `variant="legacy"`: página anterior (sem conteúdo do CMS configurado),
++ * com os componentes do site — a rota /trabalhe-conosco mostra a seção nos dois casos.
++ */
++export default function TalentBankBand({ variant = "wwu" }: { variant?: "wwu" | "legacy" }) {
++  if (variant === "legacy") {
++    return (
++      <Section id="banco-de-talentos" className="scroll-mt-6">
++        <Container>
++          <article className="brand-card-muted max-w-3xl p-6 sm:p-8" aria-labelledby="banco-talentos-titulo">
++            <h2 id="banco-talentos-titulo" className="text-2xl font-extrabold tracking-tight text-ink-900">
++              {TITLE}
++            </h2>
++            <p className="mt-3 text-base leading-relaxed text-ink-700">{TEXT}</p>
++            <a
++              href={PORTAL_RH_TALENT_BANK_URL}
++              target="_blank"
++              rel="noopener noreferrer"
++              className={buttonStyles({ size: "lg", className: "mt-5 w-fit" })}
++            >
++              {LABEL}
++              <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
++            </a>
++          </article>
++        </Container>
++      </Section>
++    );
++  }
++  return (
++    <section id="banco-de-talentos" aria-labelledby="wwu-banco-talentos" className="scroll-mt-6 bg-white">
++      <div className={cn(WWU_WRAP, WWU_BAND_Y)}>
++        <div className="max-w-[44rem] rounded-lg border border-[#d4d0c4] bg-wwu-mist px-6 py-8 sm:px-8">
++          <h2 id="wwu-banco-talentos" className="mp-display mp-h2 text-wwu-ink">
++            {TITLE}
++          </h2>
++          <p className="mt-3 text-[1rem] leading-relaxed text-wwu-text">{TEXT}</p>
++          <a href={PORTAL_RH_TALENT_BANK_URL} target="_blank" rel="noopener noreferrer" className={cn(wwuButtonClass, "mt-5 w-fit")}>
++            {LABEL}
++            <ArrowRight className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
++          </a>
++        </div>
++      </div>
++    </section>
++  );
++}
+diff --git a/src/components/careers/WorkWithUsPage.test.tsx b/src/components/careers/WorkWithUsPage.test.tsx
+index 5445e48..a188a9c 100644
+--- a/src/components/careers/WorkWithUsPage.test.tsx
++++ b/src/components/careers/WorkWithUsPage.test.tsx
+@@ -176,7 +176,7 @@ describe("WorkWithUsPage — campos vazios", () => {
+     content.vision = { title: "Só visão", text: "Texto", icon: "" };
+     const { container } = renderPage(content);
+     expect(screen.getByRole("heading", { level: 3, name: "Só visão" })).toBeInTheDocument();
+-    expect(container.querySelectorAll("main > section")).toHaveLength(2); // hero (sempre) + princípios
++    expect(container.querySelectorAll("main > section")).toHaveLength(3); // hero (sempre) + princípios + Banco de Talentos (sempre)
+     // sem título no hero, o H1 continua existindo (acessibilidade), só para leitores de tela
+     expect(container.querySelector("h1")).toHaveClass("sr-only");
+   });
+diff --git a/src/components/careers/WorkWithUsPage.tsx b/src/components/careers/WorkWithUsPage.tsx
+index bae61ed..054af38 100644
+--- a/src/components/careers/WorkWithUsPage.tsx
++++ b/src/components/careers/WorkWithUsPage.tsx
+@@ -10,6 +10,7 @@ import { CAREERS_FOOTER_CONTACT, SITE_URL } from "@/content/site";
+ import { cn } from "@/lib/utils";
+ import { InlineBold, Paragraphs, Slogan, WWU_BAND_Y, WWU_WRAP, WwuIcon, useSharePage, wwuButtonClass } from "./workWithUsParts";
+ import VacanciesBand from "./VacanciesBand";
++import TalentBankBand from "./TalentBankBand";
+ import type { VacanciesResult } from "@/vacancies/vacanciesClient";
+ 
+ const WRAP = WWU_WRAP;
+@@ -63,6 +64,8 @@ export default function WorkWithUsPage({
+         {hasPrinciples ? <PrinciplesBand principles={principles} vision={vision} valuesTitle={content.valuesTitle} values={values} /> : null}
+         {hasCta ? <CtaBand cta={cta} /> : null}
+         {hasVacanciesSection(content) ? <VacanciesBand vacancies={content.vacancies} loader={vacanciesLoader} /> : null}
++        {/* Banco de Talentos: sempre visível (independe de haver vagas e da API). */}
++        <TalentBankBand />
+       </main>
+       <SiteFooter contactOverride={CAREERS_FOOTER_CONTACT} />
+       <CookieConsentControls />
+diff --git a/src/pages/CareersPage.test.tsx b/src/pages/CareersPage.test.tsx
+index eb95327..1bde856 100644
+--- a/src/pages/CareersPage.test.tsx
++++ b/src/pages/CareersPage.test.tsx
+@@ -50,4 +50,16 @@ describe("CareersPage — template do RH × layout anterior", () => {
+     expect(screen.queryByText(/Pessoas preparadas sustentam/)).not.toBeInTheDocument();
+     expect(screen.getByRole("button", { name: /compartilhar/i })).toBeInTheDocument();
+   });
++  it("o Banco de Talentos aparece nos dois layouts — sem conteúdo do CMS e com conteúdo (inclusive sem vagas/Portal fora do ar)", () => {
++    const link = () => screen.getByRole("link", { name: /Cadastrar no Banco de Talentos/ }) as HTMLAnchorElement;
++    const legado = renderPage(undefined);
++    expect(screen.getByRole("heading", { name: "Não encontrou uma vaga para você?" })).toBeInTheDocument();
++    expect(link().getAttribute("href")).toMatch(/\/banco-de-talentos$/);
++    legado.unmount();
++    const content = emptyWorkWithUsContent();
++    content.hero.title = "Título vindo do CMS";
++    renderPage(content);
++    expect(screen.getByRole("heading", { name: "Não encontrou uma vaga para você?" })).toBeInTheDocument();
++    expect(link().getAttribute("href")).toMatch(/\/banco-de-talentos$/);
++  });
+ });
+diff --git a/src/pages/CareersPage.tsx b/src/pages/CareersPage.tsx
+index 53d74f8..687efcb 100644
+--- a/src/pages/CareersPage.tsx
++++ b/src/pages/CareersPage.tsx
+@@ -10,6 +10,7 @@ import { useContent } from "@/content/ContentProvider";
+ import { CAREERS_FOOTER_CONTACT, CONTACT_ROUTE, SITE_NAME, SITE_URL } from "@/content/site";
+ import { isWorkWithUsConfigured } from "@/content/workWithUs";
+ import WorkWithUsPage from "@/components/careers/WorkWithUsPage";
++import TalentBankBand from "@/components/careers/TalentBankBand";
+ import { useWorkWithUsDevFixture } from "@/dev-fixtures/useWorkWithUsDevFixture";
+ import { useHeroAsset } from "@/hooks/useHeroAsset";
+ 
+@@ -138,6 +139,8 @@ function LegacyCareersPage() {
+             </Container>
+           </Section>
+         ) : null}
++        {/* Banco de Talentos: sempre visível (independe da API de vagas e do conteúdo do CMS). */}
++        <TalentBankBand variant="legacy" />
+       </SiteLayout>
+     </>
+   );
+diff --git a/src/vacancies/vacanciesClient.ts b/src/vacancies/vacanciesClient.ts
+index 84b1479..bd2c876 100644
+--- a/src/vacancies/vacanciesClient.ts
++++ b/src/vacancies/vacanciesClient.ts
+@@ -8,6 +8,8 @@
+ export const PORTAL_RH_URL: string = (import.meta.env.VITE_PORTAL_RH_URL as string | undefined)?.replace(/\/+$/, "") || "https://portalrh.appmadeplant.com";
+ 
+ export const PORTAL_RH_VACANCIES_PAGE_URL = `${PORTAL_RH_URL}/vagas`;
++/** Página pública do Banco de Talentos (cadastro espontâneo, sem vaga) — hospedada e protegida no Portal RH. */
++export const PORTAL_RH_TALENT_BANK_URL = `${PORTAL_RH_URL}/banco-de-talentos`;
+ const VACANCIES_ENDPOINT = `${PORTAL_RH_URL}/api/public/vagas`;
+ 
+ /** Tempo máximo de espera pela API antes de cair no estado de contingência. */

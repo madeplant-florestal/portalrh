@@ -58,7 +58,19 @@ class RhIndicadoresService
     public function montarPainel(array $filtrosDimensao, DateTimeImmutable $inicio, DateTimeImmutable $fim, ?int $anoAcumulado = null): array
     {
         $contratos = $this->repository->buscarContratos($filtrosDimensao);
-        return self::montarPainelComContratos($contratos, $inicio, $fim, $anoAcumulado);
+        // Turnover Acumulado (correção de 2026-12, D01): o headcount de FECHAMENTO usa a mesma população consolidada do
+        // People Analytics (vigência analítica das transferências contínuas) — antes, origem e destino da mesma
+        // transferência contavam juntos. A classificação é GLOBAL (as duas pontas estão em empresas diferentes), mesmo
+        // com filtro de empresa; só é consultada quando o acumulado é pedido.
+        $contratosHeadcount = null;
+        if ($anoAcumulado !== null) {
+            $classificacao = MetadadosMovimentacaoService::classificarMovimentacoes($this->repository->buscarContratosParaMovimentacao());
+            $contratosHeadcount = MetadadosMovimentacaoService::contratosParaHeadcount(
+                MetadadosMovimentacaoService::aplicarVigenciaAnalitica($contratos, $classificacao['continuas']),
+                $classificacao['continuas']
+            );
+        }
+        return self::montarPainelComContratos($contratos, $inicio, $fim, $anoAcumulado, $contratosHeadcount);
     }
 
     public function opcoesFiltro(): array
@@ -80,7 +92,7 @@ class RhIndicadoresService
      *                         codigo_empresa, empresa, codigo_unidade, unidade,
      *                         motivo_rescisao_descricao, ativo.
      */
-    public static function montarPainelComContratos(array $contratos, DateTimeImmutable $inicio, DateTimeImmutable $fim, ?int $anoAcumulado = null): array
+    public static function montarPainelComContratos(array $contratos, DateTimeImmutable $inicio, DateTimeImmutable $fim, ?int $anoAcumulado = null, ?array $contratosHeadcount = null): array
     {
         $inicioAnterior = $inicio->modify('-1 day');
         $headcountInicio = self::headcountEm($contratos, $inicioAnterior);
@@ -134,7 +146,7 @@ class RhIndicadoresService
             'total_contratos' => count($contratos),
             // Histórico completo ($contratos), como o turnover mensal: `ausente_na_origem` é estado de
             // hoje e nunca exclui retroativamente um contrato que esteve ativo no passado.
-            'turnover_acumulado_anual' => $anoAcumulado !== null ? self::turnoverAcumuladoAnual($contratos, $anoAcumulado, $hoje) : null,
+            'turnover_acumulado_anual' => $anoAcumulado !== null ? self::turnoverAcumuladoAnual($contratos, $anoAcumulado, $hoje, $contratosHeadcount) : null,
         ];
     }
 
@@ -301,8 +313,12 @@ class RhIndicadoresService
      *               headcount_fechamento:int,desligados_mes:int,desligados_acumulados:int,media_ativos:float,taxa:?float}>,
      *               resumo:?array}
      */
-    public static function turnoverAcumuladoAnual(array $contratos, int $ano, DateTimeImmutable $hoje): array
+    public static function turnoverAcumuladoAnual(array $contratos, int $ano, DateTimeImmutable $hoje, ?array $contratosHeadcount = null): array
     {
+        // `$contratosHeadcount` (opcional): população CONSOLIDADA usada SÓ no headcount de fechamento (denominador) — ver
+        // MetadadosMovimentacaoService::contratosParaHeadcount(). O numerador (desligamentos) continua sobre `$contratos`.
+        // Sem ele, o cálculo é o de sempre (testes puros e chamadores antigos).
+        $populacaoHeadcount = $contratosHeadcount ?? $contratos;
         $hoje = $hoje->setTime(0, 0);
         $meses = [];
         $desligadosAcumulados = 0;
@@ -317,7 +333,7 @@ class RhIndicadoresService
             $parcial = $ultimoDia > $hoje;
             $fechamento = $parcial ? $hoje : $ultimoDia;
 
-            $headcount = self::headcountEm($contratos, $fechamento);
+            $headcount = self::headcountEm($populacaoHeadcount, $fechamento);
             $desligadosMes = count(self::desligamentosNoPeriodo($contratos, $mesInicio, $fechamento));
             $desligadosAcumulados += $desligadosMes;
             $somaHeadcount += $headcount;

@@ -194,8 +194,18 @@ já carregados** (nenhuma consulta extra, nenhum acesso ao METADADOS).
   anterior quando o filtro geral é "Ano anterior" sem seleção explícita). "Últimos 6/12 meses" nunca fazem o acumulado
   começar no meio do ano. Respeita empresa/unidade/cargo/setor/centro de custo e a exclusão analítica (repository).
 - **População**: histórico completo dos contratos filtrados — `ausente_na_origem`/`ativo` (estado de hoje) nunca excluem
-  retroativamente; readmissão = contratos distintos. Transferências: mesmo tratamento do restante desta tela (não aplica
-  a vigência analítica do People Analytics).
+  retroativamente; readmissão = contratos distintos.
+- **Transferências contínuas (correção D01, 2026-12):** o **headcount de fechamento** (denominador) usa a MESMA população
+  consolidada do People Analytics — `MetadadosMovimentacaoService::contratosParaHeadcount()` sobre
+  `aplicarVigenciaAnalitica()` (origem até o dia anterior à transferência, destino a partir dela; sem data, a origem sai
+  quando as duas pontas estão no escopo). Antes, origem e destino da mesma transferência contavam juntos (conciliação com os
+  relatórios do RH: headcount GLOBAL +53…+66 contratos; TO acumulado GLOBAL de out/2026 33,0% em vez de 43,7%). Regra única
+  compartilhada — nunca copiar. A classificação é GLOBAL (`RhIndicadoresRepository::buscarContratosParaMovimentacao()`
+  reaproveita a consulta do People Analytics) e só é feita quando o acumulado é pedido. Contratos simultâneos legítimos
+  (nenhum "ausente na origem") continuam contando em dobro; nunca há deduplicação por CPF/nome. O **numerador** (desligamentos)
+  e a fórmula não mudaram — nem os demais blocos desta tela (KPI do período, turnover mensal, distribuições), que seguem
+  sobre os contratos brutos. Observação aberta: o numerador desta tela ainda conta a rescisão técnica de uma recontratação
+  interempresa (Cenário B), que o People Analytics exclui (1 contrato em jan–out/2026, empresas 0007→0008).
 
 **Exemplo auditável** (testes `unit_rh_indicadores_turnover_acumulado.php`): fechamentos jan 6, fev 4, mar..out 5, nov
 (até 15/11) 4; desligados jan 1, fev 1, nov 1. Jan = 1 ÷ 6 = 16,7% · Fev = 2 ÷ 5 = 40,0% · Out = 2 ÷ (50/10) = 40,0% ·

@@ -165,6 +165,20 @@ $soOutroSetor = array_values(array_filter(array_merge(array_values($base), [cont
 $rf = $S::turnoverAcumuladoAnual($soOutroSetor, 2026, $hoje);
 $check($rf['meses'][0]['headcount_fechamento'] === 0 && $rf['meses'][0]['taxa'] === null && $rf['resumo']['desligados_acumulados'] === 1, '(16) recorte por dimensão alimenta desligamentos, headcount e média com o MESMO conjunto (filtros reais no teste de integração)');
 
+// 21. População consolidada do headcount (correção D01, 2026-12): `$contratosHeadcount` troca SÓ o denominador.
+//   contratos = A (ativo o ano todo), DUP (duplicata de transferência, ativo o ano todo), F (desligado em 10/01/2026).
+//   Sem a consolidada, o fechamento de jan conta A + DUP = 2 (F já saiu em 10/01) → taxa 1 ÷ 2 × 100 = 50,0%.
+//   Com a consolidada [A, F] (sem DUP), conta só A = 1; o numerador continua vindo de `contratos` (1: F) → 1 ÷ 1 × 100 = 100,0%.
+$cA = contratoTo('2024-01-01');
+$cDup = contratoTo('2024-01-01');
+$cF = contratoTo('2024-01-01', '2026-01-10');
+$todos = [$cA, $cDup, $cF];
+$semConsolidar = $S::turnoverAcumuladoAnual($todos, 2026, $hoje);
+$comConsolidada = $S::turnoverAcumuladoAnual($todos, 2026, $hoje, [$cA, $cF]);
+$check($semConsolidar['meses'][0]['headcount_fechamento'] === 2 && $semConsolidar['meses'][0]['taxa'] === 50.0, '(21) sem a população consolidada: comportamento de sempre (headcount 2, taxa 50,0%)');
+$check($comConsolidada['meses'][0]['headcount_fechamento'] === 1 && $comConsolidada['meses'][0]['desligados_mes'] === 1 && $comConsolidada['meses'][0]['taxa'] === 100.0, '(21) com a consolidada: headcount 1 (sem a duplicata), numerador 1 (de `contratos`), taxa 100,0%');
+$check($S::turnoverAcumuladoAnual($todos, 2026, $hoje, null) == $semConsolidar, '(21) parâmetro null = chamada antiga (nenhuma mudança para quem não informa a população)');
+
 if ($falhas !== []) {
     fwrite(STDERR, "\n" . count($falhas) . " verificação(ões) falharam.\n");
     exit(1);

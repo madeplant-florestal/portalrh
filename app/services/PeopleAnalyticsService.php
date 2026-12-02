@@ -662,13 +662,8 @@ class PeopleAnalyticsService
      */
     private function filtrarPorIdentificadoresExcluidos(array $contratos, array $idsExcluir): array
     {
-        if ($idsExcluir === []) {
-            return $contratos;
-        }
-        return array_values(array_filter(
-            $contratos,
-            static fn(array $c): bool => !in_array((string)($c['identificador'] ?? ''), $idsExcluir, true)
-        ));
+        // Regra única em MetadadosMovimentacaoService (compartilhada com Indicadores de RH desde 2026-12).
+        return MetadadosMovimentacaoService::filtrarPorIdentificadoresExcluidos($contratos, $idsExcluir);
     }
 
 
@@ -685,25 +680,14 @@ class PeopleAnalyticsService
      */
     private function contratosParaHeadcount(array $contratosVigenciaAnalitica, array $paresContinuas): array
     {
-        $semData = array_values(array_filter($paresContinuas, static fn(array $p): bool => ($p['data_transferencia'] ?? null) === null));
-        return $this->filtrarPorIdentificadoresExcluidos(
-            $contratosVigenciaAnalitica,
-            $this->origemContinuaParaExcluir($contratosVigenciaAnalitica, $semData)
-        );
+        // Regra única em MetadadosMovimentacaoService (compartilhada com Indicadores de RH desde 2026-12).
+        return MetadadosMovimentacaoService::contratosParaHeadcount($contratosVigenciaAnalitica, $paresContinuas);
     }
 
     private function origemContinuaParaExcluir(array $contratos, array $paresContinuas): array
     {
-        $presentes = array_flip(array_column($contratos, 'identificador'));
-        $excluir = [];
-        foreach ($paresContinuas as $par) {
-            $origemId = $par['contrato_origem'] ?? null;
-            $destinoId = $par['contrato_destino'] ?? null;
-            if ($origemId !== null && $destinoId !== null && isset($presentes[$origemId]) && isset($presentes[$destinoId])) {
-                $excluir[] = $origemId;
-            }
-        }
-        return $excluir;
+        // Regra única em MetadadosMovimentacaoService (compartilhada com Indicadores de RH desde 2026-12).
+        return MetadadosMovimentacaoService::origemContinuaParaExcluir($contratos, $paresContinuas);
     }
 
     /**

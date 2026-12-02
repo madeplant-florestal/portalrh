@@ -71,7 +71,9 @@ class RhIndicadoresRepository
         // Exclusão analítica (2026-10) — incondicional: ver ColaboradorMetadadosElegibilidadeService.
         $where[] = ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('id');
 
-        $sql = 'SELECT id, codigo_empresa, empresa, codigo_unidade, unidade, cargo, setor,
+        // `identificador` (chave técnica empresa-unidade-contrato, nunca PII): necessário para aplicar a população
+        // consolidada das transferências contínuas (MetadadosMovimentacaoService) ao headcount histórico do acumulado.
+        $sql = 'SELECT id, identificador, codigo_empresa, empresa, codigo_unidade, unidade, cargo, setor,
                        centro_custo, admissao, demissao, motivo_rescisao_descricao, ativo, sexo,
                        ausente_na_origem
                 FROM colaboradores_metadados';
@@ -82,6 +84,17 @@ class RhIndicadoresRepository
         $stmt = $this->connection()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Fonte GLOBAL (nunca filtrada) para MetadadosMovimentacaoService::classificarMovimentacoes() — as duas pontas de uma
+     * transferência interempresa estão em empresas diferentes. Reaproveita a MESMA consulta do People Analytics (sem
+     * duplicar SQL): é a única exceção que seleciona CPF, usado só para parear a mesma pessoa entre dois contratos e que
+     * nunca sai do Service nem chega a uma view.
+     */
+    public function buscarContratosParaMovimentacao(): array
+    {
+        return (new PeopleAnalyticsRepository($this->connection()))->buscarContratosParaMovimentacao();
     }
 
     /**

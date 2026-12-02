@@ -353,6 +353,57 @@ class MetadadosMovimentacaoService
     }
 
     /**
+     * Remove de `$contratos` qualquer registro cujo `identificador` esteja em `$idsExcluir` — usa o mesmo `identificador`
+     * que esta classe devolve em seus pares classificados. `$idsExcluir` vazio devolve `$contratos` sem cópia extra.
+     * (Movida de PeopleAnalyticsService em 2026-12 para ser reutilizada por Indicadores de RH — mesmo comportamento.)
+     */
+    public static function filtrarPorIdentificadoresExcluidos(array $contratos, array $idsExcluir): array
+    {
+        if ($idsExcluir === []) {
+            return $contratos;
+        }
+        return array_values(array_filter(
+            $contratos,
+            static fn(array $c): bool => !in_array((string)($c['identificador'] ?? ''), $idsExcluir, true)
+        ));
+    }
+
+    /**
+     * Identificadores dos contratos de ORIGEM de transferências contínuas que devem sair da população quando origem E
+     * destino estão presentes em `$contratos` (visão sem filtro de empresa que separe as duas pontas). Em visão filtrada
+     * por uma só empresa nada é removido: a vigência analítica já separa as duas empresas pelo dia da transferência.
+     */
+    public static function origemContinuaParaExcluir(array $contratos, array $paresContinuas): array
+    {
+        $presentes = array_flip(array_column($contratos, 'identificador'));
+        $excluir = [];
+        foreach ($paresContinuas as $par) {
+            $origemId = $par['contrato_origem'] ?? null;
+            $destinoId = $par['contrato_destino'] ?? null;
+            if ($origemId !== null && $destinoId !== null && isset($presentes[$origemId]) && isset($presentes[$destinoId])) {
+                $excluir[] = $origemId;
+            }
+        }
+        return $excluir;
+    }
+
+    /**
+     * Regra ÚNICA da população para o Headcount em uma DATA (correção de 2026-11-15 no People Analytics; reutilizada em
+     * 2026-12 por Indicadores de RH — Turnover Acumulado): parte de `$contratosVigenciaAnalitica` (resultado de
+     * aplicarVigenciaAnalitica(): origem até o dia anterior à transferência, destino a partir dela) e remove o contrato de
+     * ORIGEM dos pares contínuos cuja data é DESCONHECIDA (sem data não há corte de dia; o destino já tem a admissão
+     * original). Só remove quando origem E destino estão no escopo atual. Nunca muta os contratos; nunca deduplica por CPF.
+     */
+    public static function contratosParaHeadcount(array $contratosVigenciaAnalitica, array $paresContinuas): array
+    {
+        $semData = array_values(array_filter($paresContinuas, static fn(array $p): bool => ($p['data_transferencia'] ?? null) === null));
+        return self::filtrarPorIdentificadoresExcluidos(
+            $contratosVigenciaAnalitica,
+            self::origemContinuaParaExcluir($contratosVigenciaAnalitica, $semData)
+        );
+    }
+
+    /**
      * Ponto único de entrada (§8 da correção de 2026-09: "centralizar a identificação das
      * movimentações entre empresas" — nenhum classificador paralelo). Classifica as DUAS classes
      * de movimentação interempresa e devolve os conjuntos de `identificador` já prontos para

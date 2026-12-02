@@ -24,6 +24,21 @@ try {
 
     $router = new Router($basePath);
 
+    // Banco de Talentos (BT-01): inscrição espontânea SEM vaga, confirmação por e-mail e área do candidato. Páginas públicas seguras (ver BancoTalentosPublicController).
+    $router->get('/banco-de-talentos', [BancoTalentosPublicController::class, 'form']);
+    $router->post('/banco-de-talentos', [BancoTalentosPublicController::class, 'enviar']);
+    $router->get('/banco-de-talentos/enviado', [BancoTalentosPublicController::class, 'enviado']);
+    $router->get('/banco-de-talentos/acesso', [BancoTalentosPublicController::class, 'acessoForm']);
+    $router->post('/banco-de-talentos/acesso', [BancoTalentosPublicController::class, 'acessoSolicitar']);
+    $router->get('/banco-de-talentos/verificar/{token}', [BancoTalentosPublicController::class, 'verificarForm']);
+    $router->post('/banco-de-talentos/verificar/{token}', [BancoTalentosPublicController::class, 'verificarConfirmar']);
+    $router->get('/banco-de-talentos/minha-area', [BancoTalentosPublicController::class, 'minhaArea']);
+    $router->post('/banco-de-talentos/minha-area/atualizar', [BancoTalentosPublicController::class, 'atualizar']);
+    $router->post('/banco-de-talentos/minha-area/disponibilidade', [BancoTalentosPublicController::class, 'disponibilidade']);
+    $router->post('/banco-de-talentos/minha-area/renovar', [BancoTalentosPublicController::class, 'renovar']);
+    $router->post('/banco-de-talentos/minha-area/retirar', [BancoTalentosPublicController::class, 'retirar']);
+    $router->post('/banco-de-talentos/minha-area/sair', [BancoTalentosPublicController::class, 'sair']);
+
     $router->get('/vagas', [HomeController::class, 'index']);
     $router->get('/vaga/{id}', [HomeController::class, 'vaga']);
     // API pública somente-leitura das vagas abertas (consumida por madeplant.com.br/trabalhe-conosco).
@@ -137,6 +152,13 @@ try {
     $router->post('/admin/avaliacoes/excluir/{id}', [AdminAvaliacoesController::class, 'delete']);
     $router->get('/admin/manual', [AdminManualController::class, 'index']);
     $router->get('/admin/pipeline', [AdminPipelineController::class, 'index']);
+    // Banco de Talentos (BT-01) — gestão pelo RH (admin/RH + banco_talentos.visualizar|gerenciar).
+    $router->get('/admin/banco-de-talentos', [AdminBancoTalentosController::class, 'index']);
+    $router->get('/admin/banco-de-talentos/{id}', [AdminBancoTalentosController::class, 'show']);
+    $router->get('/admin/banco-de-talentos/{id}/curriculo', [AdminBancoTalentosController::class, 'curriculo']);
+    $router->post('/admin/banco-de-talentos/{id}/disponibilidade', [AdminBancoTalentosController::class, 'disponibilidade']);
+    $router->post('/admin/banco-de-talentos/{id}/inativar', [AdminBancoTalentosController::class, 'inativar']);
+    $router->post('/admin/banco-de-talentos/{id}/nota', [AdminBancoTalentosController::class, 'nota']);
     // Máquina-a-máquina, autenticado via HMAC (nunca sessão/CSRF) — ver
     // InternalMetadadosSyncController e docs/claude/roadmap-tecnico.md (Fase 4 - sincronização
     // segura de produção). Fora do prefixo /admin de propósito: não é tela administrativa.

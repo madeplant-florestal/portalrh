@@ -178,6 +178,13 @@ $missaoVisaoValores = [
       </div>
     <?php endif; ?>
   </div>
+
+  <?php // Banco de Talentos (BT-01): sempre disponível, haja ou não vaga aberta; NÃO é candidatura a vaga. ?>
+  <section class="mt-10 rounded-ds-lg border border-border bg-surface-secondary p-6 sm:p-8" data-banco-talentos-cta="1">
+    <h2 class="text-xl font-bold text-text-primary">Não encontrou uma vaga para você?</h2>
+    <p class="mt-2 max-w-2xl text-ds-body text-text-secondary">Cadastre seu currículo em nosso Banco de Talentos e informe os cargos de seu interesse. Nossa equipe de RH poderá considerar seu perfil em futuras oportunidades.</p>
+    <a href="<?= $base ?>/banco-de-talentos" class="mt-5 inline-flex h-11 items-center justify-center rounded-ds-md bg-primary-700 px-6 text-ds-button font-semibold text-white transition hover:bg-primary-800">Cadastrar no Banco de Talentos</a>
+  </section>
 </div>
 
 <script src="<?= $base ?>/assets/vagas-publicas.js?v=<?= urlencode(Config::assetVersion('assets/vagas-publicas.js')) ?>" defer></script>

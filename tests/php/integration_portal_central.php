@@ -218,6 +218,7 @@ try {
         '/admin/vagas' => [AdminVagasController::class, 'index'],
         '/admin/configuracoes/integracoes' => [AdminIntegracoesController::class, 'index'],
         '/admin/indicacoes' => [AdminIndicacoesController::class, 'index'],
+        '/admin/banco-de-talentos' => [AdminBancoTalentosController::class, 'index'], // BT-01
         '/admin/solicitacoes-vaga' => [AdminSolicitacoesVagaController::class, 'index'],
         '/admin/dashboard-integracao-agregado' => [AdminDashboardIntegracaoAgregadoController::class, 'index'],
         '/admin/colaboradores' => [AdminColaboradoresController::class, 'index'],

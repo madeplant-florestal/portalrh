@@ -113,7 +113,7 @@ try {
     $perfis = ['Admin' => $admin, 'RH' => $rh, 'viewer' => $viewer, 'supervisor' => $supervisor, 'viewer+pipeline/indicações' => $viewerPipe, 'viewer+dashboard' => $viewerDash, 'gestor de vaga' => $gestor];
 
     $definicao = PortalNavegacaoService::definicaoAbas()['recrutamento'];
-    $check(array_column($definicao['abas'], 'chave') === ['dashboard', 'solicitacoes', 'vagas', 'candidaturas', 'pipeline', 'indicacoes'], '(abas) Dashboard, Solicitações de Vaga, Vagas, Candidaturas, Pipeline Kanban, Indicações — só funcionalidades reais (Webhooks saiu para Configurações → Integrações)');
+    $check(array_column($definicao['abas'], 'chave') === ['dashboard', 'solicitacoes', 'vagas', 'candidaturas', 'pipeline', 'indicacoes', 'banco-talentos'], '(abas) Dashboard, Solicitações de Vaga, Vagas, Candidaturas, Pipeline Kanban, Indicações, Banco de Talentos (BT-01) — só funcionalidades reais (Webhooks saiu para Configurações → Integrações)');
     $semRota = array_values(array_filter(array_column($definicao['abas'], 'href'), static fn(string $h): bool => !str_contains($rotas, "\$router->get('{$h}'")));
     $check($semRota === [], '(abas) Todo destino de aba é rota GET registrada' . ($semRota === [] ? '' : ': faltam ' . implode(', ', $semRota)));
 
@@ -131,10 +131,10 @@ try {
         }
     }
     $check($problemas === [], '(regra de ouro) Para ' . count($perfis) . ' perfis, toda aba visível leva a um destino que o controller realmente aceita — nunca a um 403' . ($problemas === [] ? '' : ': ' . implode(' | ', $problemas)));
-    $check($visiveis['Admin'] === ['dashboard', 'solicitacoes', 'vagas', 'candidaturas', 'pipeline', 'indicacoes'], '(Admin) Vê as 6 abas (bypass central para o dashboard)');
+    $check($visiveis['Admin'] === ['dashboard', 'solicitacoes', 'vagas', 'candidaturas', 'pipeline', 'indicacoes', 'banco-talentos'], '(Admin) Vê as 7 abas (bypass central para o dashboard)');
     // Bloco 4 (2026-10, pedido do RH): role='rh' tem bypass central de todas as permissões
     // individuais, incluindo dashboard_recrutamento.visualizar.
-    $check($visiveis['RH'] === ['dashboard', 'solicitacoes', 'vagas', 'candidaturas', 'pipeline', 'indicacoes'], '(RH) Vê as 6 abas, incluindo o Dashboard — bypass central de Authorization (Bloco 4)');
+    $check($visiveis['RH'] === ['dashboard', 'solicitacoes', 'vagas', 'candidaturas', 'pipeline', 'indicacoes', 'banco-talentos'], '(RH) Vê as 7 abas, incluindo o Dashboard — bypass central de Authorization (Bloco 4)');
     // Etapas 2A/2B/2C: Candidaturas, Pipeline e Indicações são Admin/RH (permissão gravada em viewer não vale). Etapa 3.2C.1 (complemento): a listagem
     // administrativa de Vagas também deixou de ser do viewer (perfil restrito aos dashboards autorizados); o Dashboard de Recrutamento (agregado)
     // continua liberável por permissão.

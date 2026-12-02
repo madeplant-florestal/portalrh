@@ -9,6 +9,7 @@ app/config/local.*.php
 storage/sessions/
 storage/ratelimit/
 storage/resumes/
+storage/banco_talentos_curriculos/
 storage/candidatura_documentos/
 storage/cartas_propostas/
 storage/audit/

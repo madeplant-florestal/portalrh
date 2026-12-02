@@ -252,9 +252,12 @@ try {
     $falha = $service->processarVencimentos(null, static fn(): array => ['ok' => false, 'etapa' => 'desativado']);
     $check($falha['avisos_enviados'] === 0 && $falha['avisos_nao_enviados'] >= 0, '(E) canal indisponível: nenhum aviso é contado como enviado');
     $pdo->prepare("UPDATE banco_talentos_cadastros SET expira_em = DATE_ADD(NOW(), INTERVAL 3 DAY) WHERE id = ?")->execute([$idA]);
-    $semCanal = $service->processarVencimentos(); // Mailer real: desativado neste ambiente
+    $enviadosAntes = (int)$pdo->query("SELECT COUNT(*) FROM banco_talentos_avisos WHERE cadastro_id = {$idA} AND resultado = 'enviado'")->fetchColumn();
+    putenv('RH_TEST_MAIL_CONFIG=' . json_encode(['enabled' => false])); // NUNCA enviar e-mail real em teste (o local.php pode ter SMTP ligado)
+    $semCanal = $service->processarVencimentos(); // Mailer real, com o envio desativado
+    putenv('RH_TEST_MAIL_CONFIG');
     $registrado = (int)$pdo->query("SELECT COUNT(*) FROM banco_talentos_avisos WHERE cadastro_id = {$idA} AND resultado = 'enviado'")->fetchColumn();
-    $check(empty(Mailer::configuracao()['enabled']) ? ($semCanal['avisos_enviados'] === 0 && $registrado <= 1) : true, '(E) com o e-mail desativado nada é registrado/apresentado como enviado (a notificação só “existe” com integração real)');
+    $check($semCanal['avisos_enviados'] === 0 && $registrado === $enviadosAntes, '(E) com o e-mail desativado nada é registrado/apresentado como enviado (a notificação só “existe” com integração real)');
     BancoTalentosService::$configParaTeste = ['validade_meses' => 6, 'avisos_dias' => [45, 10]];
     $cfg = BancoTalentosService::configuracao();
     $check($cfg['validade_meses'] === 6 && $cfg['avisos_dias'] === [45, 10], '(E) validade e intervalos de aviso são configuráveis');

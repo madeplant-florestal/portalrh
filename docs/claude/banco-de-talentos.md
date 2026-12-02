@@ -1,7 +1,8 @@
 # Banco de Talentos (BT-01) — cadastro espontâneo e gestão pelo RH
 
 > Consultar ao alterar o cadastro espontâneo, o consentimento/validade, a gestão do RH, a coluna do Kanban ou ao implementar BT-02 (matching) / BT-03 (convites).
-> Estado: **BT-01 concluído localmente** (migration NÃO aplicada em produção; sem push/deploy). Sem matching, pontuação, convites, aceite ou vagas confidenciais.
+> Estado efetivo: **BT-01 implementado e testado localmente, preparado para homologação** (commits `5ba323b`, `d50a04d`, `ef585f1`, `c6dc1a9` + fechamento). **Migration NÃO aplicada em produção; sem push/deploy.**
+> Sem matching, pontuação, convites, aceite ou vagas confidenciais (BT-02/BT-03).
 
 ## Decisões de arquitetura
 
@@ -71,6 +72,38 @@ Alterações (**no working tree, NÃO commitadas, NÃO publicadas**): `TalentBan
 `vacanciesClient.ts` (`PORTAL_RH_TALENT_BANK_URL`), `WorkWithUsPage.tsx` (renderiza a seção), testes (`TalentBankBand.test.tsx` e ajuste da contagem de seções em `WorkWithUsPage.test.tsx`). O texto está fixo no componente (não passa pelo CMS). No repositório do site as pastas
 `src/components/careers/` e `src/vacancies/` estavam **não rastreadas** (a feature de vagas também não foi commitada lá): a publicação do site depende de quem mantém esse repositório.
 
+## Candidaturas × CPF único — análise e proposta para o BT-03
+
+**Regra aprovada:** uma pessoa pode ter candidaturas em várias vagas; não pode ter duas na MESMA vaga sem autorização do RH; o Banco de Talentos é independente e o aceite de convite cria uma candidatura própria, mantendo o cadastro.
+
+**Situação atual (evidência local):** `candidaturas` tem um único índice UNIQUE além da PK: `cpf` (criado inline no `schema.sql`; o nome real em produção deve ser confirmado antes de qualquer `DROP INDEX`). 178 candidaturas, 178 CPFs distintos.
+
+**Dependências do UNIQUE (levantadas por código e banco):**
+
+| Onde | Dependência | Impacto de permitir CPF repetido |
+|---|---|---|
+| Banco | índice `cpf` UNIQUE | é a única barreira de duplicidade hoje |
+| `Candidatura::cpfExists()` | `SELECT … WHERE cpf = ?` **global** | passa a ser por vaga (`existeParaVaga(cpf, vaga_id)`) |
+| `HomeController::candidatar` | recusa qualquer CPF já existente ("já possui uma candidatura ativa") | trocar pela checagem por vaga; mensagem por vaga |
+| `ApiController::checkCpf` + `assets/public.js` | consulta ao vivo `POST /api/check-cpf` → `{exists}` | enviar também a vaga (`vaga_id`) e checar só ela; formato da resposta mantido |
+| `Candidatura::ensureCpfColumn()` | só recria o UNIQUE se a COLUNA não existir | **não** recria o índice removido (verificado no código) |
+| Telas (`admin/candidaturas/show.php`) | só exibem o CPF | nenhum |
+| Filhos de `candidaturas` (11 FKs: documentos, propostas, stage_metadata, cartas, comunicações, exames, histórico, pagamentos de indicação, movimentos, notas, pesquisas de experiência) | todos por `candidatura_id`, **nenhum por CPF** | nenhum — o modelo já suporta várias candidaturas por pessoa (`Comunicacao.php` já documenta isso) |
+| Kanban / listagens | uma linha por candidatura | a pessoa aparece uma vez por vaga (esperado) |
+| Currículo (`pdf_path`) | arquivo por candidatura (nome com data/hora) | BT-03 deve COPIAR o PDF do cadastro, não mover |
+| Testes | nenhum teste referencia `cpfExists`/`check-cpf` | — |
+
+**Prova em clone (local, descartável, tabela real intocada):** com o UNIQUE atual, inserir o mesmo CPF em outra vaga falha (erro 1062); após trocar o índice por um não-único `(cpf, vaga_id)` a mesma pessoa em outra vaga é aceita e nada mais quebra.
+
+**Proposta (3 passos; NADA executado):**
+
+1. **Código primeiro (compatível com o banco atual):** `existeParaVaga`, `checkCpf` com `vaga_id`, `HomeController` por vaga. Enquanto o UNIQUE existir o comportamento observável quase não muda (o banco ainda barra). Pode ir a produção sozinho.
+2. **Migration (depois, em uma única `ALTER` atômica):**
+   `ALTER TABLE candidaturas ADD COLUMN dup_seq SMALLINT UNSIGNED NOT NULL DEFAULT 0, ADD UNIQUE KEY uk_cand_vaga_cpf (vaga_id, cpf, dup_seq), ADD KEY idx_cand_cpf (cpf), DROP INDEX <nome real do índice de cpf>;`
+   Garante unicidade por (vaga, CPF) **sem janela sem proteção**, mantém índice de busca por CPF e permite a **duplicidade autorizada pelo RH** (a candidatura autorizada recebe `dup_seq = max+1`; portátil, sem colunas geradas). Rollback só é possível se não houver CPF repetido (consulta de checagem antes). Tabela pequena: ALTER instantâneo. Backup antes (ver checklist).
+3. **BT-03:** o aceite chama `Candidatura::create` com os dados do cadastro (nome, e-mail, telefone, CPF, currículo COPIADO), `vaga_id` do convite, etapa "Nova Inscrição"; opcional `candidaturas.banco_talentos_id` (FK `ON DELETE SET NULL`) para rastrear a origem. O cadastro do banco permanece. Tela da vaga: a checagem por vaga impede o segundo envio na mesma vaga.
+
+**Ordem segura:** (1) → (2) → BT-03. Se a migration (2) fosse antes do código (1), o código antigo continuaria bloqueando globalmente (comportamento atual) — também seguro.
 ## Preparação para BT-02 / BT-03 (não implementados)
 
 BT-02: consulta "cadastros ativos+disponíveis por `cargo_id`" já suportada pelos índices. BT-03: convite/aceite criará uma candidatura **independente**, sem remover o cadastro; ver a restrição de `candidaturas.cpf` UNIQUE acima.
@@ -79,3 +112,28 @@ Fora do escopo: matching/IA, pontuação, vagas confidenciais.
 ## Testes
 
 `tests/php/integration_banco_talentos.php` (fluxos, segurança, permissões por perfil, Kanban, preservação de candidaturas), `tests/banco-talentos.spec.js` (Playwright, desktop e mobile), site: `src/components/careers/TalentBankBand.test.tsx`.
+
+## Produção — dependências e checklist de homologação
+
+**Ordem de publicação:** (1) backup → (2) pré-checagem (`database/diagnosticos/2026-12-03-banco-talentos-precheck.sql`) → (3) publicar o código (push; deploy automático) → (4) aplicar a migration `2026-12-03-banco-talentos.sql` (só com autorização) → (5) conceder `banco_talentos.visualizar/gerenciar` a quem couber (Admin/RH já têm pelo bypass) → (6) homologar → (7) publicar o link no site → (8) agendar a rotina de vencimento.
+O código pode subir **antes** da migration: sem as tabelas a página pública mostra "indisponível" e Kanban/aba ficam omitidos.
+
+**Migration (revisada):** só `CREATE TABLE IF NOT EXISTS` (6 tabelas, InnoDB, utf8mb4) e `INSERT IGNORE` de 2 permissões; nenhuma `ALTER`/`DROP`/`DELETE` em tabela existente; FKs para `cargos(id)` e `usuarios(id)` (INT, conferidos pela pré-checagem), `ON DELETE CASCADE` só entre as tabelas novas, `RESTRICT` para `cargos`, `SET NULL` para `usuarios`; `UNIQUE(cpf)`, `UNIQUE(token_hash)`, `UNIQUE(cadastro_id, tipo, validade_ref)`; índices de status/disponibilidade/validade/cargo. Idempotente (testada duas vezes) e com rollback testado. Sintaxe comum a MySQL e MariaDB (sem recursos exclusivos); **foi validada no MySQL 8.4 local — a produção é MariaDB**: conferir na aplicação (rodar em transação não é possível com DDL; por isso o backup).
+Compatibilidade com candidaturas atuais: nenhuma tabela de candidaturas é tocada.
+
+**Checklist operacional:**
+- [ ] `mail.enabled = true` e SMTP válido em `app/config/local.php` de produção (já usado pela recuperação de senha). Testar em homologação com e-mail REAL (caixa própria): inscrição → e-mail de confirmação → confirmar → área do candidato; e "Já me inscrevi" com CPF novo/existente (mesma resposta; link só no e-mail cadastrado).
+- [ ] `APP base_url` canônica (`https://portalrh.appmadeplant.com`): os links dos e-mails usam `app_base_url()`.
+- [ ] Pasta `storage/banco_talentos_curriculos/` (criada no 1º upload, `0775`): o usuário do PHP precisa poder escrever em `storage/`. O deploy copia `storage/.` do repositório e preserva o `storage` existente; a pasta está no `.gitignore` (nenhum currículo entra no Git).
+- [ ] `.htaccess` da raiz bloqueia `/storage` (`RewriteRule ^(app|…|storage|…)(/|$) - [F]`) e `storage/.htaccess` nega tudo. Conferir em produção: `GET /storage/banco_talentos_curriculos/qualquer.pdf` deve dar 403/404. (Se o servidor ignorar `.htaccess`, o `.htaccess` não protege: validar antes de liberar.)
+- [ ] Backup do banco antes da migration (dump completo ou das tabelas `permissoes` e `usuario_permissoes`); a migration só cria tabelas, o risco é baixo, mas o rollback apaga o banco de talentos.
+- [ ] Rotina de vencimento: `php scripts/banco-talentos-vencimentos.php` (agendador da hospedagem, 1×/dia). É **idempotente** (testado: duas execuções não duplicam aviso); sem e-mail ativo não registra "enviado". `--simular` só conta. Ver log/saída JSON.
+- [ ] Conceder permissões apenas a Admin/RH (Viewer/Gestor são incompatíveis na política).
+- [ ] Não acessar dados pessoais de produção na homologação além dos de teste criados para isso; apagar os cadastros de teste depois (decisão do RH; o sistema não faz exclusão física).
+
+## Site institucional — situação do repositório
+
+`c:\laragon\www\sitemadeplant`: 117 entradas de alteração/arquivos novos de várias frentes. A página Trabalhe Conosco com vagas **não está versionada**: o `HEAD` do site não tem consumo da API de vagas.
+`CareersPage.tsx` mostra o layout oficial (`WorkWithUsPage`) só quando o CMS tem conteúdo configurado; senão o layout anterior. **O Banco de Talentos foi integrado aos DOIS** (`TalentBankBand`, variantes `wwu` e `legacy`), e portanto aparece com ou sem vagas, com ou sem CMS, com o Portal no ar ou fora.
+Fecho de dependências de `CareersPage`/`TalentBankBand` (51 arquivos): 27 já versionados e inalterados, **14 versionados mas modificados** (Logo, SiteFooter, SiteHeader, CookieBanner, SiteLayout, ui/Button, ui/HeroBanner, ui/Section, ui/SectionHeader, ContentProvider, contentService, site, types, CareersPage) e **10 novos** (`components/careers/*` ×4 + testes, `content/partners.ts`, `content/workWithUs.ts`, `dev-fixtures/*` ×2, `vacancies/*` ×2 + testes). Nos modificados há alterações de OUTRAS frentes entrelaçadas (ex.: `getPartnerLogos`/`PartnerLogoContent` em `types.ts`, `contentService.ts` e `ContentProvider.tsx`, que exigem `RemoteContentRepository`, preview do admin e a migration de parceiros). **Não é possível publicar só a parte do Banco de Talentos sem levar essas frentes** (ou separar hunks manualmente). Nada foi commitado no site. Testes do site: 54 arquivos / 433 testes verdes (inclui a integração).
+Dependência de CMS: o layout oficial depende da migration Supabase `20261027100000_careers_content.sql` (não versionada). Sem ela, vale o layout anterior (já com o Banco de Talentos).

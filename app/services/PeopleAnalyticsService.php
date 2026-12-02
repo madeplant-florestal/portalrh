@@ -85,6 +85,13 @@ class PeopleAnalyticsService
     /** Classificação definida pelo negócio — iniciativa da empresa. */
     private const CODIGOS_INVOLUNTARIO = ['001', '002', '007'];
 
+    /**
+     * Dimensões do quadro "Turnover e Headcount por dimensão" da aba Turnover (migradas de Indicadores de RH, 2026-12):
+     * campo do contrato => rótulo. Empresa e Setor já têm cards próprios (Headcount/Turnover por Empresa e por Setor).
+     * Whitelist: também usada pelo controller para validar `dimensao_quadro` — nunca vira nome de coluna de SQL.
+     */
+    public const DIMENSOES_QUADRO = ['unidade' => 'Unidade', 'cargo' => 'Cargo', 'centro_custo' => 'Centro de custo'];
+
     private PeopleAnalyticsRepository $repository;
     private RecrutamentoIndicadoresRepository $recrutamentoRepository;
     private ColaboradorMetadadosConsultaRepository $consultaRepository;
@@ -136,7 +143,8 @@ class PeopleAnalyticsService
         DateTimeImmutable $inicio,
         DateTimeImmutable $fim,
         ?DateTimeImmutable $compInicio = null,
-        ?DateTimeImmutable $compFim = null
+        ?DateTimeImmutable $compFim = null,
+        ?int $anoAcumulado = null
     ): array {
         $codigoEmpresa = $filtros['codigo_empresa'] ?? null;
         $codigoSetor = $filtros['codigo_setor'] ?? null;
@@ -437,6 +445,26 @@ class PeopleAnalyticsService
             $nomesSetor
         );
 
+        // ---- Consolidação Indicadores de RH → People Analytics (2026-12): blocos migrados da tela antiga, todos em memória
+        // sobre os MESMOS $contratos já carregados (nenhuma consulta extra) e sobre a POPULAÇÃO CONSOLIDADA deste painel.
+        // As fórmulas são as da tela antiga (RhIndicadoresService — turnoverPrecoce/motivosRescisao/tempoPermanencia/
+        // turnoverAcumuladoAnual), apenas alimentadas pela população/desligamentos do People Analytics.
+        $turnoverPrecoce = RhIndicadoresService::turnoverPrecoce($desligamentos);
+        // Turnover Acumulado: metodologia PRÓPRIA (desligamentos jan..M ÷ média dos headcounts de fechamento jan..M) — nunca
+        // a do Turnover do Período. Numerador: contratos históricos desligados ($contratos, como na tela antiga, sem a
+        // exclusão de rescisões técnicas do Cenário B); denominador: headcount de fechamento da população consolidada
+        // (correção D01). Respeita Empresa/Setor/Sexo (população); ignora Motivo/Gestor.
+        $turnoverAcumulado = $anoAcumulado !== null
+            ? RhIndicadoresService::turnoverAcumuladoAnual($contratos, $anoAcumulado, $hoje, $contratosHeadcount)
+            : null;
+        $quadroDimensoes = [];
+        foreach (array_keys(self::DIMENSOES_QUADRO) as $campoQuadro) {
+            $quadroDimensoes[$campoQuadro] = [
+                'headcount' => $this->montarHeadcountPorDimensao($contratosParaHeadcountAtual, $fim, $campoQuadro),
+                'turnover' => RhIndicadoresService::turnoverPorDimensaoPeriodo($contratos, $campoQuadro, $inicio, $fim, $excluirDemissaoIdsComFiltros, $contratosVigenciaAnalitica),
+            ];
+        }
+
         return [
             'periodo' => ['inicio' => $inicio, 'fim' => $fim],
             'headcount' => [
@@ -504,6 +532,11 @@ class PeopleAnalyticsService
                 'ativos_periodo' => $ativosPeriodoComp,
                 'turnover_percentual' => $turnoverGeralComp,
             ],
+            'turnover_precoce' => $turnoverPrecoce,
+            'motivos_rescisao' => RhIndicadoresService::motivosRescisao($desligamentos),
+            'permanencia' => RhIndicadoresService::tempoPermanencia($contratosParaHeadcountAtual, $fim),
+            'turnover_acumulado_anual' => $turnoverAcumulado,
+            'quadro_dimensoes' => $quadroDimensoes,
             'colaboradores_por_setor' => $this->montarDistribuicaoPorSetor($codigoEmpresa),
             'colaboradores_por_setor_comparativo' => $colaboradoresPorSetorComparativo,
             'transferencias' => [
@@ -554,6 +587,36 @@ class PeopleAnalyticsService
      * Código sem nenhum nome associado fica de fora do mapa — quem consome cai no fallback para o
      * próprio código, nunca um nome inventado.
      */
+    /**
+     * Headcount na data de referência ($fim) agrupado por uma dimensão organizacional (unidade/cargo/centro_custo) — mesma
+     * regra de contagem do card Headcount Atual (RhIndicadoresService::headcountEm sobre a população consolidada), de modo
+     * que a soma das barras = Headcount. Valor vazio vira "Não informado" (nunca descarta contrato). Ordem: maior primeiro.
+     *
+     * @return array<int,array{label:string,quantidade:int,percentual:float}>
+     */
+    private function montarHeadcountPorDimensao(array $contratos, DateTimeImmutable $fim, string $campo): array
+    {
+        $grupos = [];
+        foreach ($contratos as $contrato) {
+            $valor = trim((string)($contrato[$campo] ?? ''));
+            $grupos[$valor !== '' ? $valor : RhIndicadoresService::NAO_INFORMADO][] = $contrato;
+        }
+        $contagem = [];
+        foreach ($grupos as $label => $lista) {
+            $quantidade = RhIndicadoresService::headcountEm($lista, $fim);
+            if ($quantidade > 0) {
+                $contagem[$label] = $quantidade;
+            }
+        }
+        arsort($contagem);
+        $total = array_sum($contagem);
+        $resultado = [];
+        foreach ($contagem as $label => $quantidade) {
+            $resultado[] = ['label' => (string)$label, 'quantidade' => $quantidade, 'percentual' => $total > 0 ? round(($quantidade / $total) * 100, 1) : 0.0];
+        }
+        return $resultado;
+    }
+
     private function mapaNomesEmpresa(array $contratos): array
     {
         $nomes = [];

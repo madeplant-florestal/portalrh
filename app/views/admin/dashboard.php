@@ -25,6 +25,9 @@ require_once __DIR__ . '/partials/chart-helpers.php';
 require_once APP_PATH . '/views/partials/modulo-topo.php';
 
 $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
+// Classes do botão de sincronização declaradas AQUI (o Tailwind só varre as views): o JS externo alterna entre elas por data-attribute.
+$classeSyncBase = ui_btn('secundario');
+$classeSyncOk = 'inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-ds-md bg-success px-4 text-ds-button text-white';
 ?>
 <div class="space-y-5">
 
@@ -47,6 +50,7 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
     $nomesMeses = [1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril', 5 => 'Maio', 6 => 'Junho',
         7 => 'Julho', 8 => 'Agosto', 9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro'];
   ?>
+  <div class="flex flex-wrap items-center gap-3">
   <p class="pa-sync" data-pa-sync>
     <span class="pa-sync-ponto" aria-hidden="true"></span>
     <?php if (!empty($ultimaSincronizacao)): ?>
@@ -55,6 +59,22 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
       Última atualização do METADADOS: <strong>—</strong>
     <?php endif; ?>
   </p>
+  <?php if (!empty($podeSincronizar)): ?>
+    <?php // "Atualizar dados" (sincronização sob demanda do METADADOS), migrado de Indicadores de RH (2026-12): mesmo botão, mesmos endpoints e
+          // mesmo JS externo (CSP: script-src 'self'). Só admin/RH/supervisor; o backend revalida (papel, CSRF, rate limit). ?>
+    <button type="button"
+            class="<?= $classeSyncBase ?>"
+            data-sync-btn
+            data-classe-base="<?= Security::e($classeSyncBase) ?>"
+            data-classe-ok="<?= Security::e($classeSyncOk) ?>"
+            data-endpoint="<?= $base ?>/admin/indicadores-rh/sincronizar"
+            data-status-endpoint="<?= $base ?>/admin/indicadores-rh/sincronizar/status"
+            <?= empty($orquestradorConfigurado) ? 'disabled title="Sincronização sob demanda ainda não configurada neste ambiente."' : '' ?>>
+      <span data-sync-label>Atualizar dados</span>
+    </button>
+  <?php endif; ?>
+  <p class="hidden text-[11px]" data-sync-feedback role="status" aria-live="polite"></p>
+  </div>
 
   <!-- A — Barra global de filtros: período, comparativo, empresa e setor -->
   <section class="pa-filtros" data-pa-filtros aria-label="Filtros do People Analytics">
@@ -130,6 +150,9 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
 
       <!-- Gestor (só Integração/Onboarding, selecionado na aba Integração) e aba atual: preservados ao trocar período/filtros. -->
       <input type="hidden" name="gestor" value="<?= Security::e($filtrosSelecionados['gestor']) ?>" data-pa-campo-gestor="1">
+      <!-- Contexto da aba Turnover (ano de referência do acumulado, dimensão do quadro): só quando escolhidos explicitamente. -->
+      <input type="hidden" name="ano_acumulado" value="<?= Security::e(!empty($contextoTurnover['ano_acumulado_explicito']) ? (string)$contextoTurnover['ano_acumulado'] : '') ?>" data-pa-campo-ano-acumulado="1">
+      <input type="hidden" name="dimensao_quadro" value="<?= Security::e(!empty($contextoTurnover['dimensao_quadro_explicita']) ? $contextoTurnover['dimensao_quadro'] : '') ?>" data-pa-campo-dimensao-quadro="1">
       <input type="hidden" name="aba" value="<?= Security::e($abaSelecionada ?? 'visao-geral') ?>" data-pa-campo-aba="1">
     </form>
   </section>
@@ -149,4 +172,5 @@ $fmtData = static fn(DateTimeImmutable $d): string => $d->format('d/m/Y');
 
   <?php include __DIR__ . '/partials/dashboard/resultado.php'; ?>
 </div>
-<?php ui_script_pagina('people-analytics-interativo.js'); // JS da Etapa 2 (click-to-filter); tag de script real fica a cargo do layout, nunca inline aqui ?>
+<?php ui_script_pagina('indicadores-rh.js'); // botão "Atualizar dados" (sincronização do METADADOS), migrado de Indicadores de RH
+ui_script_pagina('people-analytics-interativo.js'); // JS da Etapa 2 (click-to-filter); tag de script real fica a cargo do layout, nunca inline aqui ?>

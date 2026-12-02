@@ -190,7 +190,8 @@ try {
     $conceder($vDash, $dashboards);
     foreach ([['AdminController', 'index'], ['AdminRhIndicadoresController', 'index'], ['AdminDashboardTurnoverController', 'index'], ['AdminDashboardRecrutamentoController', 'index'], ['AdminDashboardEntrevistaDesligamentoController', 'index']] as [$ctrl, $m]) {
         [$st] = $requisitar($vDash, 'viewer', false, $ctrl, $m);
-        $check($st === 200, "(endpoint) viewer com os dashboards autorizados abre {$ctrl}::{$m}");
+        // AdminRhIndicadoresController (rota antiga) passou a redirecionar (302) ao People Analytics — consolidação de 2026-12; o gate é o mesmo.
+        $check($st === ($ctrl === 'AdminRhIndicadoresController' ? 302 : 200), "(endpoint) viewer com os dashboards autorizados abre {$ctrl}::{$m}" . ($ctrl === 'AdminRhIndicadoresController' ? ' (passa o gate e redireciona)' : ''));
         [$st, $corpo] = $requisitar($vSem, 'viewer', false, $ctrl, $m);
         $check($st === 403 && trim($corpo) === 'Acesso negado', "(endpoint) viewer sem permissão: {$ctrl}::{$m} dá 403");
         if ($ctrl !== 'AdminController') { // o viewer-flag do teste TEM dashboard.visualizar (legítima); as demais ele não tem

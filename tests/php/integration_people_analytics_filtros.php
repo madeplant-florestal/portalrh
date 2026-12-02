@@ -84,7 +84,7 @@ try {
     foreach ($x->query("{$form}//select|{$form}//input") as $el) {
         $nomes[] = $el->getAttribute('name');
     }
-    $check($nomes === ['periodo', 'mes', 'ano', 'data_inicio', 'data_fim', 'comparativo', 'empresa', 'setor', 'gestor', 'aba'], '(A) campos da barra na ordem: período (+ mês/ano/datas), comparar, empresa, setor, gestor e aba ocultos');
+    $check($nomes === ['periodo', 'mes', 'ano', 'data_inicio', 'data_fim', 'comparativo', 'empresa', 'setor', 'gestor', 'ano_acumulado', 'dimensao_quadro', 'aba'], '(A) campos da barra na ordem: período (+ mês/ano/datas), comparar, empresa, setor, gestor, ano do acumulado e dimensão do quadro (contexto da aba Turnover, ocultos) e aba oculta');
     $check($x->query("{$form}//select[@name='periodo'][@data-autosubmit]")->length === 0 && $x->query("{$form}//select[@data-autosubmit='1']")->length === 3, '(A) período sem autosubmit genérico (tratado pelo JS); comparar/empresa/setor continuam enviando na hora');
     $check($x->query("{$form}//select[@name='gestor']")->length === 0 && $x->query("{$form}//input[@type='hidden'][@name='gestor'][@data-pa-campo-gestor]")->length === 1, '(A) Gestor fora da barra global (só oculto, preservado)');
     $rotulos = array_map(static fn($n) => trim($n->textContent), iterator_to_array($x->query("{$form}//span[@class='pa-campo-rotulo']")));

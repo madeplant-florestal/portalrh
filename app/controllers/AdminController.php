@@ -77,6 +77,9 @@ class AdminController extends Controller
         }
         $pagina = max(1, (int)($_GET['pagina'] ?? 1));
 
+        $contextoTurnover = $this->contextoTurnoverDoRequest($periodoSelecionado);
+        $podeVerIndicadoresRh = $this->podeVerIndicadoresRh();
+
         $filtrosListagem = $filtros;
         $filtrosListagem['contexto_lista'] = $filtrosInterativos['contexto_lista'];
         $filtrosListagem['mes_evento'] = $filtrosInterativos['mes_evento'];
@@ -86,7 +89,7 @@ class AdminController extends Controller
         $listagem = null;
         $erro = null;
         try {
-            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim);
+            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim, $podeVerIndicadoresRh ? $contextoTurnover['ano_acumulado'] : null);
             $opcoesFiltro = $service->opcoesFiltro();
             // Lista nominal só para admin/RH; viewer recebe só os agregados (a lista nem é consultada).
             $listagem = $this->podeVerListaNominal() ? $service->listarColaboradores($filtrosListagem, $inicio, $fim, $pagina, $porPagina) : null;
@@ -110,6 +113,14 @@ class AdminController extends Controller
             Logger::warning('Não foi possível ler a última sincronização do METADADOS', ['erro' => $e->getMessage()]);
         }
 
+        // Botão "Atualizar dados" (sincronização sob demanda do METADADOS) — migrado de Indicadores de RH (2026-12). Mesmos
+        // endpoints (/admin/indicadores-rh/sincronizar[/status], só admin/RH, CSRF e rate limit do AdminMetadadosSyncController).
+        $syncConfig = Config::get()['metadados_sync'] ?? [];
+        $orquestradorConfigurado = preg_match('#^https://#i', (string)($syncConfig['orchestrator_url'] ?? '')) === 1
+            && (string)($syncConfig['orchestrator_secret'] ?? '') !== '';
+        $podeSincronizar = in_array(strtolower((string)(Auth::role() ?? '')), ['admin', 'rh'], true)
+            || !empty($_SESSION['user_is_supervisor']);
+
         $this->view->render('admin/dashboard', [
             'painel' => $painel,
             'erro' => $erro,
@@ -131,6 +142,10 @@ class AdminController extends Controller
             'listagem' => $listagem,
             'abas' => $this->abasPermitidas(),
             'abaSelecionada' => $this->abaDoRequest(),
+            'contextoTurnover' => $contextoTurnover,
+            'podeVerIndicadoresRh' => $podeVerIndicadoresRh,
+            'podeSincronizar' => $podeSincronizar,
+            'orquestradorConfigurado' => $orquestradorConfigurado,
         ], 'layouts/app-shell');
     }
 
@@ -183,6 +198,9 @@ class AdminController extends Controller
         }
         $pagina = max(1, (int)($_GET['pagina'] ?? 1));
 
+        $contextoTurnover = $this->contextoTurnoverDoRequest($periodoSelecionado);
+        $podeVerIndicadoresRh = $this->podeVerIndicadoresRh();
+
         $filtrosListagem = $filtros;
         $filtrosListagem['contexto_lista'] = $filtrosInterativos['contexto_lista'];
         $filtrosListagem['mes_evento'] = $filtrosInterativos['mes_evento'];
@@ -190,7 +208,7 @@ class AdminController extends Controller
         header('Content-Type: application/json; charset=UTF-8');
         try {
             $service = new PeopleAnalyticsService();
-            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim);
+            $painel = $service->montarPainel($filtros, $inicio, $fim, $compInicio, $compFim, $podeVerIndicadoresRh ? $contextoTurnover['ano_acumulado'] : null);
             $listagem = $this->podeVerListaNominal() ? $service->listarColaboradores($filtrosListagem, $inicio, $fim, $pagina, $porPagina) : null;
             $opcoesFiltro = $service->opcoesFiltro();
 
@@ -212,6 +230,8 @@ class AdminController extends Controller
                 'porPagina' => $porPagina,
                 'abas' => $this->abasPermitidas(),
                 'abaSelecionada' => $this->abaDoRequest(),
+                'contextoTurnover' => $contextoTurnover,
+                'podeVerIndicadoresRh' => $podeVerIndicadoresRh,
             ]);
 
             echo json_encode(['ok' => true, 'html' => $html], JSON_UNESCAPED_UNICODE);
@@ -220,6 +240,46 @@ class AdminController extends Controller
             http_response_code(500);
             echo json_encode(['ok' => false, 'mensagem' => 'Não foi possível atualizar o painel agora. Tente novamente em instantes.'], JSON_UNESCAPED_UNICODE);
         }
+    }
+
+    /**
+     * Contexto PRÓPRIO da aba Turnover (migrado de Indicadores de RH, 2026-12) — filtros contextuais, não globais:
+     *   - `ano_acumulado`: ano de referência do Turnover Acumulado (sempre jan → mês de referência), só ano atual ou anterior
+     *     (whitelist). Sem escolha explícita: o ano atual, ou o anterior quando o período geral é "Ano anterior" (regra da
+     *     tela antiga — "Últimos 6/12 meses" nunca fazem o acumulado começar no meio do ano);
+     *   - `dimensao_quadro`: dimensão do quadro por Unidade/Cargo/Centro de custo (whitelist de PeopleAnalyticsService).
+     * `*_explicito` só é verdadeiro quando o pedido trouxe um valor válido — é o que vai para a URL (padrões ficam fora dela).
+     *
+     * @return array{ano_acumulado:int,anos_acumulado:array<int,string>,ano_acumulado_explicito:bool,dimensao_quadro:string,dimensao_quadro_explicita:bool}
+     */
+    private function contextoTurnoverDoRequest(string $periodoSelecionado): array
+    {
+        $anoAtual = (int)DateHelper::hojeOperacional()->format('Y');
+        $anos = [$anoAtual => "{$anoAtual} (ano atual)", $anoAtual - 1 => ($anoAtual - 1) . ' (ano anterior)'];
+        $bruto = $_GET['ano_acumulado'] ?? '';
+        $pedido = is_string($bruto) && preg_match('/^\d{4}$/', $bruto) === 1 ? (int)$bruto : 0;
+        $anoExplicito = array_key_exists($pedido, $anos);
+
+        $dimensaoBruta = $_GET['dimensao_quadro'] ?? '';
+        $dimensaoExplicita = is_string($dimensaoBruta) && array_key_exists($dimensaoBruta, PeopleAnalyticsService::DIMENSOES_QUADRO);
+        return [
+            'ano_acumulado' => $anoExplicito ? $pedido : ($periodoSelecionado === 'ano_anterior' ? $anoAtual - 1 : $anoAtual),
+            'anos_acumulado' => $anos,
+            'ano_acumulado_explicito' => $anoExplicito,
+            'dimensao_quadro' => $dimensaoExplicita ? $dimensaoBruta : 'unidade',
+            'dimensao_quadro_explicita' => $dimensaoExplicita,
+        ];
+    }
+
+    /**
+     * Indicadores migrados de "Indicadores de RH" (Turnover Acumulado, Turnover Precoce, Motivos de rescisão, Tempo de permanência e o quadro por
+     * Unidade/Cargo/Centro de custo) continuam atrás da MESMA permissão de antes (`indicadores_rh.visualizar`, classificada de reidentificação ALTA
+     * em PermissaoPerfilPolicy): quem só tinha `dashboard.visualizar` NÃO ganha esses recortes com a consolidação (nenhuma permissão foi alterada).
+     * Admin e RH passam pelo bypass central de Authorization. Decisão de BACKEND: sem a permissão, o acumulado nem é calculado e o HTML não os contém.
+     */
+    private function podeVerIndicadoresRh(): bool
+    {
+        return Authorization::temPermissao('indicadores_rh.visualizar');
     }
 
     /** Abas visíveis para o usuário atual: sem permissão de lista nominal, a aba "colaboradores" nem existe. */

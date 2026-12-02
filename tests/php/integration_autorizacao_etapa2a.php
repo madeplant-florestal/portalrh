@@ -10,7 +10,7 @@
  *     mantêm lista e CSV;
  *   - Candidaturas (lista/detalhe), Pipeline, Indicações (tela + 4 APIs financeiras) e Avaliações legado: 403 para viewer,
  *     mesmo com a permissão `.visualizar` gravada (permissão legada não concede acesso);
- *   - Indicadores de RH: viewer só com `indicadores_rh.visualizar`; sem ela, 403;
+ *   - Indicadores de RH (rota antiga, consolidada no People Analytics em 2026-12): viewer só passa o gate com `indicadores_rh.visualizar`; sem ela, 403; com ela, redireciona (302);
  *   - is_supervisor=1 com role viewer não é bypass (nem para gates admin/rh, nem para os de permissão); admin supervisor segue
  *     como admin;
  *   - a resposta 403 não carrega nenhum dado protegido.
@@ -103,6 +103,18 @@ try {
         }
         [$st, $corpo] = $requisitar($viewerSem, 'viewer', false, 'AdminController', $metodo, $filtro);
         $check($st === 403 && trim($corpo) === 'Acesso negado', "(People Analytics {$rotulo}) viewer sem dashboard.visualizar: 403 sem dados");
+        // Consolidação Indicadores de RH → People Analytics (2026-12): os blocos migrados seguem atrás de `indicadores_rh.visualizar` (nenhuma permissão mudou).
+        $marcadores = ['turnover-acumulado', 'quadro-dimensao', 'turnover-precoce', 'tempo-permanencia', 'motivos-rescisao'];
+        $temBlocos = static fn(string $c): bool => array_reduce($marcadores, static fn(bool $ok, string $m): bool => $ok && str_contains($c, $m), true);
+        $semBlocos = static fn(string $c): bool => array_reduce($marcadores, static fn(bool $ok, string $m): bool => $ok && !str_contains($c, $m), true);
+        [$st, $corpo] = $requisitar($viewerDash, 'viewer', false, 'AdminController', $metodo, $filtro);
+        $check($st === 200 && $semBlocos($corpo), "(People Analytics {$rotulo}) viewer SÓ com dashboard.visualizar NÃO recebe os indicadores migrados de Indicadores de RH (cargo/unidade/centro de custo, acumulado, precoce, motivos, permanência)");
+        [$st, $corpo] = $requisitar($viewerTudo, 'viewer', false, 'AdminController', $metodo, $filtro);
+        $check($st === 200 && $temBlocos($corpo) && !str_contains($corpo, $sentinela), "(People Analytics {$rotulo}) viewer com dashboard + indicadores_rh.visualizar recebe os cinco blocos migrados, sem dado nominal");
+        foreach (['admin' => [$admin, 'admin'], 'RH' => [$rh, 'rh']] as $ator => [$uid, $papel]) {
+            [$st, $corpo] = $requisitar($uid, $papel, false, 'AdminController', $metodo, $filtro);
+            $check($st === 200 && $temBlocos($corpo), "(People Analytics {$rotulo}) {$ator} (bypass central) recebe os cinco blocos migrados");
+        }
     }
     // contexto/filtros que antes alimentavam a lista não a ressuscitam para viewer
     [$st, $corpo] = $requisitar($viewerDash, 'viewer', false, 'AdminController', 'dadosDashboard', $filtro + ['contexto_lista' => 'desligados', 'mes_evento' => '2024-01', 'pagina' => '1', 'por_pagina' => '50']);
@@ -160,14 +172,14 @@ try {
     [$st] = $requisitar($viewerDash, 'viewer', false, 'AdminRhIndicadoresController', 'index');
     $check($st === 403, '(Indicadores RH) outra permissão (dashboard.visualizar) não abre a tela');
     [$st, $corpo] = $requisitar($viewerTudo, 'viewer', false, 'AdminRhIndicadoresController', 'index');
-    $check($st === 200 && !str_contains($corpo, $sentinela), '(Indicadores RH) viewer com indicadores_rh.visualizar abre, só agregados');
+    $check($st === 302 && trim($corpo) === '' && !str_contains($corpo, $sentinela), '(Indicadores RH) viewer com indicadores_rh.visualizar passa o gate e é REDIRECIONADO ao People Analytics (tela consolidada; o destino aplica dashboard.visualizar) — corpo vazio, nenhum dado nominal');
     [$st] = $requisitar($viewerSupSem, 'viewer', true, 'AdminRhIndicadoresController', 'index');
     $check($st === 403, '(Indicadores RH) is_supervisor=1 sem a permissão continua 403');
     [$st] = $requisitar($viewerSupTudo, 'viewer', true, 'AdminRhIndicadoresController', 'index');
-    $check($st === 200, '(Indicadores RH) viewer supervisor COM a permissão abre (pela permissão, não pelo flag)');
+    $check($st === 302, '(Indicadores RH) viewer supervisor COM a permissão passa o gate e é redirecionado (pela permissão, não pelo flag)');
     foreach (['admin' => [$admin, 'admin', false], 'RH' => [$rh, 'rh', false]] as $ator => [$uid, $role, $sup]) {
         [$st] = $requisitar($uid, $role, $sup, 'AdminRhIndicadoresController', 'index');
-        $check($st === 200, "(Indicadores RH) {$ator} mantém acesso global");
+        $check($st === 302, "(Indicadores RH) {$ator} mantém acesso global à rota (redirecionado ao People Analytics)");
     }
 
     // ---- 4. is_supervisor não é bypass ------------------------------------------------------------------------------------

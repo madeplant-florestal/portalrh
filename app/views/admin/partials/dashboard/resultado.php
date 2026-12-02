@@ -68,6 +68,13 @@ $abrirPainelAba = static function (string $slug) use ($abaSelecionada): string {
     return '<div role="tabpanel" id="pa-painel-' . Security::e($slug) . '" aria-labelledby="pa-aba-' . Security::e($slug) . '"'
         . ' data-pa-painel="' . Security::e($slug) . '" tabindex="0" class="space-y-5"' . ($slug === $abaSelecionada ? '' : ' hidden') . '>';
 };
+// Contexto PRÓPRIO da aba Turnover (ano de referência do Turnover Acumulado e dimensão do quadro — AdminController::
+// contextoTurnoverDoRequest()). Só os valores EXPLÍCITOS vão para os links/URL; os padrões ficam fora (como Gestor).
+$ctxTurnover = ($contextoTurnover ?? []) + [
+    'ano_acumulado' => (int)DateHelper::hojeOperacional()->format('Y'), 'anos_acumulado' => [], 'ano_acumulado_explicito' => false,
+    'dimensao_quadro' => 'unidade', 'dimensao_quadro_explicita' => false,
+];
+
 // Estado completo da tela nos links das abas (sem JavaScript, a troca de aba recarrega sem perder filtro nenhum).
 $estadoLinksAba = array_filter([
     'periodo' => $periodoSelecionado ?? '', 'mes' => $periodoParams['mes'] ?? '', 'ano' => $periodoParams['ano'] ?? '',
@@ -77,6 +84,8 @@ $estadoLinksAba = array_filter([
     'sexo' => $filtrosInterativos['sexo'] ?? '', 'motivo' => $filtrosInterativos['motivo_categoria'] ?? '',
     'contexto_lista' => ($filtrosInterativos['contexto_lista'] ?? 'ativos') === 'ativos' ? '' : $filtrosInterativos['contexto_lista'],
     'mes_evento' => $filtrosInterativos['mes_evento'] ?? '',
+    'ano_acumulado' => !empty($ctxTurnover['ano_acumulado_explicito']) ? (string)$ctxTurnover['ano_acumulado'] : '',
+    'dimensao_quadro' => !empty($ctxTurnover['dimensao_quadro_explicita']) ? $ctxTurnover['dimensao_quadro'] : '',
     'por_pagina' => is_array($listagem ?? null) && (int)$listagem['per_page'] !== 20 ? (string)$listagem['per_page'] : '',
 ], static fn($v) => $v !== '' && $v !== null);
 ?>
@@ -95,6 +104,8 @@ $estadoLinksAba = array_filter([
      data-pa-motivo="<?= Security::e($filtrosInterativos['motivo_categoria'] ?? '') ?>"
      data-pa-contexto-lista="<?= Security::e($filtrosInterativos['contexto_lista'] ?? 'ativos') ?>"
      data-pa-mes-evento="<?= Security::e($filtrosInterativos['mes_evento'] ?? '') ?>"
+     data-pa-ano-acumulado="<?= Security::e(!empty($ctxTurnover['ano_acumulado_explicito']) ? (string)$ctxTurnover['ano_acumulado'] : '') ?>"
+     data-pa-dimensao-quadro="<?= Security::e(!empty($ctxTurnover['dimensao_quadro_explicita']) ? $ctxTurnover['dimensao_quadro'] : '') ?>"
      data-pa-pagina="<?= Security::e((string)($listagem['page'] ?? 1)) ?>"
      data-pa-por-pagina="<?= Security::e((string)($listagem['per_page'] ?? 20)) ?>">
 
@@ -672,6 +683,233 @@ $estadoLinksAba = array_filter([
       <?php endif; ?>
     </article>
   </section>
+
+  <?php // Blocos migrados de Indicadores de RH: só com `indicadores_rh.visualizar` (decisão do BACKEND — AdminController::podeVerIndicadoresRh()); sem ela o HTML nem os contém. ?>
+  <?php if (!empty($podeVerIndicadoresRh)): ?>
+  <?php
+    // Consolidação Indicadores de RH → People Analytics (2026-12). Blocos migrados da tela antiga; todos os números vêm
+    // prontos de PeopleAnalyticsService::montarPainel() (as fórmulas continuam em RhIndicadoresService) — a view só formata.
+    $anoAcumuladoSel = (int)$ctxTurnover['ano_acumulado'];
+    $dimensaoQuadro = (string)$ctxTurnover['dimensao_quadro'];
+    $rotulosDimensao = PeopleAnalyticsService::DIMENSOES_QUADRO;
+    $tp = $painel['turnover_precoce'];
+    $permanencia = $painel['permanencia'];
+    $fmtPctOuSemBase = static fn(?float $v): string => $v === null ? 'Sem base' : number_format($v, 1, ',', '.') . '%';
+  ?>
+  <?= $secaoDivisor('Permanência e motivos') ?>
+  <section class="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover precoce, motivos de rescisão e tempo de permanência" data-pa-bloco="permanencia">
+    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="turnover-precoce">
+      <h2 class="text-ds-h3 text-text-primary">Turnover Precoce</h2>
+      <p class="text-[11px] text-text-secondary">Desligamentos do período com até 90 dias de casa, sobre o total de desligamentos do período (não é taxa de turnover) · faixas de permanência na saída</p>
+      <?php if ($tp['total_desligamentos'] > 0): ?>
+        <p class="mt-3 text-[2rem] font-bold leading-none text-text-primary" data-pa-precoce-percentual><?= $fmtPct1($tp['percentual_precoce']) ?></p>
+        <p class="mt-1 text-[11px] text-text-secondary"><?= $fmtN($tp['precoces']) ?> de <?= $fmtN($tp['total_desligamentos']) ?> desligamento(s)</p>
+        <div class="mt-3 space-y-2">
+          <?php foreach ($tp['faixas'] as $faixa): ?>
+            <?= dashboard_bar_row($faixa['label'], $faixa['quantidade'], max(1, max(array_column($tp['faixas'], 'quantidade'))), $faixa['quantidade'] . ' (' . number_format($faixa['percentual'], 1, ',', '.') . '%)', 'bg-primary-400') ?>
+          <?php endforeach; ?>
+        </div>
+      <?php else: ?>
+        <?= $estadoVazio('Nenhum desligamento no período selecionado.', 'exit') ?>
+      <?php endif; ?>
+    </article>
+
+    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="motivos-rescisao">
+      <h2 class="text-ds-h3 text-text-primary">Motivos de Rescisão</h2>
+      <p class="text-[11px] text-text-secondary">Descrição oficial do METADADOS, sem renomear (detalha as categorias de "Desligamentos por Motivo") · principais 8</p>
+      <?php if ($painel['motivos_rescisao'] === []): ?>
+        <?= $estadoVazio('Nenhum desligamento no período selecionado.', 'exit') ?>
+      <?php else: ?>
+        <?php $maxMotivoDescricao = max(array_column($painel['motivos_rescisao'], 'quantidade')); ?>
+        <div class="mt-3 space-y-2">
+          <?php foreach (array_slice($painel['motivos_rescisao'], 0, 8) as $motivoRescisao): ?>
+            <?= dashboard_bar_row($motivoRescisao['motivo'], $motivoRescisao['quantidade'], $maxMotivoDescricao, $motivoRescisao['quantidade'] . ' (' . number_format($motivoRescisao['percentual'], 1, ',', '.') . '%)', 'bg-primary-400') ?>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
+    </article>
+
+    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting md:col-span-2 xl:col-span-1" data-pa-bloco="tempo-permanencia">
+      <h2 class="text-ds-h3 text-text-primary">Tempo de Permanência</h2>
+      <p class="text-[11px] text-text-secondary">Colaboradores ativos em <?= Security::e($painel['periodo']['fim']->format('d/m/Y')) ?> · mediana ao lado da média (poucos contratos muito antigos distorceriam a média sozinha)</p>
+      <?php if ($permanencia['faixas'] === []): ?>
+        <?= $estadoVazio('Sem colaboradores ativos para calcular o tempo de permanência.', 'clock') ?>
+      <?php else: ?>
+        <div class="mt-3 flex gap-6">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Média</p>
+            <p class="text-2xl font-bold text-text-primary"><?= number_format($permanencia['media_dias'] / 30, 1, ',', '.') ?> meses</p>
+          </div>
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Mediana</p>
+            <p class="text-2xl font-bold text-text-primary"><?= number_format($permanencia['mediana_dias'] / 30, 1, ',', '.') ?> meses</p>
+          </div>
+        </div>
+        <?php $maxFaixaPermanencia = max(1, max(array_column($permanencia['faixas'], 'quantidade'))); ?>
+        <div class="mt-3 space-y-2">
+          <?php foreach ($permanencia['faixas'] as $faixaPermanencia): ?>
+            <?= dashboard_bar_row($faixaPermanencia['label'], $faixaPermanencia['quantidade'], $maxFaixaPermanencia, $faixaPermanencia['quantidade'] . ' (' . number_format($faixaPermanencia['percentual'], 1, ',', '.') . '%)', 'bg-primary-400') ?>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
+    </article>
+  </section>
+
+  <?php
+    // Turnover Acumulado no Ano — metodologia PRÓPRIA: desligamentos desde 01/01 ÷ média dos headcounts de fechamento de
+    // jan até o mês de referência × 100. Headcount sobre a população consolidada (correção D01); ano de referência próprio.
+    $acumulado = $painel['turnover_acumulado_anual'];
+  ?>
+  <?php if ($acumulado !== null): ?>
+    <?= $secaoDivisor('Turnover acumulado no ano') ?>
+    <section class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" aria-labelledby="pa-acumulado-titulo" data-pa-bloco="turnover-acumulado">
+      <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <h2 id="pa-acumulado-titulo" class="text-ds-h3 text-text-primary">Turnover Acumulado no Ano</h2>
+          <p class="text-[11px] text-text-secondary">TO acumulado = desligamentos desde janeiro ÷ média dos headcounts de fechamento mensais desde janeiro × 100. Metodologia própria: não é o Turnover do Período (que usa os colaboradores no período) e não muda com o período do filtro geral — só com o ano de referência ao lado; respeita Empresa, Setor e Sexo.</p>
+          <p class="text-[11px] text-text-secondary">Os desligamentos aqui são a contagem histórica de contratos do METADADOS (inclui rescisões técnicas de transferência por recontratação), por isso podem diferir do KPI Desligamentos do período.</p>
+        </div>
+        <form method="get" class="pa-filtro-gestor" data-pa-form-contextual="1">
+          <?php foreach (array_diff_key($estadoLinksAba, ['ano_acumulado' => 1]) + ['aba' => 'turnover'] as $campoCtx => $valorCtx): ?>
+            <input type="hidden" name="<?= Security::e($campoCtx) ?>" value="<?= Security::e((string)$valorCtx) ?>">
+          <?php endforeach; ?>
+          <label class="pa-campo">
+            <span class="pa-campo-rotulo">Ano de referência</span>
+            <select name="ano_acumulado" class="pa-controle" data-pa-ano-acumulado-select="1">
+              <?php foreach ($ctxTurnover['anos_acumulado'] as $anoOpcao => $rotuloAno): ?>
+                <option value="<?= (int)$anoOpcao ?>" <?= (int)$anoOpcao === $anoAcumuladoSel ? 'selected' : '' ?>><?= Security::e($rotuloAno) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <noscript><button type="submit" class="pa-aplicar">Aplicar</button></noscript>
+        </form>
+      </div>
+
+      <?php if ($acumulado['resumo'] === null): ?>
+        <?= $estadoVazio('Ainda não há meses apurados para o ano de referência.', 'clock') ?>
+      <?php else: ?>
+        <?php
+          $resumoAcumulado = $acumulado['resumo'];
+          $pontosComBase = array_values(array_filter($acumulado['meses'], static fn(array $m): bool => $m['taxa'] !== null));
+        ?>
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div class="pa-segmento flex-col items-start">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">TO acumulado <?= (int)$acumulado['ano'] ?></p>
+            <p class="pa-segmento-valor" data-pa-acumulado-taxa><?= Security::e($fmtPctOuSemBase($resumoAcumulado['taxa'])) ?></p>
+            <p class="text-[11px] text-text-secondary">jan a <?= Security::e($resumoAcumulado['competencia']) ?></p>
+          </div>
+          <div class="pa-segmento flex-col items-start">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Período considerado</p>
+            <p class="text-base font-bold text-text-primary"><?= Security::e($acumulado['inicio']->format('d/m/Y') . ' a ' . $acumulado['fim']->format('d/m/Y')) ?></p>
+            <p class="text-[11px] text-text-secondary"><?= $acumulado['mes_em_andamento'] ? Security::e($resumoAcumulado['competencia']) . ' em andamento (dados até hoje)' : 'meses completos' ?></p>
+          </div>
+          <div class="pa-segmento flex-col items-start">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Desligamentos acumulados</p>
+            <p class="pa-segmento-valor"><?= $fmtN($resumoAcumulado['desligados_acumulados']) ?></p>
+            <p class="text-[11px] text-text-secondary">desde 01/01/<?= (int)$acumulado['ano'] ?></p>
+          </div>
+          <div class="pa-segmento flex-col items-start">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Média de ativos</p>
+            <p class="pa-segmento-valor"><?= number_format($resumoAcumulado['media_ativos'], 1, ',', '.') ?></p>
+            <p class="text-[11px] text-text-secondary">média dos headcounts de fechamento</p>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <?php if (count($pontosComBase) >= 2): ?>
+            <?= dashboard_line_chart(array_column($pontosComBase, 'competencia'), array_column($pontosComBase, 'taxa'), $pa['brand500'], $pa['brand100'], '%', 'Turnover acumulado no ano ' . $acumulado['ano'] . ', por mês') ?>
+          <?php else: ?>
+            <p class="px-4 py-6 text-center text-[12px] text-text-secondary">O gráfico aparece a partir do segundo mês com base de ativos; o demonstrativo abaixo já mostra o acumulado.</p>
+          <?php endif; ?>
+        </div>
+
+        <div class="responsive-table-wrap mt-4">
+          <table class="min-w-full text-xs" data-pa-tabela-acumulado>
+            <caption class="sr-only">Demonstrativo mensal do turnover acumulado no ano <?= (int)$acumulado['ano'] ?></caption>
+            <thead>
+              <tr class="border-b border-border text-left text-text-secondary">
+                <th scope="col" class="whitespace-nowrap px-2 py-1.5 font-semibold">Competência</th>
+                <th scope="col" class="whitespace-nowrap px-2 py-1.5 text-right font-semibold">Headcount no fechamento</th>
+                <th scope="col" class="whitespace-nowrap px-2 py-1.5 text-right font-semibold">Desligados no mês</th>
+                <th scope="col" class="whitespace-nowrap px-2 py-1.5 text-right font-semibold">Desligados acumulados</th>
+                <th scope="col" class="whitespace-nowrap px-2 py-1.5 text-right font-semibold">Média de ativos acumulada</th>
+                <th scope="col" class="whitespace-nowrap px-2 py-1.5 text-right font-semibold">TO acumulado (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($acumulado['meses'] as $mesAcumulado): ?>
+                <tr class="border-b border-border">
+                  <th scope="row" class="whitespace-nowrap px-2 py-1.5 text-left font-medium text-text-primary"><?= Security::e($mesAcumulado['competencia']) ?><?= $mesAcumulado['parcial'] ? ' (até ' . Security::e($mesAcumulado['fechamento']->format('d/m')) . ')' : '' ?></th>
+                  <td class="px-2 py-1.5 text-right text-text-primary"><?= $fmtN($mesAcumulado['headcount_fechamento']) ?></td>
+                  <td class="px-2 py-1.5 text-right text-text-primary"><?= $fmtN($mesAcumulado['desligados_mes']) ?></td>
+                  <td class="px-2 py-1.5 text-right text-text-primary"><?= $fmtN($mesAcumulado['desligados_acumulados']) ?></td>
+                  <td class="px-2 py-1.5 text-right text-text-primary"><?= number_format($mesAcumulado['media_ativos'], 1, ',', '.') ?></td>
+                  <td class="px-2 py-1.5 text-right font-semibold text-text-primary"><?= Security::e($fmtPctOuSemBase($mesAcumulado['taxa'])) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </section>
+  <?php endif; ?>
+
+  <?php
+    $quadro = $painel['quadro_dimensoes'][$dimensaoQuadro] ?? ['headcount' => [], 'turnover' => []];
+    $turnoverComBase = array_values(array_filter($quadro['turnover'], static fn(array $i): bool => $i['ativos_periodo'] > 0));
+  ?>
+  <?= $secaoDivisor('Quadro por ' . mb_strtolower($rotulosDimensao[$dimensaoQuadro] ?? 'dimensão')) ?>
+  <section class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" aria-labelledby="pa-quadro-titulo" data-pa-bloco="quadro-dimensao">
+    <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <h2 id="pa-quadro-titulo" class="text-ds-h3 text-text-primary">Headcount e Turnover por <?= Security::e(mb_strtolower($rotulosDimensao[$dimensaoQuadro] ?? 'dimensão')) ?></h2>
+        <p class="text-[11px] text-text-secondary">Headcount atual = colaboradores ativos em <?= Security::e($painel['periodo']['fim']->format('d/m/Y')) ?> · Turnover = desligamentos do período ÷ colaboradores no período de cada <?= Security::e(mb_strtolower($rotulosDimensao[$dimensaoQuadro] ?? 'grupo')) ?> (mesma fórmula do Turnover do Período) · Empresa e Setor têm cards próprios acima · 10 maiores</p>
+      </div>
+      <form method="get" class="pa-filtro-gestor" data-pa-form-contextual="1">
+        <?php foreach (array_diff_key($estadoLinksAba, ['dimensao_quadro' => 1]) + ['aba' => 'turnover'] as $campoCtx => $valorCtx): ?>
+          <input type="hidden" name="<?= Security::e($campoCtx) ?>" value="<?= Security::e((string)$valorCtx) ?>">
+        <?php endforeach; ?>
+        <label class="pa-campo">
+          <span class="pa-campo-rotulo">Dimensão</span>
+          <select name="dimensao_quadro" class="pa-controle" data-pa-dimensao-quadro-select="1">
+            <?php foreach ($rotulosDimensao as $chaveDim => $rotuloDim): ?>
+              <option value="<?= Security::e($chaveDim) ?>" <?= $dimensaoQuadro === $chaveDim ? 'selected' : '' ?>><?= Security::e($rotuloDim) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+        <noscript><button type="submit" class="pa-aplicar">Aplicar</button></noscript>
+      </form>
+    </div>
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div data-pa-quadro-headcount>
+        <h3 class="mb-3 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Headcount atual</h3>
+        <?php if ($quadro['headcount'] === []): ?>
+          <?= $estadoVazio('Sem colaboradores ativos nesta dimensão.', 'users') ?>
+        <?php else: ?>
+          <?php $maxQuadro = max(array_column($quadro['headcount'], 'quantidade')); ?>
+          <div class="space-y-2">
+            <?php foreach (array_slice($quadro['headcount'], 0, 10) as $item): ?>
+              <?= dashboard_bar_row($item['label'], $item['quantidade'], $maxQuadro, $item['quantidade'] . ' (' . number_format($item['percentual'], 1, ',', '.') . '%)', 'bg-primary-400') ?>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+      <div data-pa-quadro-turnover>
+        <h3 class="mb-3 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Turnover no período (taxa)</h3>
+        <?php if ($turnoverComBase === []): ?>
+          <?= $estadoVazio('Sem colaboradores no período nesta dimensão.', 'clock') ?>
+        <?php else: ?>
+          <?php $maxTaxaQuadro = max(1, max(array_column($turnoverComBase, 'taxa'))); ?>
+          <div class="space-y-2">
+            <?php foreach (array_slice($turnoverComBase, 0, 10) as $item): ?>
+              <?= dashboard_bar_row($item['label'] === RhIndicadoresService::NAO_INFORMADO ? 'Não informado' : $item['label'], $item['taxa'], $maxTaxaQuadro, number_format($item['taxa'], 1, ',', '.') . '% (' . $item['desligamentos'] . ' desligamento(s))', 'bg-primary-600') ?>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+    </div>
+  </section>
+  <?php endif; /* podeVerIndicadoresRh */ ?>
 
   <!-- Entrevistas de Desligamento: visão executiva (Etapa 3, 2026-09) — reaproveita INTEGRALMENTE
        DashboardEntrevistaDesligamentoService::montarPainel(). "Motivo apontado na entrevista" é a

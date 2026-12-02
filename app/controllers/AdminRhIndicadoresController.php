@@ -1,19 +1,23 @@
 <?php
 
 /**
- * Dashboard Analítico de RH (Fase 4) — indicadores oficiais alimentados pelo espelho
- * `colaboradores_metadados` (METADADOS, só leitura). Nunca consulta o SQL Server em tempo real —
- * trabalha inteiramente sobre o espelho local, para não depender da disponibilidade do METADADOS
- * para abrir a tela. Ver docs/claude/indicadores-rh.md para o dicionário de indicadores.
+ * Rota LEGADA `/admin/indicadores-rh` — a tela "Indicadores de RH" foi consolidada no People Analytics (2026-12): os
+ * indicadores exclusivos (Turnover Acumulado no Ano, Turnover Precoce e faixas de permanência, Motivos de rescisão por
+ * descrição oficial, Tempo de permanência, quadro por Unidade/Cargo/Centro de custo) vivem agora na aba "Turnover e
+ * desligamentos" de `/admin/dashboard`, e o botão "Atualizar dados" no cabeçalho dele. Ver docs/claude/indicadores-rh.md.
+ *
+ * Esta classe só redireciona, preservando a segurança: continua exigindo papel e a MESMA permissão de antes
+ * (`indicadores_rh.visualizar`) — quem não podia abrir a tela antiga continua levando 403 aqui — e o destino aplica a sua
+ * própria autorização (`dashboard.visualizar`). O destino é SEMPRE um caminho fixo interno, e só parâmetros de uma
+ * whitelist com equivalente no People Analytics são repassados (nada do request vira URL arbitrária).
+ *
+ * O service/repository compartilhados (`RhIndicadoresService`/`RhIndicadoresRepository`) e os endpoints de sincronização
+ * `/admin/indicadores-rh/sincronizar[/status]` (AdminMetadadosSyncController) continuam em uso e NÃO foram alterados.
  */
 class AdminRhIndicadoresController extends Controller
 {
-    private const PERIODOS = [
-        '12m' => 'Últimos 12 meses',
-        '6m' => 'Últimos 6 meses',
-        'ano_atual' => 'Ano atual',
-        'ano_anterior' => 'Ano anterior',
-    ];
+    /** Períodos da tela antiga — todos existem com o mesmo nome no People Analytics. */
+    private const PERIODOS = ['12m', '6m', 'ano_atual', 'ano_anterior'];
 
     public function index(): void
     {
@@ -21,113 +25,40 @@ class AdminRhIndicadoresController extends Controller
         // Viewer precisa da permissão explícita (admin/RH passam pelo bypass central de Authorization). Etapa 2A.
         Authorization::requirePermissao('indicadores_rh.visualizar');
 
-        $periodoSelecionado = Security::sanitizeString($_GET['periodo'] ?? '12m');
-        if (!array_key_exists($periodoSelecionado, self::PERIODOS)) {
-            $periodoSelecionado = '12m';
-        }
-
-        $filtros = [
-            'codigo_empresa' => Security::sanitizeString($_GET['empresa'] ?? ''),
-            'codigo_unidade' => Security::sanitizeString($_GET['unidade'] ?? ''),
-            'cargo' => Security::sanitizeString($_GET['cargo'] ?? ''),
-            'setor' => Security::sanitizeString($_GET['setor'] ?? ''),
-            'centro_custo' => Security::sanitizeString($_GET['centro_custo'] ?? ''),
-        ];
-        $filtros = array_filter($filtros, static fn(string $v): bool => $v !== '');
-
-        [$inicio, $fim] = $this->resolverPeriodo($periodoSelecionado);
-        [$anoAcumulado, $anosAcumulado, $anoAcumuladoExplicito] = $this->resolverAnoAcumulado($periodoSelecionado);
-
-        $service = new RhIndicadoresService();
-        $painel = null;
-        $erro = null;
-        try {
-            $painel = $service->montarPainel($filtros, $inicio, $fim, $anoAcumulado);
-            $opcoesFiltro = $service->opcoesFiltro();
-        } catch (Throwable $e) {
-            Logger::exception($e, 'ERROR', ['controller' => 'AdminRhIndicadoresController']);
-            $erro = 'Não foi possível carregar os indicadores agora. Tente novamente em instantes.';
-            $opcoesFiltro = ['empresas' => [], 'unidades' => [], 'cargos' => [], 'setores' => [], 'centrosCusto' => []];
-        }
-
-        // "Última atualização" e botão "Atualizar dados": fonte é o histórico oficial de
-        // sincronizações (metadados_sync_execucoes), nunca updated_at de colaborador. Resiliente
-        // a ambiente onde a migration ainda não rodou — nesse caso o cabeçalho só omite a data.
-        $ultimaSincronizacao = null;
-        try {
-            $ultima = (new MetadadosSyncExecucaoRepository())->ultimaSincronizacaoValida();
-            if ($ultima !== null && !empty($ultima['concluido_em'])) {
-                $d = new DateTimeImmutable((string)$ultima['concluido_em']);
-                $ultimaSincronizacao = $d->format('d/m/Y') . ' às ' . $d->format('H:i');
-            }
-        } catch (Throwable $e) {
-            Logger::warning('Não foi possível ler a última sincronização do METADADOS', ['erro' => $e->getMessage()]);
-        }
-
-        $syncConfig = Config::get()['metadados_sync'] ?? [];
-        $orquestradorConfigurado = preg_match('#^https://#i', (string)($syncConfig['orchestrator_url'] ?? '')) === 1
-            && (string)($syncConfig['orchestrator_secret'] ?? '') !== '';
-        $podeSincronizar = in_array(strtolower((string)(Auth::role() ?? '')), ['admin', 'rh'], true)
-            || !empty($_SESSION['user_is_supervisor']);
-
-        $this->view->render('admin/indicadores-rh', [
-            'painel' => $painel,
-            'erro' => $erro,
-            'opcoesFiltro' => $opcoesFiltro,
-            'periodos' => self::PERIODOS,
-            'periodoSelecionado' => $periodoSelecionado,
-            'filtrosSelecionados' => [
-                'empresa' => $filtros['codigo_empresa'] ?? '',
-                'unidade' => $filtros['codigo_unidade'] ?? '',
-                'cargo' => $filtros['cargo'] ?? '',
-                'setor' => $filtros['setor'] ?? '',
-                'centro_custo' => $filtros['centro_custo'] ?? '',
-            ],
-            'periodoInicio' => $inicio,
-            'periodoFim' => $fim,
-            'anoAcumulado' => $anoAcumulado,
-            'anosAcumulado' => $anosAcumulado,
-            'anoAcumuladoExplicito' => $anoAcumuladoExplicito,
-            'ultimaSincronizacao' => $ultimaSincronizacao,
-            'podeSincronizar' => $podeSincronizar,
-            'orquestradorConfigurado' => $orquestradorConfigurado,
-        ], 'layouts/app-shell');
+        redirect(self::destinoPeopleAnalytics($_GET));
     }
 
     /**
-     * Ano de referência próprio do "Turnover Acumulado no Ano" (sempre jan → mês de referência):
-     * só ano atual ou ano anterior (whitelist). Sem seleção explícita, segue o filtro geral apenas
-     * quando ele é "Ano anterior"; "Últimos 6/12 meses" nunca fazem o acumulado começar no meio do ano.
+     * Caminho (relativo ao app) para onde a tela antiga aponta, com os filtros que TÊM equivalente no People Analytics:
+     *   periodo → periodo (mesmos 4 valores) · empresa → empresa (mesmo código oficial) · ano_acumulado → ano_acumulado ·
+     *   dimensao (unidade/cargo/centro_custo) → dimensao_quadro (Empresa/Setor têm cards próprios).
+     * Sem equivalente (descartados): unidade, cargo, setor (texto livre; no People Analytics é o código oficial do Setor) e
+     * centro_custo como FILTRO GLOBAL — a visão por esses valores é o quadro por dimensão da aba Turnover.
+     * Função pura (só lê o array recebido): é o que os testes exercitam.
      *
-     * @return array{0:int,1:array<int,string>,2:bool} [ano escolhido, opções ano => rótulo, seleção explícita?]
+     * @param array<string,mixed> $get
      */
-    private function resolverAnoAcumulado(string $periodo): array
+    public static function destinoPeopleAnalytics(array $get): string
     {
-        $anoAtual = (int)DateHelper::hojeOperacional()->format('Y');
-        $opcoes = [$anoAtual => "{$anoAtual} (ano atual)", $anoAtual - 1 => ($anoAtual - 1) . ' (ano anterior)'];
-        $bruto = $_GET['ano_acumulado'] ?? '';
-        $pedido = is_string($bruto) && preg_match('/^\d{4}$/', $bruto) === 1 ? (int)$bruto : 0;
-        if (array_key_exists($pedido, $opcoes)) {
-            return [$pedido, $opcoes, true];
-        }
-        return [$periodo === 'ano_anterior' ? $anoAtual - 1 : $anoAtual, $opcoes, false];
-    }
+        $params = ['aba' => 'turnover'];
 
-    /** @return array{0:DateTimeImmutable,1:DateTimeImmutable} */
-    private function resolverPeriodo(string $periodo): array
-    {
-        $hoje = DateHelper::hojeOperacional();
-        switch ($periodo) {
-            case '6m':
-                return [$hoje->modify('first day of this month')->modify('-5 months'), $hoje];
-            case 'ano_atual':
-                return [new DateTimeImmutable($hoje->format('Y') . '-01-01'), $hoje];
-            case 'ano_anterior':
-                $anoAnterior = (int)$hoje->format('Y') - 1;
-                return [new DateTimeImmutable("{$anoAnterior}-01-01"), new DateTimeImmutable("{$anoAnterior}-12-31")];
-            case '12m':
-            default:
-                return [$hoje->modify('first day of this month')->modify('-11 months'), $hoje];
+        $periodo = $get['periodo'] ?? '';
+        if (is_string($periodo) && in_array($periodo, self::PERIODOS, true) && $periodo !== '12m') {
+            $params['periodo'] = $periodo;
         }
+        $empresa = $get['empresa'] ?? '';
+        if (is_string($empresa) && preg_match('/^[A-Za-z0-9_-]{1,20}$/', $empresa) === 1) {
+            $params['empresa'] = $empresa;
+        }
+        $ano = $get['ano_acumulado'] ?? '';
+        if (is_string($ano) && preg_match('/^\d{4}$/', $ano) === 1) {
+            $params['ano_acumulado'] = $ano;
+        }
+        $dimensao = $get['dimensao'] ?? '';
+        if (is_string($dimensao) && array_key_exists($dimensao, PeopleAnalyticsService::DIMENSOES_QUADRO)) {
+            $params['dimensao_quadro'] = $dimensao;
+        }
+
+        return '/admin/dashboard?' . http_build_query($params);
     }
 }

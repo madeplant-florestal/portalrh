@@ -95,9 +95,12 @@ class PeopleAnalyticsRepository
         // Desligamentos nem Turnover alimentados por esta consulta.
         $where[] = ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('id');
 
+        // `unidade`/`cargo`/`centro_custo` (consolidação Indicadores de RH → People Analytics, 2026-12): dimensões
+        // organizacionais agregáveis (as mesmas colunas já lidas por RhIndicadoresRepository) para o quadro por dimensão
+        // da aba Turnover — nunca identificam o indivíduo isoladamente.
         $sql = 'SELECT identificador, codigo_pessoa, admissao, demissao, motivo_rescisao_codigo,
                        motivo_rescisao_descricao, nascimento, sexo, codigo_setor, ativo,
-                       codigo_empresa, empresa, ausente_na_origem
+                       codigo_empresa, empresa, unidade, cargo, centro_custo, ausente_na_origem
                 FROM colaboradores_metadados';
         if ($where !== []) {
             $sql .= ' WHERE ' . implode(' AND ', $where);

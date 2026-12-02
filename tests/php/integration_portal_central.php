@@ -212,7 +212,6 @@ try {
     // Mapa href => [controller, método] tirado das rotas GET reais (index.php) que cada item de definicao() usa.
     $rotaControlador = [
         '/admin/dashboard' => [AdminController::class, 'index'],
-        '/admin/indicadores-rh' => [AdminRhIndicadoresController::class, 'index'],
         '/admin/dashboard-recrutamento' => [AdminDashboardRecrutamentoController::class, 'index'],
         '/admin/candidaturas' => [AdminCandidaturasController::class, 'index'],
         '/admin/pipeline' => [AdminPipelineController::class, 'index'],

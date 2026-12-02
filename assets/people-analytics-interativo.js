@@ -30,6 +30,8 @@
     return {
       aba: d.paAba || 'visao-geral',
       gestor: d.paGestor || '',
+      ano_acumulado: d.paAnoAcumulado || '',
+      dimensao_quadro: d.paDimensaoQuadro || '',
       periodo: d.paPeriodo || '12m',
       mes: d.paMes || '',
       ano: d.paAno || '',
@@ -97,7 +99,7 @@
   // ficam fora da URL (nada de parâmetro desnecessário); vazios também.
   var PADROES_URL = { periodo: '12m', comparativo: 'ano_anterior', contexto_lista: 'ativos', pagina: '1', por_pagina: '20', aba: 'visao-geral' };
   var ORDEM_URL = ['periodo', 'mes', 'ano', 'data_inicio', 'data_fim', 'comparativo', 'empresa', 'setor', 'gestor', 'sexo', 'motivo',
-    'contexto_lista', 'mes_evento', 'pagina', 'por_pagina', 'aba'];
+    'contexto_lista', 'mes_evento', 'ano_acumulado', 'dimensao_quadro', 'pagina', 'por_pagina', 'aba'];
 
   function urlDoEstado(state) {
     var params = new URLSearchParams();
@@ -146,10 +148,15 @@
     var empresaSel = form.querySelector('select[name="empresa"]');
     var setorSel = form.querySelector('select[name="setor"]');
     var gestorCampo = form.querySelector('input[data-pa-campo-gestor]');
+    var anoAcumuladoCampo = form.querySelector('input[data-pa-campo-ano-acumulado]');
+    var dimensaoQuadroCampo = form.querySelector('input[data-pa-campo-dimensao-quadro]');
     if (empresaSel && empresaSel.value !== state.empresa) empresaSel.value = state.empresa;
     if (setorSel && setorSel.value !== state.setor) setorSel.value = state.setor;
     // Gestor (Etapa B): escolhido na aba Integração, mas a barra global o leva junto ao trocar período/filtros.
     if (gestorCampo && gestorCampo.value !== state.gestor) gestorCampo.value = state.gestor;
+    // Contexto da aba Turnover (ano do acumulado e dimensão do quadro): a barra global o leva junto ao trocar período/filtros.
+    if (anoAcumuladoCampo && anoAcumuladoCampo.value !== state.ano_acumulado) anoAcumuladoCampo.value = state.ano_acumulado;
+    if (dimensaoQuadroCampo && dimensaoQuadroCampo.value !== state.dimensao_quadro) dimensaoQuadroCampo.value = state.dimensao_quadro;
   }
 
   function mostrarErro(mensagem) {
@@ -509,6 +516,18 @@
       evento.preventDefault();
       // Gestor na URL sem nova entrada de histórico (comportamento homologado na Etapa B).
       atualizar({ gestor: evento.target.value }, { historico: 'replace' });
+      return;
+    }
+    // Aba Turnover — filtros CONTEXTUAIS (ano de referência do Turnover Acumulado; dimensão do quadro): mesma atualização AJAX,
+    // com entrada no histórico (Voltar desfaz a troca). Só o bloco correspondente muda; nada é recalculado no cliente.
+    if (evento.target && evento.target.matches && evento.target.matches('[data-pa-ano-acumulado-select]')) {
+      evento.preventDefault();
+      atualizar({ ano_acumulado: evento.target.value });
+      return;
+    }
+    if (evento.target && evento.target.matches && evento.target.matches('[data-pa-dimensao-quadro-select]')) {
+      evento.preventDefault();
+      atualizar({ dimensao_quadro: evento.target.value });
     }
   });
 

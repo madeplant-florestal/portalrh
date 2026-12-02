@@ -100,8 +100,7 @@ class PortalNavegacaoService
             ['chave' => 'indicadores', 'titulo' => 'Indicadores de RH', 'icone' => 'indicadores',
                 'descricao' => 'Dashboard de People Analytics e indicadores gerenciais de pessoas.',
                 'itens' => [
-                    ['href' => '/admin/dashboard', 'regra' => 'perm:dashboard.visualizar'], // People Analytics (antigo /admin)
-                    ['href' => '/admin/indicadores-rh', 'regra' => 'perm:indicadores_rh.visualizar'],
+                    ['href' => '/admin/dashboard', 'regra' => 'perm:dashboard.visualizar'], // People Analytics (antigo /admin); Indicadores de RH foi consolidado nele (2026-12)
                 ]],
             ['chave' => 'recrutamento', 'titulo' => 'Recrutamento e Seleção', 'icone' => 'recrutamento',
                 'descricao' => 'Dashboard, candidaturas, pipeline, vagas e indicações.',
@@ -189,11 +188,10 @@ class PortalNavegacaoService
                 ['chave' => 'colaboradores', 'label' => 'Colaboradores', 'href' => '/admin/colaboradores', 'regra' => 'staff_ou_setor_gerenciado:colaboradores.visualizar'],
                 ['chave' => 'usuarios', 'label' => 'Usuários e Acessos', 'href' => '/admin/usuarios', 'regra' => 'admin_supervisor'],
             ]],
-            // Bloco F — Indicadores de RH: duas telas irmãs reais e independentes (services próprios), o mesmo agrupamento do card da Central.
-            // People Analytics é o antigo Dashboard principal (/admin/dashboard, gate dashboard.visualizar); Indicadores de RH é aberto a admin/rh/viewer.
+            // Bloco F — Indicadores de RH: hoje uma única tela, o People Analytics (/admin/dashboard, gate dashboard.visualizar). A antiga
+            // tela /admin/indicadores-rh foi consolidada nele em 2026-12 (a rota só redireciona) e saiu da navegação.
             'indicadores' => ['titulo' => 'Indicadores de RH', 'trilha_modulo' => false, 'abas' => [
                 ['chave' => 'people-analytics', 'label' => 'People Analytics', 'href' => '/admin/dashboard', 'regra' => 'perm:dashboard.visualizar'],
-                ['chave' => 'indicadores-rh', 'label' => 'Indicadores de RH', 'href' => '/admin/indicadores-rh', 'regra' => 'perm:indicadores_rh.visualizar'],
             ]],
             // Bloco G — Cadastros: seis áreas irmãs reais (mesmo agrupamento do card da Central; Jornadas de
             // Trabalho entrou no Bloco 1, 2026-10). Todas abertas às roles admin/rh/viewer no backend

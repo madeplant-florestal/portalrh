@@ -1,7 +1,126 @@
 # Dicionário de Indicadores — Camada Analítica de RH (Fase 4)
 
 > Consultar ao alterar `RhIndicadoresService`/`RhIndicadoresRepository`/`AdminRhIndicadoresController`
-> ou a view `admin/indicadores-rh.php`, ou ao adicionar um indicador novo à camada analítica.
+> (hoje só redireciona), os indicadores migrados na aba **Turnover e desligamentos** do People Analytics
+> (`PeopleAnalyticsService`), ou ao adicionar um indicador novo à camada analítica. **A tela
+> `/admin/indicadores-rh` foi consolidada no People Analytics em 2026-12** — ver a seção "Consolidação" logo abaixo;
+> as demais seções continuam sendo o dicionário vigente das fórmulas (que seguem em `RhIndicadoresService`).
+
+## Consolidação Indicadores de RH → People Analytics (2026-12)
+
+**Decisão:** a tela `/admin/indicadores-rh` ficou redundante após o redesign do People Analytics e foi **consolidada** nele. Não há mais duas
+telas gerenciais paralelas: os indicadores exclusivos foram migrados para a aba **Turnover e desligamentos** de `/admin/dashboard`, o botão
+"Atualizar dados" foi para o cabeçalho dele e a rota antiga **só redireciona**. `RhIndicadoresService`/`RhIndicadoresRepository` **permanecem**
+(compartilhados: o People Analytics reutiliza as fórmulas deles) e as seções de fórmulas abaixo continuam sendo o dicionário vigente.
+
+### Inventário da tela antiga e destino de cada item
+
+Classes: **A** = já existe no People Analytics com a mesma finalidade e metodologia · **B** = informação semelhante, metodologia diferente ·
+**C** = exclusivo, incorporado · **D** = redundante, retirado. Nenhum item saiu sem classificação.
+
+| # | Item (tipo) | Fonte · fórmula | Classe | Destino |
+|---|---|---|---|---|
+| 1 | "Última atualização" (info) | `metadados_sync_execucoes` | A | já existia no cabeçalho do People Analytics |
+| 2 | Botão "Atualizar dados" (ação) | `AdminMetadadosSyncController` (202 + polling) | C | **migrado** para o cabeçalho do People Analytics (mesmos endpoints/JS; só admin/RH/supervisor) |
+| 3 | Filtro Período (12m/6m/ano atual/ano anterior) | `resolverPeriodo` | A | barra global (superset: mês, ano, intervalo, comparativo) |
+| 4 | Filtro Empresa | `codigo_empresa` | A | barra global |
+| 5 | Filtro Setor (texto livre) | `setor` | B | barra global usa o **código oficial** do catálogo de Setores (mesma dimensão, chave melhor) |
+| 6 | Filtros Unidade / Cargo / Centro de custo | colunas do espelho | C | viram o **quadro por dimensão** (ver §Filtros) |
+| 7 | KPI Headcount atual | `headcountEm` (sem `ausente_na_origem`) | A | KPI Headcount Atual (mesmo valor) |
+| 8 | KPI Admissões no período | contratos com `admissao` no intervalo (**bruto**) | B | KPI Admissões do People Analytics (**reais**: sem origem de transferência contínua nem admissão técnica); não migrado |
+| 9 | KPI Desligamentos no período | contratos com `demissao` no intervalo (**bruto**) | B | KPI Desligamentos (sem rescisão técnica de transferência); não migrado |
+| 10 | KPI Turnover no período | desligamentos ÷ **média(headcount início, fim)** | B | KPI Turnover do Período (desligamentos ÷ colaboradores no período); fórmula da tela antiga mantida no service, sem KPI |
+| 11 | KPI Turnover precoce | desligados com ≤ 90 dias ÷ desligados | C | **migrado** (card Turnover Precoce) |
+| 12 | Gráfico Turnover — evolução mensal | desligamentos ÷ headcount médio do mês | B | "Evolução Mensal do Turnover" (ativos no período, com comparativo); não migrado |
+| 13 | Gráfico Turnover precoce por faixa | `turnoverPrecoce()->faixas` | C | **migrado** (dentro do card Turnover Precoce) |
+| 14 | Turnover Acumulado no Ano (4 cards, gráfico, demonstrativo, ano de referência) | ver "Turnover Acumulado no Ano" | C | **migrado** (seção própria, ano de referência contextual) |
+| 15 | Headcount atual por Empresa / Setor | `distribuicao()` | A | cards Headcount por Empresa / Colaboradores por Setor |
+| 16 | Headcount atual por Unidade / Cargo / Centro de custo | `distribuicao()` | C | **migrado** (quadro por dimensão) |
+| 17 | Turnover por Empresa / Setor | `turnoverPorDimensao()` (média de headcount) | B | tabelas Turnover por Empresa / por Setor (colaboradores no período) |
+| 18 | Turnover por Unidade / Cargo / Centro de custo | idem | C | **migrado**, com a fórmula do Turnover do Período (consistente com as outras tabelas da aba) |
+| 19 | Motivos de rescisão (descrição oficial, top 8) | `motivosRescisao()` | B→C | **migrado** como detalhe das 6 categorias de "Desligamentos por Motivo" (que continuam, com filtro por clique) |
+| 20 | Tempo de permanência dos ativos (média, mediana, faixas) | `tempoPermanencia()` | C | **migrado** |
+| 21 | Estados vazio/erro e parâmetro oculto `ano_acumulado` | — | A | estados vazios explícitos nos blocos; erro já existia |
+
+Itens D (redundância pura): nenhum — onde havia metodologia diferente (8–10, 12, 17) a tela antiga deixa de existir porque o People Analytics
+é a fonte oficial, e a diferença está documentada abaixo (não foi "forçada" a igualdade).
+
+### Por que os números dos dois painéis diferiam (referência 02/12/2026, 12 meses)
+
+| Indicador | People Analytics | Indicadores de RH | Causa |
+|---|---|---|---|
+| Headcount | 175 | 175 | igual — os dois excluem `ausente_na_origem` na fotografia de hoje |
+| Admissões | 102 | 122 | **20 = origens de transferências contínuas** cuja admissão original cai no período. O contrato de origem e o de destino carregam a mesma data de admissão; a tela antiga contava os dois. O People Analytics conta uma vez (`admissoesReaisNoPeriodo`) |
+| Desligamentos | 107 | 108 | **1 rescisão técnica** de transferência por recontratação (Cenário B), excluída pelo People Analytics |
+| Turnover | 38,4% | 46,5% | **fórmula e população**: PA = desligamentos ÷ colaboradores que estiveram ativos no período (população consolidada); antiga = desligamentos ÷ média(headcount no início, no fim) sobre a população **bruta**, que contava origem **e** destino das transferências contínuas (hc de fechamento bruto ≈ 175 + 66 origens — estimativa a partir da reprodução local). As duas são legítimas e diferentes; a antiga não era comparável |
+| Turnover Precoce | — | 23,1% | não existia no People Analytics (agora existe, sobre os desligamentos do PA) |
+
+Reprodução no banco local (mesma data, 12 meses): admissões 111 → 91 (20 origens contínuas), desligamentos 83 → 82 (1 técnico), Headcount de
+início 224 (bruto) × 178 (consolidado) e de fim 251 × 185; Turnover 34,9% (antiga, população bruta) × 45,7% (antiga, população consolidada) ×
+30,6% (People Analytics). A correção D01 (Turnover Acumulado) já aplicou a população consolidada ao acumulado; **o Turnover no período da tela
+antiga não foi corrigido** porque a tela deixou de existir. Os números de produção citados acima vêm dos prints do RH; a decomposição estrutural
+foi reproduzida localmente — confirmar em produção com as consultas de `consultas_producao_somente_leitura.sql` (conciliação 2026-12-01).
+
+### Fórmulas preservadas (nenhuma foi alterada)
+
+Todas as fórmulas migradas **continuam em `RhIndicadoresService`** e são chamadas por `PeopleAnalyticsService::montarPainel()` sobre a
+**população consolidada** do People Analytics (mesmos `$contratos` já carregados — **nenhuma consulta nova**; só as colunas `unidade`, `cargo` e
+`centro_custo` foram adicionadas ao SELECT de `PeopleAnalyticsRepository::buscarContratos()`):
+
+- `turnover_precoce` = `turnoverPrecoce($desligamentos)` — os desligamentos do período do People Analytics (sem rescisão técnica);
+- `motivos_rescisao` = `motivosRescisao($desligamentos)`; `permanencia` = `tempoPermanencia(população consolidada, fim do período)`;
+- `turnover_acumulado_anual` = `turnoverAcumuladoAnual($contratos, ano, hoje, população consolidada)` — **D01**: headcount de fechamento sobre a
+  população consolidada; numerador histórico (inclui rescisão técnica do Cenário B — observação em aberto, ver "Turnover Acumulado no Ano");
+  respeita Empresa/Setor/Sexo e ignora Motivo/Gestor; metodologia própria, **nunca** a do Turnover do Período;
+- `quadro_dimensoes[unidade|cargo|centro_custo]` = headcount na data final (mesma contagem do card Headcount Atual: a soma das barras = Headcount) +
+  `turnoverPorDimensaoPeriodo()` (fórmula do Turnover do Período, com a exclusão de rescisões técnicas e a vigência analítica).
+
+### Filtros
+
+- **Globais (barra do People Analytics):** período, comparativo, empresa, setor — cobrem Período/Empresa/Setor da tela antiga.
+- **Contextuais da aba Turnover** (não são globais; mesmo padrão do Gestor em Integração): `ano_acumulado` (ano atual ou anterior; padrão: atual, ou
+  o anterior quando o período geral é "Ano anterior") e `dimensao_quadro` (`unidade`/`cargo`/`centro_custo`, whitelist). Entram no estado único do
+  `people-analytics-interativo.js` (AJAX, URL, histórico Voltar/Avançar, recarga); só valores explícitos vão para a URL; a barra global os preserva
+  em campos ocultos. Não entram nos chips nem em "Limpar filtros".
+- **Unidade, Cargo e Centro de custo como filtros globais NÃO foram migrados**: o equivalente funcional é o quadro por dimensão (ver o valor,
+  seu headcount e seu turnover). Quem precisar *filtrar* todos os indicadores por cargo/unidade/centro de custo terá de pedir um filtro novo
+  (decisão de produto, fora desta consolidação). Nota: o Setor da tela antiga era texto livre; no People Analytics é o código oficial.
+
+### Rota antiga, navegação e permissões
+
+- **Os blocos migrados continuam atrás de `indicadores_rh.visualizar`** (classificada de reidentificação **alta** em `PermissaoPerfilPolicy`): `AdminController::podeVerIndicadoresRh()` decide no **backend** (index e `/admin/dashboard/dados`); sem a permissão o Turnover Acumulado nem é calculado e o HTML não contém nenhum dos cinco blocos. Admin/RH passam pelo bypass central. Assim a consolidação **não amplia acesso**: um viewer só com `dashboard.visualizar` continua sem cargo/unidade/centro de custo, acumulado, precoce, motivos e permanência. O botão "Atualizar dados" é só admin/RH/supervisor. Nenhuma lista nominal foi criada.
+- `GET /admin/indicadores-rh` **redireciona (302)** para `/admin/dashboard?aba=turnover` repassando só `periodo` (4 valores), `empresa`,
+  `ano_acumulado` e `dimensao` (→ `dimensao_quadro`); unidade/cargo/setor/centro de custo e qualquer parâmetro extra são descartados. O destino é
+  um caminho interno **fixo** (nunca vem do request). Antes de redirecionar, a rota **continua exigindo papel e `indicadores_rh.visualizar`**
+  (quem recebia 403 continua recebendo 403); o destino aplica a própria autorização (`dashboard.visualizar`).
+- Mantidos: `POST /admin/indicadores-rh/sincronizar` e `GET /admin/indicadores-rh/sincronizar/status` (usados pelo botão), `assets/indicadores-rh.js`
+  (agora carregado pelo People Analytics) e a permissão `indicadores_rh.visualizar` (catálogo e matriz **inalterados**). A view
+  `admin/indicadores-rh.php` foi removida.
+- Navegação: saiu do módulo de abas `indicadores` e do card da Central (que agora tem só People Analytics). **Impacto a decidir pelo RH:** um
+  usuário que tinha SÓ `indicadores_rh.visualizar` (sem `dashboard.visualizar`) deixa de ver o card e, ao abrir o endereço antigo, é redirecionado
+  e recebe 403 no destino (`dashboard.visualizar`) — para esse perfil a consolidação reduz o acesso, e é decisão do RH conceder `dashboard.visualizar` a quem precisar (não alterado aqui). Nenhuma permissão foi criada ou alterada.
+
+### Evidências de teste (consolidação 2026-12)
+
+- **Equivalência numérica na base real local** (mesmo filtro, mesma data, 12 meses; `RhIndicadoresService::montarPainel` × `PeopleAnalyticsService::montarPainel`):
+  o **Turnover Acumulado** (headcount de fechamento, desligados e taxa, mês a mês) é **idêntico em 10/10 escopos** (global + 9 empresas). As únicas
+  diferenças entre as duas telas ficam isoladas e explicadas: Desligamentos 83 × 82 (1 rescisão técnica, empresa 0007); Admissões 111 × 91 (20 origens
+  de transferência contínua, empresa 0005: 22 × 2); Turnover Precoce 27,7% × 28,0% (23 ÷ 83 × 23 ÷ 82, consequência da rescisão técnica).
+- `tests/php/integration_people_analytics_consolidacao_indicadores.php` (novo): equivalência com a tela antiga em base sintética sem transferências
+  (precoce+faixas, motivos, permanência, headcount por unidade/cargo/centro de custo, acumulado mês a mês); valores calculados à mão; metodologias que
+  permanecem distintas; soma do quadro = Headcount; população consolidada (D01); view (blocos só na aba Turnover, seletores contextuais com
+  whitelist, estados, sem dado nominal, **sem a permissão o HTML não contém nenhum bloco**); rota antiga (whitelist, destino fixo, gate), navegação,
+  assets idênticos, botão de sincronização.
+- `tests/php/integration_autorizacao_etapa2a.php`: viewer só com `dashboard.visualizar` **não** recebe os blocos (página e `/dados`); com
+  `indicadores_rh.visualizar` recebe, sem nome/CPF; Admin/RH recebem (bypass central); rota antiga: sem permissão 403, com permissão 302.
+- Ajustados (comportamento esperado mudou, gate não): `integration_portal_modulo_indicadores`, `integration_portal_central`,
+  `integration_people_analytics_filtros` (+2 campos ocultos na barra), `integration_permissao_perfil_politica` (302 na rota antiga).
+- `tests/people-analytics-consolidacao.spec.js` (novo, Playwright): blocos na aba Turnover e não na Visão Geral; ano de referência/dimensão por AJAX com
+  URL, Voltar/Avançar, recarga e barra global; redirecionamento; 1920/1440/1280/820/390 px sem rolagem horizontal; viewer só com dashboard (nenhum bloco,
+  rota antiga 403) e viewer com as duas permissões (blocos, sem lista nominal, redirecionamento). Regressão: specs `people-analytics-*` e
+  `dashboard-colaboradores-data` verdes.
+- **Suíte PHP completa: 207/207 verdes** (206 anteriores + a nova) e Playwright (Chromium desktop) verde nos specs acima. Um teste antigo
+  (`integration_rh_indicadores_turnover_acumulado`) chamava a tela antiga e passou a validar o mesmo acumulado pelo People Analytics.
 
 ## Fonte de dados
 
@@ -21,7 +140,7 @@ sincronizado. Indisponibilidade do METADADOS não derruba a tela.
 
 ## Cabeçalho: "Última atualização" e botão "Atualizar dados"
 
-O cabeçalho de `/admin/indicadores-rh` mostra **Última atualização: DD/MM/AAAA às HH:mm**, lida de
+O cabeçalho do People Analytics (até 2026-12, o de `/admin/indicadores-rh`) mostra a data da última sincronização, lida de
 `metadados_sync_execucoes` (`MetadadosSyncExecucaoRepository::ultimaSincronizacaoValida()` — última
 execução `sucesso`/`sucesso_com_erros`), **nunca** de `updated_at`/`sincronizado_em` de um
 colaborador. Resiliente: se a migration `2026-09-01-metadados-sync-execucoes.sql` ainda não rodou,
@@ -282,14 +401,15 @@ anos / 3 a 5 anos / 5 a 10 anos / Acima de 10 anos.
   permanência).
 - `RhIndicadoresService` — todo o cálculo é `static` sobre arrays já carregados (mesmo padrão de
   `ColaboradorMetadadosReconciliationService::analyze()`), testável sem banco.
-- `AdminRhIndicadoresController` (`/admin/indicadores-rh`, papéis `admin`/`rh`/`viewer` — mesmo
-  nível de acesso do dashboard gerencial existente em `/admin`) — resolve filtros/período do
-  `$_GET`, delega ao service, nunca calcula indicador na view.
+- `AdminRhIndicadoresController` (`/admin/indicadores-rh`) — desde 2026-12 **só redireciona** para a aba Turnover do
+  People Analytics (gate de role + `indicadores_rh.visualizar` preservado); a tela antiga e a view `admin/indicadores-rh.php`
+  foram removidas. Os indicadores migrados são montados por `PeopleAnalyticsService::montarPainel()` chamando as fórmulas
+  deste service (ver "Consolidação").
 - `app/views/admin/partials/chart-helpers.php` — helpers de gráfico SVG puro (extraídos de
   `admin/dashboard.php`, reaproveitados aqui) — nenhuma biblioteca de charting nova.
 - `MetadadosSyncExecucaoRepository` + `AdminMetadadosSyncController` — histórico operacional das
   sincronizações e disparo sob demanda (ver seção "Cabeçalho" acima e `roadmap-tecnico.md`). O JS
-  do botão é inline em `admin/indicadores-rh.php` (cache-busting de `admin.js` está congelado).
+  do botão é externo (`assets/indicadores-rh.js`, cópia em `public/assets/`) e hoje é carregado pelo People Analytics.
 
 ## Limitações conhecidas desta primeira versão
 

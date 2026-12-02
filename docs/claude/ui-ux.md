@@ -86,7 +86,7 @@ parciais na `main`** (evita um Portal "meio migrado" em produção): checkpoints
 - **Pós-login**: `Authorization::primeiraRotaAcessivel()` (único chamador: `AuthController`) agora devolve sempre `/admin` para
   sessão válida (admin/rh/viewer/supervisor); a razão de existir (não cair em 403 no dashboard) deixou de valer, porque a Central
   é aberta e os cards já respeitam as permissões. Sem loop: `/admin` renderiza, não redireciona.
-- **Card "Indicadores de RH"**: entrada = `/admin/dashboard` se o usuário tem `dashboard.visualizar`; senão `/admin/indicadores-rh`
+- **Card "Indicadores de RH"**: entrada = `/admin/dashboard` (People Analytics, `dashboard.visualizar`). A antiga tela `/admin/indicadores-rh` foi consolidada no People Analytics em 2026-12 (a rota só redireciona) e saiu do card
   (aberto) — nunca leva a uma rota proibida.
 - **Sidebar (só nas páginas antigas)**: o link "Dashboard" passou a `/admin/dashboard` (mesma condição de permissão) e ganhou, no
   topo, o link "Central do Portal" (`/admin`) para o caminho de volta. Nada mais na sidebar mudou.
@@ -257,16 +257,14 @@ Token/QR/URL/expiração/invalidação/hash SHA-256/elegibilidade não foram toc
 **Mapa real (o que os nomes antigos significam):** existem **duas** telas administrativas, com services independentes — não três.
 - **People Analytics** = o antigo "Dashboard principal", hoje `/admin/dashboard` (`AdminController::index`, service `PeopleAnalyticsService`, gate `Auth::requireRole([admin,rh,viewer])` + `dashboard.visualizar`). Semântica por **CONTRATO** (sem deduplicar por pessoa); Turnover próprio
   (`desligamentos ÷ média(headcount início, fim) × 100`) com mapa de motivos **próprio** (`CODIGOS_VOLUNTARIO` 003/006; `CODIGOS_INVOLUNTARIO` 001/002/007) — distinto do Dashboard de Turnover do Bloco E (Involuntário 002/007; 001 = Justa Causa).
-- **Indicadores de RH** = `/admin/indicadores-rh` (`AdminRhIndicadoresController`, `RhIndicadoresService`, dicionário em `docs/claude/indicadores-rh.md`), **sem permissão individual** (só o gate de role admin/rh/viewer — comportamento anterior, mantido e testado; reportado, não alterado).
-  Compartilha com o People Analytics apenas os helpers de gráfico e a fonte "Última atualização"; o botão "Atualizar dados" aciona `AdminMetadadosSyncController` (POST `/admin/indicadores-rh/sincronizar`, GET `.../status`, gate admin/rh).
+- **Indicadores de RH — CONSOLIDADO no People Analytics (2026-12)**: `/admin/indicadores-rh` (`AdminRhIndicadoresController`) agora só redireciona (302) para `/admin/dashboard?aba=turnover`, mantendo o gate de role + `indicadores_rh.visualizar`. Os indicadores exclusivos (Turnover Acumulado, Turnover Precoce, Motivos de rescisão, Tempo de permanência, quadro por Unidade/Cargo/Centro de custo) vivem na aba **Turnover e desligamentos**; `RhIndicadoresService` segue como fonte das fórmulas (dicionário e mapa de migração em `docs/claude/indicadores-rh.md`).
+  O botão "Atualizar dados" (`AdminMetadadosSyncController`, POST `/admin/indicadores-rh/sincronizar`, GET `.../status`, gate admin/rh) fica no cabeçalho do People Analytics, com o mesmo `assets/indicadores-rh.js`.
 - Dashboard de Recrutamento, de Turnover e da Entrevista de Desligamento são de outros módulos (Blocos B/E). `/admin` continua sendo a Central; `/admin/dashboard` não voltou a ser home.
 
 **Migrado para o AppShell V2** (só apresentação; `AdminController` e `AdminRhIndicadoresController` apenas trocaram o layout): `admin/dashboard` e `admin/indicadores-rh`. Filtros, query strings, autosubmit (`data-autosubmit`), cálculos, cards, gráficos e links preservados;
 nenhum KPI/filtro novo.
 
-**Navegação:** módulo `indicadores` em `PortalNavegacaoService::definicaoAbas()` — **People Analytics** (`perm:dashboard.visualizar`) | **Indicadores de RH** (`aberto`), sem nível de módulo no breadcrumb (`Portal RH › People Analytics` / `Portal RH › Indicadores de RH`).
-As duas são telas irmãs reais, com permissões distintas; a aba só aparece se o destino abre (testado lendo os gates). O card da Central continua idêntico: primeiro destino acessível (`dashboard.visualizar` → People Analytics; senão → Indicadores de RH).
-O botão "Voltar ao Dashboard" de Indicadores de RH (apontava para `/admin`, que agora é a Central) foi substituído pelas abas.
+**Navegação:** módulo `indicadores` em `PortalNavegacaoService::definicaoAbas()` — hoje só **People Analytics** (`perm:dashboard.visualizar`), sem nível de módulo no breadcrumb (`Portal RH › People Analytics`). A aba **Indicadores de RH** saiu em 2026-12 (consolidação); a aba só aparece se o destino abre (testado lendo os gates). O card da Central aponta para `/admin/dashboard`.
 
 **Componentes V2:** reutilizados `ui_modulo_topo`, `ui_btn`, `ui_script_pagina`; **nenhum componente novo** (`ui_metric_card`/`ui_filter_bar`/`ui_empty_state` não foram criados: os KPIs são poucos e cada tela tem densidade própria; a marcação existente foi mapeada para tokens).
 Gráficos: helpers `partials/chart-helpers.php` intocados. Cores decorativas (barras, linha do tempo) → tokens (`primary-*`); a rosca de People Analytics mantém hex porque os segmentos e a legenda (Voluntário/Involuntário/Outros) precisam casar. `0` real continua `0` e "Dados insuficientes"/"Sem base" continuam textuais (services/queries não mudaram).

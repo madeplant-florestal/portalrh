@@ -41,7 +41,8 @@ Identificados na auditoria arquitetural de 2026-07-09, documentados aqui para n�
      para viewer, e `/admin/dashboard/colaboradores/exportar` é admin/RH; Candidaturas (lista/detalhe), Pipeline, Indicações
      (tela + 4 APIs financeiras) e Avaliações legado (`/admin/avaliacoes`) são admin/RH — `candidaturas|pipeline|indicacoes.visualizar`
      gravadas em `usuario_permissoes` **não** concedem mais acesso (o registro continua armazenado); Indicadores de RH exige
-     `indicadores_rh.visualizar` para viewer.
+     `indicadores_rh.visualizar` para viewer (desde 2026-12 a tela foi consolidada no People Analytics: essa permissão condiciona, no backend, os blocos
+     migrados da aba Turnover e a rota antiga, que só redireciona — ver `indicadores-rh.md`).
    - **`is_supervisor` não é bypass:** só vale junto com `role = admin` (`Auth::normalizarSupervisorDaSessao()`, chamado por
      `requireRole`, `temAcessoPorRoleOuPermissao`, `requireRoleOuPermissao`, `canAccessAdmin` e `primeiraRotaAcessivel`; sessões
      antigas são normalizadas na próxima requisição). Continua valendo como PROTEÇÃO em `User::isProtectedSupervisor/canManageUser`.
@@ -92,7 +93,7 @@ Identificados na auditoria arquitetural de 2026-07-09, documentados aqui para n�
      `dashboard_recrutamento.visualizar`, `dashboard_entrevista_desligamento.visualizar`. **Modelo recomendado automático: só
      `dashboard_recrutamento.visualizar`** — os demais NÃO têm tamanho mínimo de amostra e permitem reidentificar indivíduos por
      combinação de filtros (People Analytics: empresa × setor × sexo × motivo × mês, e a lista de opções expõe nomes de usuários
-     gestores; Indicadores de RH: cargo/setor/centro de custo; Turnover: cargo com 1 ocupante; Entrevista de Desligamento: grupo com 1
+     gestores; Indicadores de RH (agora aba Turnover do People Analytics, atrás de `indicadores_rh.visualizar`): cargo/unidade/centro de custo; Turnover: cargo com 1 ocupante; Entrevista de Desligamento: grupo com 1
      respondente expõe a resposta de uma pessoa). Continuam PERMITIDOS (não se retira acesso existente) até haver limite mínimo de
      amostra; só então entram no modelo.
    - **Integração:** `Authorization::usuarioTemPermissao` (único ponto de consulta de todos os módulos) só considera a permissão gravada

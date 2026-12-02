@@ -1,15 +1,15 @@
 <?php
 
 /**
- * Integração — Nova UI, Bloco F: Indicadores de RH (People Analytics em /admin/dashboard + Indicadores de RH em /admin/indicadores-rh) no
+ * Integração — Nova UI, Bloco F: Indicadores de RH (People Analytics em /admin/dashboard; a tela /admin/indicadores-rh foi CONSOLIDADA nele em 2026-12 e só redireciona) no
  * AppShell V2, e correção das tabelas escondidas no mobile das telas JÁ migradas (PDI lista/seleção, Webhooks). Fixtures ZZPIN-* com limpeza.
  * Prova, contra o banco:
- *   - módulo de abas `indicadores` (People Analytics | Indicadores de RH): toda aba visível abre no backend (gate lido do controller);
- *     People Analytics exige `dashboard.visualizar` (nenhuma role o dispensa; Admin por bypass); Indicadores de RH é aberto às roles do gate;
+ *   - módulo de abas `indicadores` (hoje só People Analytics): toda aba visível abre no backend (gate lido do controller);
+ *     People Analytics exige `dashboard.visualizar` (nenhuma role o dispensa; Admin por bypass);
  *     o card da Central aponta para o primeiro destino acessível; nenhuma permissão nova;
- *   - as duas telas renderizam no AppShell V2 (sem sidebar), com breadcrumb, PageHeader, ModuleTabs e <title>; sem <script>/<style> inline nem
- *     handlers; o JS do botão de sincronização é externo (`indicadores-rh.js`, registrado por `ui_script_pagina`), idêntico em public/assets;
- *   - filtros preservados (People Analytics: período/empresa/setor; Indicadores: período/empresa/unidade/cargo/setor/centro de custo);
+ *   - o People Analytics renderiza no AppShell V2 (sem sidebar), com breadcrumb, PageHeader, ModuleTabs e <title>; sem <script>/<style> inline nem
+ *     handlers; o JS do botão de sincronização (migrado para o cabeçalho do People Analytics) é externo (`indicadores-rh.js`, registrado por `ui_script_pagina`), idêntico em public/assets;
+ *   - filtros do People Analytics preservados (período/empresa/setor); a rota antiga só redireciona (ver integration_people_analytics_consolidacao_indicadores.php);
  *   - semântica preservada: contrato (sem deduplicar por pessoa), mapa de motivos do People Analytics (Voluntário 003/006; Involuntário 001/002/007),
  *     services e controllers sem dependência de UI; gates dos controllers inalterados;
  *   - tabelas: nenhuma tela migrada esconde a tabela no mobile sem lista de cards (Avaliações e Movimentação foram corrigidas no Bloco G).
@@ -105,7 +105,7 @@ try {
 
     // ---- abas e card da Central ----------------------------------------------------------------------------------------------------
     $def = PortalNavegacaoService::definicaoAbas()['indicadores'];
-    $check(array_column($def['abas'], 'chave') === ['people-analytics', 'indicadores-rh'] && $def['trilha_modulo'] === false, '(abas) People Analytics | Indicadores de RH, sem nível de módulo intermediário no breadcrumb');
+    $check(array_column($def['abas'], 'chave') === ['people-analytics'] && $def['trilha_modulo'] === false, '(abas) só People Analytics (Indicadores de RH foi consolidado nele), sem nível de módulo intermediário no breadcrumb');
     $problemas = [];
     $visiveis = [];
     $cards = [];
@@ -128,11 +128,11 @@ try {
         }
     }
     $check($problemas === [], '(regra de ouro) Toda aba e o card de Indicadores levam a um destino que o controller aceita, para ' . count($perfis) . ' perfis' . ($problemas === [] ? '' : ': ' . implode(' | ', $problemas)));
-    $check($visiveis['Admin'] === ['people-analytics', 'indicadores-rh'] && $visiveis['RH com dashboard'] === ['people-analytics', 'indicadores-rh'] && $visiveis['viewer com dashboard'] === ['people-analytics', 'indicadores-rh'], '(abas) Admin (bypass) e quem tem dashboard.visualizar veem as duas abas');
+    $check($visiveis['Admin'] === ['people-analytics'] && $visiveis['RH com dashboard'] === ['people-analytics'] && $visiveis['viewer com dashboard'] === ['people-analytics'], '(abas) Admin (bypass) e quem tem dashboard.visualizar veem a aba People Analytics');
     // Bloco 4 (2026-10, pedido do RH): role='rh' tem bypass central de todas as permissões
     // individuais, incluindo dashboard.visualizar — diferente de viewer/supervisor, que continuam
     // exigindo a permissão explícita (supervisor não ganha escopo extra na Authorization).
-    $check($visiveis['RH sem permissão'] === ['people-analytics', 'indicadores-rh'], '(abas) RH vê as duas abas mesmo sem dashboard.visualizar concedida — bypass central de Authorization (Bloco 4)');
+    $check($visiveis['RH sem permissão'] === ['people-analytics'], '(abas) RH vê a aba mesmo sem dashboard.visualizar concedida — bypass central de Authorization (Bloco 4)');
     // Etapa 2A: Indicadores de RH também exige permissão explícita para viewer — sem nenhuma permissão (inclusive o viewer com
     // is_supervisor=1, que não é mais bypass) não há aba acessível.
     $check($visiveis['viewer sem permissão'] === [] && $visiveis['supervisor sem permissão'] === [], '(abas) viewer e viewer com is_supervisor SEM permissões não veem nenhuma aba — nem a role nem o flag dispensam as permissões');
@@ -143,7 +143,6 @@ try {
     $comoUsuario($perfis['Admin']);
     $paginas = [
         'People Analytics' => [static fn() => (new AdminController())->index(), 'People Analytics', ['name="periodo"', 'name="empresa"', 'name="setor"']],
-        'Indicadores de RH' => [static fn() => (new AdminRhIndicadoresController())->index(), 'Indicadores de RH', ['name="periodo"', 'name="empresa"', 'name="unidade"', 'name="cargo"', 'name="setor"', 'name="centro_custo"']],
     ];
     $htmls = [];
     foreach ($paginas as $nome => [$acao, $abaAtiva, $campos]) {
@@ -153,7 +152,7 @@ try {
         $html = $renderizar($acao);
         $htmls[$nome] = $html;
         $check(!preg_match('/Warning:|Notice:|Deprecated:|Fatal error/i', $html) && str_contains($html, 'data-app-shell-v2') && !str_contains($html, 'data-admin-sidebar') && str_contains($html, 'aria-label="Trilha de navegação"') && str_contains($html, '<h1') && str_contains($html, '<title>'), "(shell) \"{$nome}\": AppShell V2, sem sidebar antiga, com breadcrumb, PageHeader e <title>, sem Warning/Notice");
-        $check(str_contains($html, 'aria-label="Indicadores de RH"') && preg_match('#aria-current="page"[^>]*>' . preg_quote($abaAtiva, '#') . '<#', $html) === 1 && str_contains($html, '/admin/dashboard"') && str_contains($html, '/admin/indicadores-rh"'), "(abas) \"{$nome}\": ModuleTabs com a aba \"{$abaAtiva}\" ativa e o destino irmão navegável");
+        $check(str_contains($html, 'aria-label="Indicadores de RH"') && preg_match('#aria-current="page"[^>]*>' . preg_quote($abaAtiva, '#') . '<#', $html) === 1 && str_contains($html, '/admin/dashboard"'), "(abas) \"{$nome}\": ModuleTabs com a aba \"{$abaAtiva}\" ativa e navegável");
         $check(!preg_match('/<script(?![^>]*\bsrc=)[^>]*>/i', $html) && !preg_match('/<style\b/i', $html) && !preg_match('/\son(click|submit|change|load|input|keyup|keydown)\s*=/i', $html), "(CSP) \"{$nome}\": sem <script>/<style> inline nem handlers inline");
         $ok = true;
         foreach ($campos as $campo) {
@@ -161,21 +160,21 @@ try {
         }
         $check($ok, "(filtros) \"{$nome}\" preserva os filtros (" . implode(', ', array_map(static fn(string $c): string => trim(str_replace('name=', '', $c), '"'), $campos)) . ')');
     }
-    $check(str_contains($htmls['Indicadores de RH'], '/assets/indicadores-rh.js') && str_contains($htmls['Indicadores de RH'], 'data-sync-btn') && str_contains($htmls['Indicadores de RH'], 'data-endpoint=') && str_contains($htmls['Indicadores de RH'], '/admin/indicadores-rh/sincronizar"') && str_contains($htmls['Indicadores de RH'], '/admin/indicadores-rh/sincronizar/status"') && str_contains($htmls['Indicadores de RH'], 'data-classe-ok=') && str_contains($htmls['Indicadores de RH'], 'data-sync-feedback'), '(sincronização) O botão "Atualizar dados" mantém endpoints e feedback por data-attributes; o script é externo e registrado no <head>');
-    $check(!str_contains($htmls['People Analytics'], 'indicadores-rh.js'), '(escopo) O script de sincronização só carrega em Indicadores de RH');
+    $check(str_contains($htmls['People Analytics'], '/assets/indicadores-rh.js') && str_contains($htmls['People Analytics'], 'data-sync-btn') && str_contains($htmls['People Analytics'], 'data-endpoint=') && str_contains($htmls['People Analytics'], '/admin/indicadores-rh/sincronizar"') && str_contains($htmls['People Analytics'], '/admin/indicadores-rh/sincronizar/status"') && str_contains($htmls['People Analytics'], 'data-classe-ok=') && str_contains($htmls['People Analytics'], 'data-sync-feedback'), '(sincronização) O botão "Atualizar dados" (agora no cabeçalho do People Analytics) mantém endpoints e feedback por data-attributes; o script é externo e registrado no <head>');
+    $check(!str_contains($htmls['People Analytics'], 'Indicadores de RH</a>'), '(escopo) Nenhum link/aba "Indicadores de RH" na navegação do People Analytics (consolidado)');
     $js = $fonte('assets/indicadores-rh.js');
     $check(is_file(BASE_PATH . '/public/assets/indicadores-rh.js') && $js === $fonte('public/assets/indicadores-rh.js') && str_contains($js, "'/X-Requested-With'") === false && str_contains($js, 'X-Requested-With') && str_contains($js, 'correlacao_id') && str_contains($js, '3 * 60 * 1000') && str_contains($js, '4000') && str_contains($js, 'window.location.reload'), '(JS) indicadores-rh.js: cópia idêntica em public/assets; mesma lógica (POST 202 → polling a cada 4s por até 3 min → recarrega)');
 
     // ---- fontes ----------------------------------------------------------------------------------------------------------------------
-    foreach (['dashboard.php', 'indicadores-rh.php'] as $v) {
+    foreach (['dashboard.php'] as $v) {
         $c = $fonte('app/views/admin/' . $v);
         $check(!preg_match('/(?:bg|text|border|ring|divide|from|to)-\[#/', $c) && !preg_match('/\b(?:bg|text|border|ring)-(?:slate|blue|red|amber|green)-\d+|\bct-btn|bg-ct|text-ct/', $c) && !str_contains($c, 'responsive-panel') && !str_contains($c, 'ind-panel') && !preg_match('/<(script|style)\b/i', $c) && str_contains($c, 'modulo-topo.php'), "(tokens) admin/{$v}: sem hex/paleta legada/ct*, sem responsive-panel nem <style>/<script>, topo padrão do módulo");
     }
-    foreach (['AdminController', 'AdminRhIndicadoresController'] as $ctl) {
+    foreach (['AdminController'] as $ctl) {
         $c = $fonte("app/controllers/{$ctl}.php");
         $check(!str_contains($c, "'layouts/admin'") && str_contains($c, "'layouts/app-shell'") && str_contains($c, 'Auth::requireRole([\'admin\', \'rh\', \'viewer\'])'), "(controller) {$ctl}: só trocou o layout; gate de role preservado");
     }
-    $check(str_contains($fonte('app/controllers/AdminController.php'), "Authorization::requirePermissao('dashboard.visualizar')") && str_contains($fonte('app/controllers/AdminRhIndicadoresController.php'), "Authorization::requirePermissao('indicadores_rh.visualizar')"), '(autorização) People Analytics segue com dashboard.visualizar; Indicadores de RH passa a exigir indicadores_rh.visualizar (Etapa 2A) — admin/RH pelo bypass central');
+    $check(str_contains($fonte('app/controllers/AdminController.php'), "Authorization::requirePermissao('dashboard.visualizar')") && str_contains($fonte('app/controllers/AdminRhIndicadoresController.php'), "Authorization::requirePermissao('indicadores_rh.visualizar')") && str_contains($fonte('app/controllers/AdminRhIndicadoresController.php'), 'redirect('), '(autorização) People Analytics segue com dashboard.visualizar; a rota antiga continua exigindo indicadores_rh.visualizar (Etapa 2A) ANTES de redirecionar — admin/RH pelo bypass central');
     $check((new ReflectionClassConstant('PeopleAnalyticsService', 'CODIGOS_VOLUNTARIO'))->getValue() === ['003', '006'] && (new ReflectionClassConstant('PeopleAnalyticsService', 'CODIGOS_INVOLUNTARIO'))->getValue() === ['001', '002', '007'] && TurnoverDashboardService::MAPA_MOTIVOS['Involuntário'] === ['002', '007'], '(People Analytics) Mapa de motivos próprio (Voluntário 003/006; Involuntário 001/002/007) — distinto do Dashboard de Turnover (Involuntário 002/007; 001 = Justa Causa), sem reaproveitamento');
     $pa = $fonte('app/services/PeopleAnalyticsService.php');
     $check(str_contains($pa, 'não são') && str_contains($pa, 'deduplicados por codigo_pessoa') && !str_contains($pa, 'app-shell') && !preg_match('/\bui_[a-z_]+\(/', $pa) && !preg_match('/\bui_[a-z_]+\(/', $fonte('app/services/RhIndicadoresService.php')), '(semântica) People Analytics segue por CONTRATO (sem deduplicar por pessoa); services sem dependência de UI — cálculo intacto');

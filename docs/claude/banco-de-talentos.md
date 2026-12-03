@@ -147,3 +147,21 @@ Sem dependências novas, sem migration, sem CMS, sem API de vagas, sem parceiros
 **Validação (na base publicada + patch):** `tsc` limpo; ESLint limpo nos arquivos da mudança; 54 arquivos / 433 testes verdes; `npm run build` OK; bundle novo com `https://portalrh.appmadeplant.com/banco-de-talentos` e o cliente de vagas intactos. Navegador (desktop 1440 e celular 390, API de vagas simulada): layout anterior com 0 vagas, template oficial com 2 vagas, com 0 vagas e com o Portal fora do ar — a seção aparece sempre, o link é HTTPS para o Portal, **nenhum formulário/campo** no site, nenhuma requisição não-GET a terceiros e sem rolagem horizontal; a lista de vagas continua funcionando.
 
 **Para publicar (decisão do mantenedor do site, não executada):** aplicar o patch **no working tree atual do site** (que é a fonte publicada), `npm run build` e subir o novo `dist/` pelo mesmo meio de sempre. Cuidado: `VITE_PORTAL_RH_URL` não deve estar definido no build de produção (o padrão já é `https://portalrh.appmadeplant.com`). Recomenda-se, em paralelo, versionar o estado publicado do site (hoje só existe em `dist/` e no working tree) — fora do escopo desta tarefa.
+## Funções de interesse (migration `2026-12-04-banco-talentos-funcoes.sql`)
+
+O candidato escolhe **funções** simples ("Analista de Logística"); o RH mantém os **cargos oficiais** do METADADOS, que não são alterados.
+
+| Tabela | Papel |
+|---|---|
+| `banco_talentos_funcoes` | função pública (nome, chave normalizada, descrição, ativa, ordem). Nunca é excluída. |
+| `banco_talentos_funcao_cargos` | cargo oficial (`cargos.id`) → no máximo uma função |
+| `banco_talentos_interesses` | cadastro → função (`origem`: `candidato` ou `migracao`) |
+| `banco_talentos_funcoes_historico` | auditoria das alterações do RH |
+
+- **Transição:** sem as tabelas, ou sem função ativa, o formulário continua por cargo oficial. A primeira função publicada muda o formulário; por isso publique o conjunto de uma vez.
+- **Publicação:** `/admin/banco-de-talentos/funcoes` (consulta: `banco_talentos.visualizar`; alterações: `banco_talentos.gerenciar`). Sugestões seguras vêm marcadas; trainee, direção/sociedade e grafias duvidosas exigem decisão.
+- **Agrupamento** (`BancoTalentosFuncaoService`): só chaves idênticas após remover acento/pontuação/preposições, sufixo de nível no fim e uma lista fechada de abreviações. Nunca por semelhança.
+- **Dados antigos:** `banco_talentos_cargos_interesse` é preservada. A publicação/vinculação deriva interesses (`origem = migracao`) para quem ainda não escolheu funções.
+- **Inativação/desvinculação:** não apaga interesses já registrados.
+- **BT-02 (não implementado):** vaga → cargo oficial → `funcao_cargos` → `interesses` → cadastros ativos e disponíveis. Cargo sem função não gera sugestão. A função é critério inicial, não aprovação profissional.
+- **Rollback:** só é seguro sem interesses `origem = candidato`.

@@ -1,0 +1,223 @@
+<?php
+
+/**
+ * Integração — funções de interesse do Banco de Talentos, sobre o banco LOCAL. Cargos, funções, cadastros e usuários FICTÍCIOS (ZZFN),
+ * removidos no final. Nada é enviado por e-mail. Exige que não haja função ativa no banco local (senão pula).
+ */
+require __DIR__ . '/../../app/core/bootstrap.php';
+require_once APP_PATH . '/views/partials/modulo-topo.php';
+
+SchemaManager::ensure();
+$pdo = Database::conn();
+if (!BancoTalentosRepository::disponivel(true) || !BancoTalentosFuncaoRepository::disponivel(true) || BancoTalentosFuncaoRepository::emUso()) {
+    echo "SKIP integration_banco_talentos_funcoes (migrations não aplicadas ou já existem funções ativas no banco local)\n";
+    exit(0);
+}
+$falhas = 0;
+$check = static function (bool $c, string $msg) use (&$falhas): void {
+    if ($c) {
+        echo "  [ok] {$msg}\n";
+        return;
+    }
+    $falhas++;
+    fwrite(STDERR, "  [FALHOU] {$msg}\n");
+};
+$S = BancoTalentosFuncaoService::class;
+
+// ---- 1. normalização e agrupamento (puro) ---------------------------------------------------------------------------------------
+$check($S::chave('  analista   de logística J I ') === $S::chave('ANALISTA DE LOGISTICA  P I') && $S::chave('ANALISTA DE LOGISTICA II') === 'ANALISTA LOGISTICA', 'caixa, acento, espaços e sufixos de nível não distinguem a função');
+foreach (['ALMOXARIFE JII', 'OPERADOR DE MÁQUINAS J3', 'ANALISTA DE TI JR II', 'OPERADOR DE MAQUINAS SI', 'MECANICO P I'] as $n) {
+    $check(preg_match('/\b(J|P|S|JR|JII|SI|J3|I|II)$/', $S::chave($n)) === 0, "sufixo de nível removido: {$n}");
+}
+$check($S::chave('AUX. DE MECÂNICO') === $S::chave('AUXILIAR MECANICO') && $S::chave('OP DE FELLER') === 'OPERADOR FELLER' && $S::chave('ASSSITENTE FISCAL J I') === 'ASSISTENTE FISCAL', 'abreviações e erros de grafia conhecidos');
+foreach ([['MOTORISTA DE CARRETA', 'MOTORISTA DE COMBOIO'], ['OP DE FELLER', 'OP DE SKIDDER'], ['MECANICO', 'ELETRICISTA'], ['ANALISTA DE LOGISTICA', 'ANALISTA ADMINISTRATIVO'],
+    ['MECANICO', 'AUXILIAR MECANICO'], ['MECANICO', 'MEIO OFICIAL MECANICO'], ['SERVICOS GERAIS', 'SERVIÇOS GERAIS - AFIADOR'], ['ANALISTA DE RH', 'ASSISTENTE DE RH']] as [$a, $b]) {
+    $check($S::chave($a) !== $S::chave($b), "funções diferentes permanecem separadas: {$a} x {$b}");
+}
+$check($S::nomePublico('ANALISTA DE LOGISTICA J I') === 'Analista de Logística' && $S::nomePublico('ASSISITENTE DE RH J I') === 'Assistente de RH', 'nome público legível');
+$g = $S::agrupar([['id' => 1, 'nome' => 'ANALISTA ADMINISTRATIVO'], ['id' => 2, 'nome' => 'ANALISTA ADMINISTRATIVO PII'], ['id' => 3, 'nome' => 'TRAINEE MOTORISTA DE COMBOIO'],
+    ['id' => 4, 'nome' => 'MOTORISTA DE COMBOIO'], ['id' => 5, 'nome' => 'TEC.MECANICO EM AUTOMOCAO'], ['id' => 6, 'nome' => 'ZZ ING OPACO 1']]);
+$check(count($g) === 4 && count($g['ANALISTA ADMINISTRATIVO']['cargos']) === 2 && $g['ANALISTA ADMINISTRATIVO']['situacao'] === 'segura', 'agrupamento equivalente; resíduo "ZZ " ignorado');
+$check($g['TRAINEE MOTORISTA COMBOIO']['situacao'] === 'revisar' && $g['TECNICO MECANICO AUTOMOCAO']['situacao'] === 'revisar' && $g['MOTORISTA COMBOIO']['situacao'] === 'segura', 'ambíguos saem para revisão (trainee, grafia duvidosa)');
+$check($S::possiveisDuplicidades(['Operador de Máquinas', 'Operador de Máquinas Florestais']) !== [] && $S::possiveisDuplicidades(['Analista de RH', 'Analista de TI', 'Assistente de PCM', 'Assistente de PCP']) === [], 'duplicidades apontadas sem ruído de siglas');
+
+// ---- fixtures ----------------------------------------------------------------------------------------------------------------------
+$suf = substr((string)time(), -6);
+$nomeA = "ZZFN{$suf} ANALISTA";
+$cargo = static function (string $nome, string $cod) use ($pdo): int {
+    $pdo->prepare('INSERT INTO cargos (codigo_cargo, nome, descricao_oficial, slug, ativo) VALUES (?, ?, ?, ?, 1)')->execute([$cod, $nome, $nome, strtolower(str_replace(' ', '-', $cod . '-' . $nome))]);
+    return (int)$pdo->lastInsertId();
+};
+$cargos = [$cargo($nomeA, "Z{$suf}1"), $cargo("{$nomeA} J I", "Z{$suf}2"), $cargo("ZZFN{$suf} MOTORISTA", "Z{$suf}3"), $cargo("ZZFN{$suf} SEM FUNCAO", "Z{$suf}4")];
+$cadastros = [];
+$usuarios = [];
+$fr = new BancoTalentosFuncaoRepository();
+$svcF = new BancoTalentosFuncaoService($fr);
+$svc = new BancoTalentosService();
+$repo = $svc->repositorio();
+$tmp = tempnam(sys_get_temp_dir(), 'zzfn');
+file_put_contents($tmp, "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+$arq = ['name' => 'cv.pdf', 'type' => 'application/pdf', 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => filesize($tmp)];
+$cpf = static function (int $base): string {
+    $d = str_split(str_pad((string)$base, 9, '4', STR_PAD_LEFT));
+    for ($t = 9; $t <= 10; $t++) {
+        $s = 0;
+        for ($i = 0; $i < $t; $i++) {
+            $s += (int)$d[$i] * ($t + 1 - $i);
+        }
+        $r = ($s * 10) % 11;
+        $d[] = (string)($r === 10 ? 0 : $r);
+    }
+    return implode('', $d);
+};
+$dados = static fn(string $c, array $extra): array => $extra + [
+    'cpf' => $c, 'nome' => 'ZZFN Candidato', 'email' => 'zzfn.' . $suf . '@teste.local', 'telefone' => '(67) 99999-0000',
+    'experiencia' => 'Experiência de teste automatizado.', 'disponibilidade' => 'disponivel', 'consentimento' => '1',
+];
+$renderPublico = static function (): string {
+    $ctl = new BancoTalentosPublicController();
+    ob_start();
+    $ctl->form();
+    return (string)ob_get_clean();
+};
+
+try {
+    // ---- 2. antes de publicar: comportamento anterior; cadastro antigo por cargo ----------------------------------------------------
+    $check(str_contains($renderPublico(), 'name="cargos[]"'), 'sem função ativa o formulário continua por cargo oficial');
+    $v = $svc->validar($dados($cpf(310000000 + (int)$suf), ['cargos' => [$cargos[0], $cargos[1], $cargos[3]]]), true);
+    $antigo = $svc->cadastrar($v['dados'], $arq)['cadastro_id'];
+    $cadastros[] = $antigo;
+    $svc->confirmarCadastro($antigo);
+    $consentAntes = count($repo->consentimentos($antigo));
+
+    // ---- 3. sugestões e publicação ---------------------------------------------------------------------------------------------------
+    $chaveA = $S::chave($nomeA);
+    $chaveM = $S::chave("ZZFN{$suf} MOTORISTA");
+    $check(isset($svcF->sugestoes()[$chaveA]) && count($svcF->sugestoes()[$chaveA]['cargos']) === 2, 'sugestão agrupa os dois níveis do mesmo cargo');
+    $r = $svcF->aplicarSugestoes([$chaveA, $chaveM, 'chave inexistente'], null);
+    $check($r['funcoes'] === 2 && $r['cargos'] === 3 && $r['interesses'] === 1, 'publica só o escolhido e deriva UM interesse (dois cargos equivalentes não duplicam)');
+    $r2 = $svcF->aplicarSugestoes([$chaveA, $chaveM], null);
+    $check($r2['funcoes'] === 0 && $r2['cargos'] === 0 && $r2['interesses'] === 0, 'publicação é idempotente');
+    $idA = (int)$fr->findPorNomeNormalizado($chaveA)['id'];
+    $idM = (int)$fr->findPorNomeNormalizado($chaveM)['id'];
+    $check(array_column($fr->interessesDoCadastro($antigo), 'origem') === ['migracao'] && count($repo->cargosDoCadastro($antigo)) === 3 && count($repo->consentimentos($antigo)) === $consentAntes && $repo->find($antigo)['disponibilidade'] === 'disponivel', 'vínculos antigos, consentimento e disponibilidade preservados');
+    $check(in_array($cargos[3], array_column($fr->cargosSemFuncao(), 'id'), true), 'cargo sem função continua listado como sem função');
+    $check(count($fr->cargosDaFuncao($idA)) === 2 && count($fr->historico($idA)) === 3, 'vínculos persistidos com IDs oficiais e histórico (criada + 2 vínculos)');
+
+    // ---- 4. administração -----------------------------------------------------------------------------------------------------------
+    $vazia = $svcF->salvar(null, "ZZFN{$suf} Função Sem Cargo", 'desc', 0, null);
+    $check($vazia['ok'] && $fr->cargosDaFuncao($vazia['id']) === [], 'função sem cargos é permitida');
+    $check($svcF->salvar(null, "zzfn{$suf}  analista", '', 0, null)['ok'] === false, 'nome equivalente a função existente é recusado');
+    $check($svcF->salvar(null, ' ', '', 0, null)['ok'] === false, 'nome vazio é recusado');
+    $check($svcF->vincular($idM, $cargos[0], null) === false, 'cargo já vinculado não entra em outra função');
+    $check($svcF->vincular($vazia['id'], $cargos[3], null) && $svcF->desvincular($vazia['id'], $cargos[3], null) && !$svcF->desvincular($vazia['id'], $cargos[3], null), 'vincular e desvincular');
+    $check(count($fr->interessesDoCadastro($antigo)) === 2, 'interesse derivado no vínculo permanece após desvincular');
+    try {
+        $pdo->prepare('DELETE FROM banco_talentos_funcoes WHERE id = ?')->execute([$idA]);
+        $check(false, 'função com vínculos não pode ser excluída');
+    } catch (PDOException $e) {
+        $check(true, 'função com vínculos não pode ser excluída (FK)');
+    }
+
+    // ---- 5. candidato -----------------------------------------------------------------------------------------------------------------
+    $html = $renderPublico();
+    $check(str_contains($html, 'Quais funções são do seu interesse?') && str_contains($html, 'name="funcoes[]"') && !str_contains($html, 'name="cargos[]"') && str_contains($html, 'data-bt-funcao-filtro') && str_contains($html, 'data-bt-funcao-vazio'), 'formulário público por função, com pesquisa e aviso de vazio');
+    $muitas = [$idA, $idM];
+    for ($i = 0; $i < 9; $i++) {
+        $muitas[] = $svcF->salvar(null, "ZZFN{$suf} Extra {$i}x", '', 0, null)['id'];
+    }
+    foreach (['nenhuma' => [], '11 funções' => $muitas, 'inexistente' => [999999999], 'injeção' => ['1 OR 1=1']] as $caso => $ids) {
+        $check(isset($svc->validar($dados($cpf(1), ['funcoes' => $ids]), true)['erros']['funcoes']), "backend rejeita: {$caso}");
+    }
+    $check(isset($svc->validar($dados($cpf(1), ['cargos' => [$cargos[0]]]), true)['erros']['funcoes']), 'com funções publicadas, enviar cargo não vale');
+    $check(!isset($svc->validar($dados($cpf(1), ['funcoes' => array_slice($muitas, 0, 10)]), true)['erros']['funcoes']), '10 funções são aceitas');
+    $v = $svc->validar($dados($cpf(320000000 + (int)$suf), ['funcoes' => [$idA, $idM, $idM]]), true);
+    $novo = $svc->cadastrar($v['dados'], $arq)['cadastro_id'];
+    $cadastros[] = $novo;
+    $svc->confirmarCadastro($novo);
+    $check($v['erros'] === [] && count($fr->interessesDoCadastro($novo)) === 2 && $repo->cargosDoCadastro($novo) === [] && count($repo->consentimentos($novo)) === 1 && !empty($repo->find($novo)['curriculo_arquivo']), 'cadastro com várias funções, com currículo e consentimento');
+
+    $check($svcF->definirAtivo($idM, false, null) && !in_array($idM, array_map('intval', array_column($fr->ativas(), 'id')), true), 'função inativa deixa de ser oferecida');
+    $check(isset($svc->validar($dados($cpf(1), ['funcoes' => [$idM]]), true)['erros']['funcoes']), 'função inativa não pode ser escolhida');
+    $svc->atualizarDados($novo, $svc->validar($dados('', ['funcoes' => [$vazia['id']]]), false)['dados'], null);
+    $ids = array_map('intval', array_column($fr->interessesDoCadastro($novo), 'id'));
+    sort($ids);
+    $esperado = [$idM, $vazia['id']];
+    sort($esperado);
+    $check($ids === $esperado, 'edição troca as funções ativas e preserva a inativa');
+
+    $svc->atualizarDados($antigo, $svc->validar($dados('', ['funcoes' => [$vazia['id']]]), false)['dados'], null);
+    $fr->derivarInteressesAntigos();
+    $check(!in_array($idA, array_map('intval', array_column($fr->interessesDoCadastro($antigo), 'id')), true) && count($repo->cargosDoCadastro($antigo)) === 3, 'depois da escolha própria, a derivação não repõe função removida; cargos antigos ficam');
+
+    // ---- 6. gestão: filtro e exibição -----------------------------------------------------------------------------------------------
+    $agora = new DateTimeImmutable('now');
+    $lista = $repo->listar(['q' => 'ZZFN', 'funcao_id' => $idA], 1, 20, $agora, 30);
+    $check($lista['total'] === 0, 'filtro por função respeita a escolha atual');
+    $lista = $repo->listar(['q' => 'ZZFN', 'funcao_id' => $vazia['id']], 1, 20, $agora, 30);
+    $check($lista['total'] === 2 && str_contains((string)$lista['itens'][0]['cargos'], 'Função Sem Cargo'), 'filtro por função e nomes das funções na listagem');
+
+    // ---- 7. autorização dos endpoints (processos separados) ------------------------------------------------------------------------
+    $req = static function (int $uid, string $role, string $metodo, array $args = [], ?array $post = null): array {
+        $cmd = [PHP_BINARY, __DIR__ . '/fixture_requisicao_http.php', (string)$uid, $role, '0', 'AdminBancoTalentosController', $metodo, '[]', json_encode($args)];
+        if ($post !== null) {
+            $cmd[] = json_encode($post);
+        }
+        $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $out = (string)stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        proc_close($p);
+        $st = preg_match('/@@STATUS=(\d+)@@\s*$/', $out, $m) ? (int)$m[1] : 0;
+        return [$st, $out];
+    };
+    $usuario = static function (string $role, array $perms) use (&$usuarios, $suf, $pdo): int {
+        $id = User::create('ZZFN ' . $role, 'zzfn.' . $role . count($usuarios) . '.' . $suf . '@teste.local', password_hash('x', PASSWORD_BCRYPT), $role);
+        User::setActiveStatus($id, true);
+        $usuarios[] = $id;
+        if ($perms !== []) {
+            $st = $pdo->prepare('SELECT id FROM permissoes WHERE codigo = ?');
+            Authorization::sincronizar($id, array_map(static function (string $c) use ($st): int {
+                $st->execute([$c]);
+                return (int)$st->fetchColumn();
+            }, $perms));
+        }
+        return $id;
+    };
+    $admin = $usuario('admin', []);
+    $viewer = $usuario('viewer', ['banco_talentos.visualizar', 'banco_talentos.gerenciar']);
+    [$st, $corpo] = $req($admin, 'admin', 'funcoes');
+    $check($st === 200 && str_contains($corpo, 'data-bt-admin-funcoes') && str_contains($corpo, 'data-bt-sugestoes') && str_contains($corpo, 'data-bt-sem-funcao') && str_contains($corpo, 'data-bt-duplicidades'), 'Admin consulta funções, sugestões, sem função e duplicidades');
+    [$st, $corpo] = $req($admin, 'admin', 'funcao', [(string)$idA]);
+    $check($st === 200 && str_contains($corpo, 'data-bt-funcao-cargos') && str_contains($corpo, 'data-bt-funcao-historico'), 'Admin consulta os cargos e o histórico da função');
+    foreach ([['funcoes', [], null], ['funcao', [(string)$idA], null], ['funcaoCriar', [], ['nome' => "ZZFN{$suf} Invasor"]], ['funcaoSalvar', [(string)$idA], ['nome' => 'x y']],
+        ['funcaoSituacao', [(string)$idA], ['ativo' => '0']], ['funcaoVincular', [(string)$idA], ['cargos' => [$cargos[3]]]], ['funcaoDesvincular', [(string)$idA], ['cargo_id' => $cargos[0]]],
+        ['funcaoSugestoes', [], ['chaves' => [$S::chave("ZZFN{$suf} SEM FUNCAO")]]]] as [$m, $a, $post]) {
+        [$st] = $req($viewer, 'viewer', $m, $a, $post);
+        $check($st === 403, "Viewer (mesmo com permissões gravadas): {$m} → 403");
+    }
+    $check($fr->findPorNomeNormalizado($S::chave("ZZFN{$suf} Invasor")) === null && count($fr->cargosDaFuncao($idA)) === 2 && (bool)$fr->find($idA)['ativo'], 'nenhuma alteração pelas tentativas negadas');
+    [$st] = $req($admin, 'admin', 'funcaoSituacao', [(string)$idA], ['ativo' => '0', 'csrf' => 'x']);
+    $check($st === 400 && (bool)$fr->find($idA)['ativo'], 'sem CSRF válido: 400');
+    [$st] = $req($admin, 'admin', 'funcaoSituacao', [(string)$idA], ['ativo' => '0']);
+    $check($st === 302 && !$fr->find($idA)['ativo'], 'Admin inativa pela rota');
+} finally {
+    @unlink($tmp);
+    foreach ($cadastros as $id) {
+        $c = $repo->find($id);
+        if ($c && $c['curriculo_arquivo']) {
+            @unlink(Upload::dirCurriculosBancoTalentos() . DIRECTORY_SEPARATOR . basename($c['curriculo_arquivo']));
+        }
+        $pdo->prepare('DELETE FROM banco_talentos_cadastros WHERE id = ?')->execute([$id]);
+    }
+    $like = $pdo->quote("ZZFN{$suf}%");
+    $pdo->exec("DELETE fc FROM banco_talentos_funcao_cargos fc JOIN banco_talentos_funcoes f ON f.id = fc.funcao_id WHERE f.nome_normalizado LIKE {$like}");
+    $pdo->exec("DELETE h FROM banco_talentos_funcoes_historico h JOIN banco_talentos_funcoes f ON f.id = h.funcao_id WHERE f.nome_normalizado LIKE {$like}");
+    $pdo->exec("DELETE FROM banco_talentos_funcoes WHERE nome_normalizado LIKE {$like}");
+    $pdo->exec('DELETE FROM cargos WHERE id IN (' . implode(',', array_map('intval', $cargos)) . ')');
+    foreach ($usuarios as $id) {
+        $pdo->prepare('DELETE FROM auditoria_usuarios WHERE actor_usuario_id = ? OR target_usuario_id = ?')->execute([$id, $id]);
+        $pdo->prepare('DELETE FROM usuarios WHERE id = ?')->execute([$id]);
+    }
+}
+echo $falhas === 0 ? "OK integration_banco_talentos_funcoes\n" : "FALHOU integration_banco_talentos_funcoes ({$falhas})\n";
+exit($falhas === 0 ? 0 : 1);

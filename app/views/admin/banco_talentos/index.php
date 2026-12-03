@@ -19,6 +19,8 @@ $ctl = 'rounded-ds-md border border-border bg-surface px-3 py-2 text-sm text-tex
       'descricao' => 'Cadastros espontâneos de candidatos, com consentimento e validade. Dados pessoais: acesso restrito a Admin/RH.',
   ]) ?>
 
+  <?php if ($funcoes !== null): ?><p><a class="text-sm font-semibold text-primary-700 underline" href="<?= Security::e($base) ?>/admin/banco-de-talentos/funcoes" data-bt-link-funcoes="1">Funções de interesse (nomes apresentados ao candidato)</a></p><?php endif; ?>
+
   <div class="flex flex-wrap gap-2" aria-label="Atalhos por situação">
     <a href="<?= Security::e($link(['disponibilidade' => $filtros['disponibilidade']])) ?>" class="rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-border <?= $filtros['situacao'] === '' ? 'bg-primary-700 text-white' : 'bg-surface text-text-primary' ?>">Todos (sem pendentes)</a>
     <?php foreach ($atalhos as $a): ?>
@@ -30,7 +32,13 @@ $ctl = 'rounded-ds-md border border-border bg-surface px-3 py-2 text-sm text-tex
   <form method="get" action="<?= Security::e($base) ?>/admin/banco-de-talentos" class="flex flex-wrap items-end gap-3 rounded-ds-lg border border-border bg-surface p-3 shadow-resting">
     <div class="w-full md:w-64"><label for="bt-q" class="mb-1 block text-ds-label text-text-primary">Buscar (nome, e-mail ou CPF)</label>
       <input id="bt-q" type="search" name="q" value="<?= Security::e($filtros['q']) ?>" maxlength="120" class="w-full <?= $ctl ?>"></div>
-    <div class="w-full md:w-64"><label for="bt-cargo" class="mb-1 block text-ds-label text-text-primary">Cargo de interesse</label>
+    <?php if (!empty($funcoes)): ?>
+    <div class="w-full md:w-64"><label for="bt-funcao" class="mb-1 block text-ds-label text-text-primary">Função de interesse</label>
+      <select id="bt-funcao" name="funcao_id" class="w-full <?= $ctl ?>"><option value="">Todas</option>
+        <?php foreach ($funcoes as $fn): ?><option value="<?= (int)$fn['id'] ?>" <?= (int)$filtros['funcao_id'] === (int)$fn['id'] ? 'selected' : '' ?>><?= Security::e($fn['nome']) ?></option><?php endforeach; ?>
+      </select></div>
+    <?php endif; ?>
+    <div class="w-full md:w-64"><label for="bt-cargo" class="mb-1 block text-ds-label text-text-primary">Cargo oficial (inscrições anteriores)</label>
       <select id="bt-cargo" name="cargo_id" class="w-full <?= $ctl ?>"><option value="">Todos</option>
         <?php foreach ($cargos as $cg): ?><option value="<?= (int)$cg['id'] ?>" <?= (int)$filtros['cargo_id'] === (int)$cg['id'] ? 'selected' : '' ?>><?= Security::e($cg['descricao_oficial'] ?: $cg['nome']) ?></option><?php endforeach; ?>
       </select></div>
@@ -54,7 +62,7 @@ $ctl = 'rounded-ds-md border border-border bg-surface px-3 py-2 text-sm text-tex
       <table class="hidden min-w-full text-sm md:table" data-bt-tabela="1">
         <caption class="sr-only">Cadastros do Banco de Talentos</caption>
         <thead><tr class="border-b border-border text-left text-text-secondary">
-          <th scope="col" class="px-3 py-2 font-semibold">Candidato</th><th scope="col" class="px-3 py-2 font-semibold">Cargos de interesse</th>
+          <th scope="col" class="px-3 py-2 font-semibold">Candidato</th><th scope="col" class="px-3 py-2 font-semibold">Interesses</th>
           <th scope="col" class="px-3 py-2 font-semibold">Contato</th><th scope="col" class="px-3 py-2 font-semibold">Disponibilidade</th>
           <th scope="col" class="px-3 py-2 font-semibold">Situação / validade</th><th scope="col" class="px-3 py-2 font-semibold"><span class="sr-only">Ações</span></th>
         </tr></thead>

@@ -1,5 +1,5 @@
 /*
- * Banco de Talentos (público) — só CONVENIÊNCIA de interface: máscara de CPF/telefone, filtro e contador da lista de cargos.
+ * Banco de Talentos (público) — só CONVENIÊNCIA de interface: máscara de CPF/telefone, pesquisa e contador de funções/cargos.
  * Toda validação de verdade é do servidor (BancoTalentosService::validar). Sem rede, sem armazenamento, sem dados enviados daqui.
  */
 (function () {
@@ -27,6 +27,61 @@
       else if (d.length > 2) out = '(' + d.slice(0, 2) + ') ' + d.slice(2);
       el.value = out;
     });
+  });
+
+  function semAcento(v) { return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+
+  // Funções: sem pesquisa aparecem as primeiras; escolhidas viram etiquetas removíveis. Sem JavaScript a lista completa funciona.
+  document.querySelectorAll('[data-bt-funcoes]').forEach(function (grupo) {
+    var INICIAIS = 12;
+    var filtro = grupo.querySelector('[data-bt-funcao-filtro]');
+    var itens = Array.prototype.slice.call(grupo.querySelectorAll('[data-bt-funcao-item]'));
+    var vazio = grupo.querySelector('[data-bt-funcao-vazio]');
+    var contagem = grupo.querySelector('[data-bt-funcao-contagem]');
+    var escolhidas = grupo.querySelector('[data-bt-funcao-escolhidas]');
+    var todas = grupo.querySelector('[data-bt-funcao-todas]');
+    var expandida = false;
+
+    function caixa(item) { return item.querySelector('input'); }
+
+    function listar() {
+      var termo = semAcento(filtro.value);
+      var visiveis = 0;
+      itens.forEach(function (item, i) {
+        var mostrar = termo !== '' ? semAcento(item.getAttribute('data-bt-funcao-item')).indexOf(termo) !== -1 : (expandida || i < INICIAIS);
+        item.style.display = mostrar ? '' : 'none';
+        if (mostrar) visiveis++;
+      });
+      vazio.classList.toggle('hidden', visiveis > 0);
+      todas.classList.toggle('hidden', expandida || termo !== '' || itens.length <= INICIAIS);
+    }
+
+    function atualizar() {
+      var marcadas = itens.filter(function (item) { return caixa(item).checked; });
+      contagem.textContent = marcadas.length + ' de ' + MAX_CARGOS + ' selecionadas';
+      itens.forEach(function (item) { caixa(item).disabled = !caixa(item).checked && marcadas.length >= MAX_CARGOS; });
+      escolhidas.textContent = '';
+      escolhidas.classList.toggle('hidden', marcadas.length === 0);
+      escolhidas.classList.toggle('flex', marcadas.length > 0);
+      marcadas.forEach(function (item) {
+        var nome = item.getAttribute('data-bt-funcao-item');
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rounded-full bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary-800 ring-1 ring-primary-200';
+        b.textContent = nome + ' ×';
+        b.setAttribute('aria-label', 'Remover ' + nome);
+        b.addEventListener('click', function () { caixa(item).checked = false; atualizar(); });
+        escolhidas.appendChild(b);
+      });
+    }
+
+    filtro.classList.remove('hidden');
+    filtro.addEventListener('input', listar);
+    filtro.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
+    todas.addEventListener('click', function () { expandida = true; listar(); });
+    itens.forEach(function (item) { caixa(item).addEventListener('change', atualizar); });
+    listar();
+    atualizar();
   });
 
   document.querySelectorAll('[data-bt-cargos]').forEach(function (grupo) {

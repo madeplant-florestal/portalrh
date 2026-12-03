@@ -384,10 +384,9 @@ class BancoTalentosPublicController extends Controller
         $this->render('banco_talentos/form', [
             'titulo' => 'Banco de Talentos — Madeplant',
             'erros' => $erros, 'v' => $valores, 'csrf' => Security::csrfToken(),
-            'cargos' => (new CatalogoMetadadosRepository('cargos'))->listarOficiais(),
             'finalidade' => BancoTalentosService::FINALIDADE, 'validadeMeses' => BancoTalentosService::configuracao()['validade_meses'],
             'termoVersao' => BancoTalentosService::TERMO_VERSAO,
-        ], $status);
+        ] + $this->opcoesDeInteresse(), $status);
     }
 
     private function renderMinhaArea(int $id, array $erros, ?string $flash, int $status = 200, array $valores = []): void
@@ -402,9 +401,18 @@ class BancoTalentosPublicController extends Controller
         $this->render('banco_talentos/minha_area', [
             'titulo' => 'Meu cadastro — Banco de Talentos Madeplant', 'c' => $c, 'erros' => $erros, 'flash' => $flash, 'v' => $valores, 'csrf' => Security::csrfToken(),
             'cargosSelecionados' => array_column($repo->cargosDoCadastro($id), 'id'),
-            'cargos' => (new CatalogoMetadadosRepository('cargos'))->listarOficiais(),
+            'funcoesSelecionadas' => BancoTalentosFuncaoRepository::disponivel() ? array_column((new BancoTalentosFuncaoRepository())->interessesDoCadastro($id), 'id') : [],
+            'cargosAnteriores' => array_column($repo->cargosDoCadastro($id), 'nome'),
             'consentimentos' => $repo->consentimentos($id), 'situacao' => BancoTalentosService::situacao($c),
             'finalidade' => BancoTalentosService::FINALIDADE, 'validadeMeses' => BancoTalentosService::configuracao()['validade_meses'],
-        ], $status);
+        ] + $this->opcoesDeInteresse(), $status);
+    }
+
+    /** Funções publicadas (modo função) ou, na falta delas, os cargos oficiais. */
+    private function opcoesDeInteresse(): array
+    {
+        return BancoTalentosFuncaoRepository::emUso()
+            ? ['funcoes' => (new BancoTalentosFuncaoRepository())->ativas(), 'cargos' => []]
+            : ['funcoes' => null, 'cargos' => (new CatalogoMetadadosRepository('cargos'))->listarOficiais()];
     }
 }

@@ -4,8 +4,8 @@
  * Banco de Talentos (BT-01) — regras de negócio do cadastro espontâneo.
  *
  * Identidade: CPF normalizado (11 dígitos, UNIQUE). Nenhuma candidatura é criada nem alterada aqui; o cadastro é independente das
- * candidaturas a vagas (BT-03 criará candidaturas independentes SEM remover este registro). Cargos de interesse = catálogo oficial
- * (`cargos.id`, com `codigo_cargo` METADADOS preservado no JOIN). Sem matching/convites (BT-02/BT-03).
+ * candidaturas a vagas (BT-03 criará candidaturas independentes SEM remover este registro). Interesses = FUNÇÕES de interesse (nomes
+ * simples ligados a cargos oficiais) quando houver função ativa; sem elas, cargos oficiais (`cargos.id`). Sem matching/convites (BT-02/BT-03).
  *
  * Segurança: o token de verificação (e-mail) só existe em claro no e-mail; no banco fica o SHA-256. Quem informa um CPF que já existe NUNCA
  * recebe dado algum do cadastro existente: o link de acesso vai para o e-mail JÁ cadastrado e a resposta pública é idêntica. Nada aqui registra
@@ -97,8 +97,10 @@ class BancoTalentosService
         if (!in_array($disponibilidade, ['disponivel', 'indisponivel'], true)) {
             $erros['disponibilidade'] = 'Escolha uma opção de disponibilidade.';
         }
-        // Cargos: ids do catálogo OFICIAL ativo; nada de texto livre como identificação do cargo.
-        $brutos = is_array($in['cargos'] ?? null) ? $in['cargos'] : [];
+        // Interesses: ids de funções ativas ou, sem funções publicadas, do catálogo OFICIAL ativo; nada de texto livre.
+        $porFuncao = BancoTalentosFuncaoRepository::emUso();
+        $campoInteresse = $porFuncao ? 'funcoes' : 'cargos';
+        $brutos = is_array($in[$campoInteresse] ?? null) ? $in[$campoInteresse] : [];
         $ids = [];
         foreach ($brutos as $v) {
             if (is_scalar($v) && preg_match('/^\d{1,9}$/', (string)$v) === 1) {
@@ -106,11 +108,13 @@ class BancoTalentosService
             }
         }
         $ids = array_values($ids);
-        $oficiais = array_flip(array_column((new CatalogoMetadadosRepository('cargos'))->listarOficiais(), 'id'));
+        $validos = array_map('intval', array_column($porFuncao
+            ? (new BancoTalentosFuncaoRepository())->ativas()
+            : (new CatalogoMetadadosRepository('cargos'))->listarOficiais(), 'id'));
         if ($ids === [] || count($ids) > self::MAX_CARGOS) {
-            $erros['cargos'] = 'Selecione de 1 a ' . self::MAX_CARGOS . ' cargos de interesse.';
-        } elseif (array_diff($ids, array_keys($oficiais)) !== []) {
-            $erros['cargos'] = 'Um dos cargos selecionados não é válido.';
+            $erros[$campoInteresse] = 'Selecione de 1 a ' . self::MAX_CARGOS . ($porFuncao ? ' funções' : ' cargos') . ' de interesse.';
+        } elseif (array_diff($ids, $validos) !== []) {
+            $erros[$campoInteresse] = $porFuncao ? 'Uma das funções selecionadas não está disponível.' : 'Um dos cargos selecionados não é válido.';
         }
         $cpf = '';
         if ($cadastroNovo) {
@@ -124,7 +128,8 @@ class BancoTalentosService
         }
         return ['erros' => $erros, 'dados' => [
             'cpf' => $cpf, 'nome' => $nome, 'email' => $email, 'telefone' => (string)$telefone, 'experiencia' => $experiencia,
-            'qualificacoes' => $qualificacoes !== '' ? $qualificacoes : null, 'disponibilidade' => $disponibilidade, 'cargos' => $ids,
+            'qualificacoes' => $qualificacoes !== '' ? $qualificacoes : null, 'disponibilidade' => $disponibilidade,
+            'cargos' => $porFuncao ? [] : $ids, 'funcoes' => $porFuncao ? $ids : [],
         ]];
     }
 
@@ -157,7 +162,7 @@ class BancoTalentosService
         try {
             $pdo->beginTransaction();
             $id = $this->repo->inserir($dados + ['termo_versao' => self::TERMO_VERSAO, 'curriculo_arquivo' => $nomeArquivo]);
-            $this->repo->substituirCargos($id, $dados['cargos']);
+            $this->gravarInteresses($id, $dados);
             $this->repo->registrarConsentimento($id, 'concedido', self::TERMO_VERSAO, self::FINALIDADE, 'publico', null);
             $this->repo->registrarHistorico($id, 'cadastro_criado', 'Inscrição espontânea; aguardando confirmação do e-mail.', null);
             $pdo->commit();
@@ -174,6 +179,18 @@ class BancoTalentosService
             throw $e;
         }
         return ['resultado' => 'criado', 'cadastro_id' => $id, 'proposito' => 'confirmar', 'token' => $this->emitirToken($id, 'confirmar'), 'email' => $dados['email']];
+    }
+
+    /** Por função: grava em banco_talentos_interesses e PRESERVA os vínculos antigos por cargo. Sem funções: comportamento por cargo. */
+    private function gravarInteresses(int $cadastroId, array $dados): void
+    {
+        if (!empty($dados['funcoes'])) {
+            $funcoes = new BancoTalentosFuncaoRepository($this->repo->pdo());
+            $funcoes->substituirInteresses($cadastroId, $dados['funcoes']);
+            $this->repo->registrarHistorico($cadastroId, 'funcoes_interesse', implode(', ', array_column($funcoes->interessesDoCadastro($cadastroId), 'nome')), null);
+            return;
+        }
+        $this->repo->substituirCargos($cadastroId, $dados['cargos'] ?? []);
     }
 
     // ---- tokens e acesso -----------------------------------------------------------------------------------------------------
@@ -280,7 +297,7 @@ class BancoTalentosService
             $campos['curriculo_atualizado_em'] = date('Y-m-d H:i:s');
         }
         $this->repo->atualizar($id, $campos);
-        $this->repo->substituirCargos($id, $dados['cargos']);
+        $this->gravarInteresses($id, $dados);
         if ($c['disponibilidade'] !== $dados['disponibilidade']) {
             $this->repo->registrarHistorico($id, 'disponibilidade', "{$c['disponibilidade']} → {$dados['disponibilidade']} (pelo candidato)", null);
         }

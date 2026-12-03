@@ -8,6 +8,7 @@ $valores = $veioDoPost ? $v : [
 $v = $valores;
 $cargosMarcados = array_map('intval', $veioDoPost && is_array($_POST['cargos'] ?? null) ? $_POST['cargos'] : $cargosSelecionados);
 $exigirCurriculo = false;
+$funcoesMarcadas = array_map('intval', $veioDoPost && is_array($_POST['funcoes'] ?? null) ? $_POST['funcoes'] : $funcoesSelecionadas);
 $fmtData = static fn(?string $d): string => $d ? (new DateTimeImmutable($d))->format('d/m/Y') : '—';
 $acaoClasse = 'inline-flex h-11 items-center justify-center rounded-ds-md px-5 text-ds-button font-semibold';
 $rotuloAcao = ['concedido' => 'Consentimento concedido', 'renovado' => 'Consentimento renovado', 'retirado' => 'Consentimento retirado'];

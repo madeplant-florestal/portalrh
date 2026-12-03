@@ -30,6 +30,7 @@ class AdminBancoTalentosController extends Controller
         $filtros = [
             'q' => mb_substr(Security::sanitizeString($_GET['q'] ?? ''), 0, 120),
             'cargo_id' => (int)($_GET['cargo_id'] ?? 0),
+            'funcao_id' => (int)($_GET['funcao_id'] ?? 0),
             'disponibilidade' => in_array($disp, ['disponivel', 'indisponivel'], true) ? $disp : '',
             'situacao' => in_array($situacao, self::SITUACOES, true) ? $situacao : '',
         ];
@@ -41,6 +42,7 @@ class AdminBancoTalentosController extends Controller
             'filtros' => $filtros, 'contagens' => $repo->contagens($agora, $dias), 'diasAviso' => $dias,
             'cargos' => (new CatalogoMetadadosRepository('cargos'))->listarOficiais(),
             'agora' => $agora,
+            'funcoes' => BancoTalentosFuncaoRepository::disponivel() ? (new BancoTalentosFuncaoRepository())->todas() : null,
         ], 'layouts/app-shell');
     }
 
@@ -60,6 +62,7 @@ class AdminBancoTalentosController extends Controller
             return;
         }
         $this->view->render('admin/banco_talentos/show', [
+            'funcoes' => BancoTalentosFuncaoRepository::disponivel() ? (new BancoTalentosFuncaoRepository())->interessesDoCadastro((int)$c['id']) : [],
             'c' => $c, 'cargos' => $repo->cargosDoCadastro((int)$c['id']), 'consentimentos' => $repo->consentimentos((int)$c['id']),
             'historico' => $repo->historico((int)$c['id']), 'avisos' => $repo->avisos((int)$c['id']),
             'situacao' => BancoTalentosService::situacao($c), 'csrf' => Security::csrfToken(),
@@ -112,6 +115,127 @@ class AdminBancoTalentosController extends Controller
         $uid = $this->acao($id, 'banco_talentos.gerenciar');
         $ok = (new BancoTalentosService())->registrarNota((int)$id, $uid, (string)($_POST['nota'] ?? ''));
         $this->concluir((int)$id, $ok ? 'Anotação registrada no histórico.' : 'Escreva a anotação.', 'banco_talentos.nota');
+    }
+
+    // ---- funções de interesse (catálogo simples apresentado ao candidato) ------------------------------------------------------
+
+    public function funcoes(): void
+    {
+        $this->exigirLeituraFuncoes();
+        $service = new BancoTalentosFuncaoService();
+        $repo = $service->repositorio();
+        $todas = $repo->todas();
+        $sugestoes = $service->sugestoes();
+        $this->view->render('admin/banco_talentos/funcoes', [
+            'funcoes' => $todas, 'semFuncao' => $repo->cargosSemFuncao(), 'sugestoes' => $sugestoes,
+            'duplicidades' => BancoTalentosFuncaoService::possiveisDuplicidades(array_merge(array_column($todas, 'nome'), array_column($sugestoes, 'nome'))),
+            'csrf' => Security::csrfToken(), 'podeGerenciar' => Authorization::temPermissao('banco_talentos.gerenciar'),
+            'flash' => $_SESSION['bt_admin_flash'] ?? null,
+        ], 'layouts/app-shell');
+        unset($_SESSION['bt_admin_flash']);
+    }
+
+    public function funcao(string $id): void
+    {
+        $this->exigirLeituraFuncoes();
+        $repo = new BancoTalentosFuncaoRepository();
+        $f = $repo->find((int)$id);
+        if ($f === null) {
+            http_response_code(404);
+            echo 'Função não encontrada';
+            return;
+        }
+        $this->view->render('admin/banco_talentos/funcao', [
+            'f' => $f, 'cargos' => $repo->cargosDaFuncao((int)$f['id']), 'semFuncao' => $repo->cargosSemFuncao(),
+            'historico' => $repo->historico((int)$f['id']), 'csrf' => Security::csrfToken(),
+            'podeGerenciar' => Authorization::temPermissao('banco_talentos.gerenciar'),
+            'flash' => $_SESSION['bt_admin_flash'] ?? null,
+        ], 'layouts/app-shell');
+        unset($_SESSION['bt_admin_flash']);
+    }
+
+    public function funcaoCriar(): void
+    {
+        $uid = $this->acaoFuncao();
+        $r = (new BancoTalentosFuncaoService())->salvar(null, (string)($_POST['nome'] ?? ''), (string)($_POST['descricao'] ?? ''), (int)($_POST['ordem'] ?? 0), $uid);
+        $this->concluirFuncao($r['ok'] ? $r['id'] : null, $r['ok'] ? 'Função criada. Vincule os cargos oficiais.' : (string)$r['erro'], 'criar');
+    }
+
+    public function funcaoSalvar(string $id): void
+    {
+        $uid = $this->acaoFuncao((int)$id);
+        $r = (new BancoTalentosFuncaoService())->salvar((int)$id, (string)($_POST['nome'] ?? ''), (string)($_POST['descricao'] ?? ''), (int)($_POST['ordem'] ?? 0), $uid);
+        $this->concluirFuncao((int)$id, $r['ok'] ? 'Função atualizada.' : (string)$r['erro'], 'editar');
+    }
+
+    public function funcaoSituacao(string $id): void
+    {
+        $uid = $this->acaoFuncao((int)$id);
+        $ativar = ($_POST['ativo'] ?? '') === '1';
+        $ok = (new BancoTalentosFuncaoService())->definirAtivo((int)$id, $ativar, $uid);
+        $this->concluirFuncao((int)$id, $ok ? ($ativar ? 'Função ativada.' : 'Função inativada. Os interesses já registrados foram preservados.') : 'Nada a alterar.', 'situacao');
+    }
+
+    public function funcaoVincular(string $id): void
+    {
+        $uid = $this->acaoFuncao((int)$id);
+        $service = new BancoTalentosFuncaoService();
+        $n = 0;
+        foreach ((array)($_POST['cargos'] ?? []) as $cargoId) {
+            $n += $service->vincular((int)$id, (int)$cargoId, $uid) ? 1 : 0;
+        }
+        $this->concluirFuncao((int)$id, $n > 0 ? "{$n} cargo(s) vinculado(s)." : 'Selecione um cargo ainda sem função.', 'vincular');
+    }
+
+    public function funcaoDesvincular(string $id): void
+    {
+        $uid = $this->acaoFuncao((int)$id);
+        $ok = (new BancoTalentosFuncaoService())->desvincular((int)$id, (int)($_POST['cargo_id'] ?? 0), $uid);
+        $this->concluirFuncao((int)$id, $ok ? 'Cargo desvinculado. Os interesses dos candidatos foram preservados.' : 'Cargo não vinculado a esta função.', 'desvincular');
+    }
+
+    public function funcaoSugestoes(): void
+    {
+        $uid = $this->acaoFuncao();
+        $chaves = array_values(array_filter((array)($_POST['chaves'] ?? []), 'is_string'));
+        $r = (new BancoTalentosFuncaoService())->aplicarSugestoes($chaves, $uid);
+        $this->concluirFuncao(null, "Publicado: {$r['funcoes']} função(ões) nova(s), {$r['cargos']} cargo(s) vinculado(s), {$r['interesses']} interesse(s) de cadastros anteriores.", 'sugestoes');
+    }
+
+    private function exigirLeituraFuncoes(): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.visualizar');
+        if (!BancoTalentosRepository::disponivel() || !BancoTalentosFuncaoRepository::disponivel()) {
+            http_response_code(503);
+            echo 'As funções de interesse ainda não estão disponíveis neste ambiente (migration pendente).';
+            exit;
+        }
+    }
+
+    /** Gate das ações de funções (papel + gerenciar + CSRF + tabelas + função existente). @return int id do usuário */
+    private function acaoFuncao(?int $funcaoId = null): int
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.gerenciar');
+        if (!Security::csrfCheck($_POST['csrf'] ?? '')) {
+            http_response_code(400);
+            echo 'Falha na verificação de segurança (CSRF).';
+            exit;
+        }
+        if (!BancoTalentosFuncaoRepository::disponivel() || ($funcaoId !== null && (new BancoTalentosFuncaoRepository())->find($funcaoId) === null)) {
+            http_response_code(404);
+            echo 'Função não encontrada';
+            exit;
+        }
+        return (int)($_SESSION['user_id'] ?? 0);
+    }
+
+    private function concluirFuncao(?int $funcaoId, string $mensagem, string $acao): void
+    {
+        AuditLog::log((int)($_SESSION['user_id'] ?? 0) ?: null, null, 'banco_talentos.funcao_' . $acao, 'funcao_id=' . (int)$funcaoId, Security::clientIp());
+        $_SESSION['bt_admin_flash'] = $mensagem;
+        redirect('/admin/banco-de-talentos/funcoes' . ($funcaoId !== null ? '/' . $funcaoId : ''));
     }
 
     // ---- internos --------------------------------------------------------------------------------------------------------------

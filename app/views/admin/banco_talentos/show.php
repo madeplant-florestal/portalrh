@@ -6,6 +6,7 @@ $rotuloEvento = [
     'cadastro_criado' => 'Cadastro criado', 'cadastro_confirmado' => 'E-mail confirmado', 'dados_atualizados' => 'Dados atualizados', 'disponibilidade' => 'Disponibilidade',
     'renovado' => 'Consentimento renovado', 'reativado' => 'Cadastro reativado', 'consentimento_retirado' => 'Consentimento retirado', 'vencido' => 'Vencimento',
     'inativado_rh' => 'Inativado pelo RH', 'nota_rh' => 'Anotação do RH', 'acesso_solicitado' => 'Link de acesso solicitado', 'nova_tentativa_cpf' => 'Nova inscrição com o mesmo CPF',
+    'funcoes_interesse' => 'Funções de interesse',
 ];
 $rotuloAcao = ['concedido' => 'Concedido', 'renovado' => 'Renovado', 'retirado' => 'Retirado'];
 $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
@@ -23,8 +24,10 @@ $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
         <div><dt class="text-text-secondary">E-mail</dt><dd class="font-semibold"><?= Security::e($c['email']) ?></dd></div>
         <div><dt class="text-text-secondary">Telefone</dt><dd class="font-semibold"><?= Security::e($c['telefone']) ?></dd></div>
         <div><dt class="text-text-secondary">Cadastrado em</dt><dd class="font-semibold"><?= Security::e($fmt($c['created_at'])) ?></dd></div>
-        <div class="sm:col-span-2"><dt class="text-text-secondary">Cargos de interesse (catálogo oficial)</dt>
-          <dd class="mt-1 flex flex-wrap gap-2"><?php foreach ($cargos as $cg): ?><span class="rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800"><?= Security::e($cg['nome']) ?><?php if (!empty($cg['codigo_cargo'])): ?> <span class="font-normal text-text-secondary">(cód. <?= Security::e($cg['codigo_cargo']) ?>)</span><?php endif; ?></span><?php endforeach; ?></dd></div>
+        <?php if (!empty($funcoes)): ?><div class="sm:col-span-2" data-bt-funcoes-candidato="1"><dt class="text-text-secondary">Funções de interesse</dt>
+          <dd class="mt-1 flex flex-wrap gap-2"><?php foreach ($funcoes as $fn): ?><span class="rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800"><?= Security::e($fn['nome']) ?><span class="font-normal text-text-secondary"><?= $fn['origem'] === 'migracao' ? ' (derivada de cargo)' : '' ?><?= !$fn['ativo'] ? ' (inativa)' : '' ?></span></span><?php endforeach; ?></dd></div><?php endif; ?>
+        <?php if ($cargos !== []): ?><div class="sm:col-span-2"><dt class="text-text-secondary">Cargos de interesse (catálogo oficial)</dt>
+          <dd class="mt-1 flex flex-wrap gap-2"><?php foreach ($cargos as $cg): ?><span class="rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800"><?= Security::e($cg['nome']) ?><?php if (!empty($cg['codigo_cargo'])): ?> <span class="font-normal text-text-secondary">(cód. <?= Security::e($cg['codigo_cargo']) ?>)</span><?php endif; ?></span><?php endforeach; ?></dd></div><?php endif; ?>
         <div class="sm:col-span-2"><dt class="text-text-secondary">Experiência</dt><dd class="whitespace-pre-line"><?= Security::e($c['experiencia']) ?></dd></div>
         <?php if (!empty($c['qualificacoes'])): ?><div class="sm:col-span-2"><dt class="text-text-secondary">Qualificações</dt><dd class="whitespace-pre-line"><?= Security::e($c['qualificacoes']) ?></dd></div><?php endif; ?>
       </dl>

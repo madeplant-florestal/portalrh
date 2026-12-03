@@ -2,12 +2,13 @@
 /** Inscrição espontânea — GET /banco-de-talentos. Sem vaga, sem candidatura. Espera $erros, $v, $csrf, $cargos, $finalidade, $validadeMeses, $termoVersao. */
 $cargosMarcados = array_map('intval', is_array($v['cargos'] ?? null) ? $v['cargos'] : []);
 $exigirCurriculo = true;
+$funcoesMarcadas = array_map('intval', is_array($v['funcoes'] ?? null) ? $v['funcoes'] : []);
 $campoClasse = 'mt-1.5 h-11 w-full rounded-ds-md border border-border bg-surface px-3 text-[14px] text-text-primary focus:border-focus focus:outline-none focus:ring-2 focus:ring-primary-100';
 ?>
 <?php include __DIR__ . '/_topo.php'; ?>
 <div class="mx-auto max-w-3xl px-4 py-8 sm:py-12">
   <h1 data-page-title="1" class="font-brand text-3xl font-extrabold leading-tight text-primary-800 sm:text-4xl">Banco de Talentos</h1>
-  <p class="mt-3 text-ds-body leading-relaxed text-text-secondary">Não encontrou uma vaga para você? Cadastre seu currículo e informe os cargos de seu interesse. Nossa equipe de RH poderá considerar seu perfil em futuras oportunidades. <strong>Não é necessário que exista uma vaga aberta</strong> e este cadastro não é uma candidatura a nenhuma vaga.</p>
+  <p class="mt-3 text-ds-body leading-relaxed text-text-secondary">Não encontrou uma vaga para você? Cadastre seu currículo e informe as funções de seu interesse. Nossa equipe de RH poderá considerar seu perfil em futuras oportunidades. <strong>Não é necessário que exista uma vaga aberta</strong> e este cadastro não é uma candidatura a nenhuma vaga.</p>
   <p class="mt-2 text-sm text-text-secondary">Já se inscreveu antes? <a class="font-semibold text-primary-700 underline" href="<?= Security::e($base) ?>/banco-de-talentos/acesso">Consultar ou atualizar meu cadastro</a></p>
 
   <?php if (!empty($erros['_geral'])): ?>

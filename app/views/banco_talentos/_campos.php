@@ -1,7 +1,8 @@
 <?php
 /**
  * Campos de dados do candidato — compartilhados entre a inscrição (form.php) e "Meu cadastro" (minha_area.php).
- * Espera: $erros (campo => mensagem), $v (valores), $cargos (catálogo oficial), $cargosMarcados (ids), $exigirCurriculo (bool).
+ * Espera: $erros (campo => mensagem), $v (valores), $funcoes (funções ativas ou null), $funcoesMarcadas, $cargos (catálogo oficial, só sem
+ * funções), $cargosMarcados (ids), $exigirCurriculo (bool); em "Meu cadastro", $cargosAnteriores.
  */
 $campoClasse = 'mt-1.5 h-11 w-full rounded-ds-md border border-border bg-surface px-3 text-[14px] text-text-primary focus:border-focus focus:outline-none focus:ring-2 focus:ring-primary-100';
 $areaClasse = 'mt-1.5 w-full rounded-ds-md border border-border bg-surface px-3 py-2 text-[14px] text-text-primary focus:border-focus focus:outline-none focus:ring-2 focus:ring-primary-100';
@@ -25,6 +26,30 @@ $erroCampo = static fn(string $c): string => isset($erros[$c]) ? '<p class="mt-1
   </div>
 </div>
 
+<?php if ($funcoes !== null): ?>
+<fieldset data-bt-funcoes="1">
+  <legend class="text-ds-label font-semibold text-text-primary">Quais funções são do seu interesse?</legend>
+  <p class="mt-1 text-sm text-text-secondary">Selecione até <?= (int)BancoTalentosService::MAX_CARGOS ?> funções nas quais você gostaria de trabalhar. Não é necessário escolher o nível do cargo.</p>
+  <?php if (!empty($cargosAnteriores) && $funcoesMarcadas === []): ?>
+    <p class="mt-2 text-sm text-warning">Antes você indicou: <?= Security::e(implode(', ', $cargosAnteriores)) ?>. Escolha as funções correspondentes.</p>
+  <?php endif; ?>
+  <div class="mt-2 hidden flex-wrap gap-2" data-bt-funcao-escolhidas="1" aria-label="Funções selecionadas"></div>
+  <p class="mt-2 text-xs font-semibold text-text-secondary" data-bt-funcao-contagem="1" aria-live="polite"></p>
+  <label for="bt-funcao-filtro" class="sr-only">Pesquisar função</label>
+  <input id="bt-funcao-filtro" type="search" placeholder="Pesquisar função (ex.: motorista)" data-bt-funcao-filtro="1" class="<?= $campoClasse ?> hidden" autocomplete="off">
+  <div class="mt-2 max-h-72 overflow-y-auto rounded-ds-md border border-border bg-surface p-2" data-bt-funcao-lista="1">
+    <?php foreach ($funcoes as $fn): ?>
+      <label class="flex cursor-pointer items-start gap-3 rounded px-2 py-2 text-[14px] text-text-primary hover:bg-surface-secondary" data-bt-funcao-item="<?= Security::e($fn['nome']) ?>">
+        <input type="checkbox" name="funcoes[]" value="<?= (int)$fn['id'] ?>" class="mt-0.5 h-5 w-5 rounded border-border text-primary-700 focus:ring-primary-100" <?= in_array((int)$fn['id'], $funcoesMarcadas, true) ? 'checked' : '' ?>>
+        <span><?= Security::e($fn['nome']) ?><?php if (!empty($fn['descricao'])): ?><span class="block text-xs text-text-secondary"><?= Security::e($fn['descricao']) ?></span><?php endif; ?></span>
+      </label>
+    <?php endforeach; ?>
+    <p class="hidden px-2 py-3 text-sm text-text-secondary" data-bt-funcao-vazio="1">Nenhuma função encontrada. Tente outra palavra.</p>
+  </div>
+  <button type="button" class="mt-2 hidden text-sm font-semibold text-primary-700 underline" data-bt-funcao-todas="1">Ver todas as funções (<?= count($funcoes) ?>)</button>
+  <?= $erroCampo('funcoes') ?>
+</fieldset>
+<?php else: ?>
 <fieldset data-bt-cargos="1">
   <legend class="text-ds-label font-semibold text-text-primary">Cargos de interesse <span class="font-normal text-text-secondary">(escolha de 1 a <?= (int)BancoTalentosService::MAX_CARGOS ?>)</span></legend>
   <label for="bt-cargo-filtro" class="sr-only">Filtrar cargos</label>
@@ -42,6 +67,7 @@ $erroCampo = static fn(string $c): string => isset($erros[$c]) ? '<p class="mt-1
   <p class="mt-1 text-xs text-text-secondary" data-bt-cargo-contagem="1" aria-live="polite"></p>
   <?= $erroCampo('cargos') ?>
 </fieldset>
+<?php endif; ?>
 
 <div>
   <label for="bt-experiencia" class="block text-ds-label font-semibold text-text-primary">Experiência profissional</label>

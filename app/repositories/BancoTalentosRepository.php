@@ -177,12 +177,23 @@ class BancoTalentosRepository
         $offset = max(0, ($pagina - 1) * $porPagina);
         $st = $this->pdo->prepare(
             'SELECT c.id, c.cpf, c.nome, c.email, c.telefone, c.disponibilidade, c.status, c.expira_em, c.created_at, c.curriculo_arquivo,
-                    (SELECT GROUP_CONCAT(COALESCE(NULLIF(cg.descricao_oficial, \'\'), cg.nome) ORDER BY cg.nome SEPARATOR \' • \')
-                       FROM banco_talentos_cargos_interesse ci JOIN cargos cg ON cg.id = ci.cargo_id WHERE ci.cadastro_id = c.id) AS cargos
+                    ' . $this->sqlInteresses() . ' AS cargos
              FROM banco_talentos_cadastros c' . $sqlWhere . ' ORDER BY c.created_at DESC, c.id DESC LIMIT ' . (int)$porPagina . ' OFFSET ' . (int)$offset
         );
         $st->execute($params);
         return ['itens' => $st->fetchAll(PDO::FETCH_ASSOC), 'total' => $total];
+    }
+
+    /** Texto dos interesses (alias `c`): funções escolhidas; quem ainda não tem função mostra os cargos marcados antes. */
+    private function sqlInteresses(): string
+    {
+        $cargos = "(SELECT GROUP_CONCAT(COALESCE(NULLIF(cg.descricao_oficial, ''), cg.nome) ORDER BY cg.nome SEPARATOR ' • ')
+                      FROM banco_talentos_cargos_interesse ci JOIN cargos cg ON cg.id = ci.cargo_id WHERE ci.cadastro_id = c.id)";
+        if (!BancoTalentosFuncaoRepository::disponivel()) {
+            return $cargos;
+        }
+        return "COALESCE((SELECT GROUP_CONCAT(f.nome ORDER BY f.nome SEPARATOR ' • ')
+                  FROM banco_talentos_interesses i JOIN banco_talentos_funcoes f ON f.id = i.funcao_id WHERE i.cadastro_id = c.id), {$cargos})";
     }
 
     /** @return array{0:string[],1:array} */
@@ -206,6 +217,10 @@ class BancoTalentosRepository
         if (!empty($f['cargo_id'])) {
             $where[] = 'EXISTS (SELECT 1 FROM banco_talentos_cargos_interesse ci WHERE ci.cadastro_id = c.id AND ci.cargo_id = ?)';
             $params[] = (int)$f['cargo_id'];
+        }
+        if (!empty($f['funcao_id']) && BancoTalentosFuncaoRepository::disponivel()) {
+            $where[] = 'EXISTS (SELECT 1 FROM banco_talentos_interesses i WHERE i.cadastro_id = c.id AND i.funcao_id = ?)';
+            $params[] = (int)$f['funcao_id'];
         }
         if (in_array($f['disponibilidade'] ?? '', ['disponivel', 'indisponivel'], true)) {
             $where[] = 'c.disponibilidade = ?';
@@ -242,8 +257,7 @@ class BancoTalentosRepository
     {
         $st = $this->pdo->prepare(
             'SELECT c.id, c.nome, c.created_at, c.expira_em,
-                    (SELECT GROUP_CONCAT(COALESCE(NULLIF(cg.descricao_oficial, \'\'), cg.nome) ORDER BY cg.nome SEPARATOR \' • \')
-                       FROM banco_talentos_cargos_interesse ci JOIN cargos cg ON cg.id = ci.cargo_id WHERE ci.cadastro_id = c.id) AS cargos
+                    ' . $this->sqlInteresses() . ' AS cargos
              FROM banco_talentos_cadastros c
              WHERE c.status = \'ativo\' AND c.disponibilidade = \'disponivel\' ORDER BY c.created_at DESC, c.id DESC LIMIT ' . (int)$limite
         );

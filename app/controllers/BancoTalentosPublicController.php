@@ -138,6 +138,9 @@ class BancoTalentosPublicController extends Controller
     public function verificarForm(string $token): void
     {
         self::enviarCabecalhosSeguros();
+        if ($this->moduloIndisponivel()) {
+            return;
+        }
         if ($this->tokenBloqueado()) {
             $this->mensagem('Muitas tentativas', 'Aguarde alguns minutos e tente novamente.', 429);
             return;
@@ -155,6 +158,9 @@ class BancoTalentosPublicController extends Controller
     public function verificarConfirmar(string $token): void
     {
         self::enviarCabecalhosSeguros();
+        if ($this->moduloIndisponivel()) {
+            return;
+        }
         if (!Security::csrfCheck($_POST['csrf'] ?? '')) {
             $this->mensagem('Sessão expirada', 'Recarregue a página do link e tente novamente.', 400);
             return;
@@ -184,6 +190,9 @@ class BancoTalentosPublicController extends Controller
     public function minhaArea(): void
     {
         self::enviarCabecalhosSeguros();
+        if ($this->moduloIndisponivel()) {
+            return;
+        }
         $id = $this->sessaoCadastroId();
         if ($id === null) {
             $this->mensagem('Sessão expirada', 'Para acessar seu cadastro, solicite um novo link.', 401, true);
@@ -262,6 +271,9 @@ class BancoTalentosPublicController extends Controller
     private function acaoAutenticada(): ?int
     {
         self::enviarCabecalhosSeguros();
+        if ($this->moduloIndisponivel()) {
+            return null;
+        }
         if (!Security::csrfCheck($_POST['csrf'] ?? '')) {
             $this->mensagem('Sessão expirada', 'Recarregue a página e tente novamente.', 400, true);
             return null;
@@ -276,6 +288,16 @@ class BancoTalentosPublicController extends Controller
             return null;
         }
         return $id;
+    }
+
+    /** Código publicado antes da migration: responde 503 genérico SEM tocar nas tabelas (nenhum token é consultado). */
+    private function moduloIndisponivel(): bool
+    {
+        if (BancoTalentosRepository::disponivel()) {
+            return false;
+        }
+        $this->mensagem('Banco de Talentos indisponível', 'O Banco de Talentos ainda não está disponível. Volte em breve.', 503);
+        return true;
     }
 
     private function sessaoCadastroId(): ?int

@@ -391,6 +391,65 @@ try {
     }
     $check(array_filter($semCsrfFonte) === [] && str_contains($fontes['admin'], 'csrfCheck') && str_contains($fontes['admin'], "requireRole(['admin', 'rh'])"), '(F) ações administrativas: papel + permissão banco_talentos.gerenciar + CSRF');
 
+    // ---- D3. verificação com e sem as tabelas (correção do HTTP 500 antes da migration) ----------------------------------------------
+    $_SESSION = $sessaoOriginal;
+    $csrf = Security::csrfToken();
+    $tkValido = $service->emitirToken($idC, 'acesso');
+    $g = $rodar(fn() => $ctl->verificarForm($tkValido));
+    $check($g['status'] === 200 && str_contains($g['html'], 'Continuar') && $service->inspecionarToken($tkValido) !== null, '(D3) COM tabelas: GET de verificação válido responde 200 e não consome o token');
+    $inv = $rodar(fn() => $ctl->verificarForm(str_repeat('d', 64)));
+    $invPost = $rodar(fn() => $ctl->verificarConfirmar(str_repeat('d', 64)), ['csrf' => $csrf]);
+    $check($inv['status'] === 410 && $invPost['status'] === 410, '(D3) token inválido: 410 no GET e no POST');
+    $tkExpirado = $service->emitirToken($idC, 'confirmar');
+    $pdo->prepare("UPDATE banco_talentos_verificacoes SET expira_em = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE token_hash = ?")->execute([hash('sha256', $tkExpirado)]);
+    $e1 = $rodar(fn() => $ctl->verificarForm($tkExpirado));
+    $e2 = $rodar(fn() => $ctl->verificarConfirmar($tkExpirado), ['csrf' => $csrf]);
+    $check($e1['status'] === 410 && $e2['status'] === 410 && !str_contains($e1['html'] . $e2['html'], $cpfC), '(D3) token expirado: 410 no GET e no POST, sem dados');
+    $tkUsado = $service->emitirToken($idC, 'confirmar');
+    $service->usarToken($tkUsado);
+    $u1 = $rodar(fn() => $ctl->verificarForm($tkUsado));
+    $u2 = $rodar(fn() => $ctl->verificarConfirmar($tkUsado), ['csrf' => $csrf]);
+    $check($u1['status'] === 410 && $u2['status'] === 410, '(D3) token já utilizado: 410 no GET e no POST');
+    $semCsrfV = $rodar(fn() => $ctl->verificarConfirmar($tkValido), ['csrf' => 'x']);
+    $check($semCsrfV['status'] === 400 && $service->inspecionarToken($tkValido) !== null, '(D3) CSRF continua exigido na confirmação (400, token preservado)');
+
+    // SEM tabelas (mesmo sinal usado em produção: BancoTalentosRepository::disponivel() = false)
+    $disp = new ReflectionProperty(BancoTalentosRepository::class, 'disponivel');
+    $disp->setAccessible(true);
+    $estado = static fn(): string => md5(json_encode([
+        $pdo->query('SELECT * FROM banco_talentos_cadastros ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+        $pdo->query('SELECT * FROM banco_talentos_verificacoes ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+        $pdo->query('SELECT * FROM banco_talentos_historico ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+    ]));
+    $antesEstado = $estado();
+    $disp->setValue(null, false);
+    $_SESSION['bt_cadastro_id'] = $idC; // sessão de candidato remanescente
+    $_SESSION['bt_sessao_ate'] = time() + 600;
+    $semTabela = [
+        'GET verificar (token válido)' => $rodar(fn() => $ctl->verificarForm($tkValido)),
+        'GET verificar (token malformado)' => $rodar(fn() => $ctl->verificarForm('xyz')),
+        'POST verificar' => $rodar(fn() => $ctl->verificarConfirmar($tkValido), ['csrf' => $csrf]),
+        'GET inscrição' => $rodar(fn() => $ctl->form()),
+        'POST inscrição' => $rodar(fn() => $ctl->enviar(), ['csrf' => $csrf]),
+        'GET minha área' => $rodar(fn() => $ctl->minhaArea()),
+        'POST atualizar' => $rodar(fn() => $ctl->atualizar(), ['csrf' => $csrf]),
+        'POST disponibilidade' => $rodar(fn() => $ctl->disponibilidade(), ['csrf' => $csrf, 'disponibilidade' => 'indisponivel']),
+        'POST renovar' => $rodar(fn() => $ctl->renovar(), ['csrf' => $csrf, 'consentimento' => '1']),
+        'POST retirar' => $rodar(fn() => $ctl->retirar(), ['csrf' => $csrf]),
+    ];
+    $disp->setValue(null, null);
+    foreach ($semTabela as $rotulo => $r) {
+        $check($r['status'] === 503 && $r['redir'] === [] && str_contains($r['html'], 'ainda não está disponível') && !str_contains($r['html'], $cpfC) && !str_contains($r['html'], 'ZZBT') && !str_contains($r['html'], $tkValido), "(D3) SEM tabelas, {$rotulo}: 503 genérico, sem dados nem token na resposta");
+    }
+    $check($estado() === $antesEstado && $service->inspecionarToken($tkValido) !== null, '(D3) sem tabelas nenhum token é consultado/consumido e nada é gravado');
+    $srcCtl = (string)file_get_contents(BASE_PATH . '/app/controllers/BancoTalentosPublicController.php');
+    $guardaPrimeiro = true;
+    foreach (['verificarForm', 'verificarConfirmar', 'minhaArea', 'acaoAutenticada'] as $mt) {
+        $guardaPrimeiro = $guardaPrimeiro && preg_match('/function ' . $mt . '\([^)]*\)[^{]*\{\s*self::enviarCabecalhosSeguros\(\);\s*if \(\$this->moduloIndisponivel\(\)\)/', $srcCtl) === 1;
+    }
+    $check($guardaPrimeiro, '(D3) a guarda de disponibilidade vem ANTES de qualquer consulta às tabelas');
+    $_SESSION = $sessaoOriginal;
+
     // ---- F. gestão pelo RH (em processo, com usuário admin fictício) -----------------------------------------------------------------
     $admin = User::create('ZZBT Admin', 'zzbt.admin.' . $suffix . '@teste.local', password_hash('x', PASSWORD_BCRYPT), 'admin');
     User::setActiveStatus($admin, true);

@@ -167,7 +167,7 @@ O candidato escolhe **funções** simples ("Analista de Logística"); o RH mant�
 - **Agrupamento** (`BancoTalentosFuncaoService`): só chaves idênticas após remover acento/pontuação/preposições, sufixo de nível no fim e uma lista fechada de abreviações. Nunca por semelhança.
 - **Dados antigos:** `banco_talentos_cargos_interesse` é preservada. A ativação (e vínculos feitos depois dela) deriva interesses (`origem = migracao`) para quem ainda não escolheu funções.
 - **Inativação/desvinculação:** não apaga interesses já registrados.
-- **BT-02 (não implementado):** vaga → cargo oficial → `funcao_cargos` → `interesses` → cadastros ativos e disponíveis. Cargo sem função não gera sugestão. A função é critério inicial, não aprovação profissional.
+- **BT-02:** usa estes vínculos (ver "Talentos compatíveis com vagas"). A função é critério inicial, não aprovação profissional.
 - **Rollback da migration:** só é seguro sem interesses `origem = candidato`. Migration testada em MySQL 8.4 e MariaDB 11.8.9 (estrutura de teste).
 
 ### Experiência de uso (sem mudança de estrutura nem de regra)
@@ -175,3 +175,15 @@ O candidato escolhe **funções** simples ("Analista de Logística"); o RH mant�
 - **Candidato:** busca com seleção múltipla (`banco_talentos/_interesses.php` + `assets/banco-talentos.js`), igual nos dois estados do catálogo: mínimo de 3 letras, até 8 resultados, sem diferenciar acento/caixa, teclado e ARIA (combobox/listbox), etiquetas removíveis, limite de 10. Usa só as opções já presentes na página; sem JavaScript, a lista de caixas continua funcionando. As páginas públicas têm CSP `style-src 'self'`: nada de atributo `style=` no HTML.
 - **RH:** quatro etapas (`?etapa=1..4`): preparar funções, revisar pendências (cargos pendentes ou sugestões), prévia e ativação. Listas com pesquisa e seleção em massa que age só sobre os itens visíveis (`assets/banco-talentos-admin.js`).
 - **Confirmação no servidor:** "não oferecer ao público" e a criação que inclua sugestões "revisar" só executam quando a confirmação corresponde exatamente ao conjunto mostrado.
+
+## Talentos compatíveis com vagas (BT-02)
+
+`GET /admin/vagas/{id}/talentos` (`AdminVagasController::talentos`, `BancoTalentosCompatibilidadeService`). Somente leitura: não cria candidatura, não convida, não altera cadastro. Admin/RH **e** `banco_talentos.visualizar`.
+
+- **Cargo da vaga** (`VagaCargoService`): vaga de solicitação usa `solicitacoes_vaga.cargo_id`; vaga manual usa `vagas.cargo_id` (opcional; migration `2026-12-05-vagas-cargo.sql`). Sem cargo não há correspondência; o título nunca é interpretado.
+- **Correspondência:** cargo → função (`funcao_cargos`, vale mesmo com o catálogo público em preparação) → `interesses`; para quem ainda **não** escolheu funções por conta própria, também o cargo marcado antes (o próprio ou outro da mesma função). Cargo sem função: só o cargo exato.
+- **Elegíveis:** `status = ativo`, `disponibilidade = disponivel`, `expira_em` futura (conferida pela data, independentemente da rotina de vencimento). Indisponíveis aparecem só como contagem; retirados, vencidos, inativos e pendentes não aparecem.
+- **Sem pontuação, IA ou semelhança de texto.** Ordem alfabética. Nível (Jr/Pl/Sr) não é declarado pelo candidato nem filtra. Os requisitos da vaga são exibidos como não comprovados.
+- **BT-03 (não implementado):** convite, token, aceite e criação de candidatura.
+- Testes: `tests/php/integration_banco_talentos_compatibilidade.php`, `tests/banco-talentos-vagas.spec.js` (`BT2_E2E=1`).
+- Produção: aplicar `2026-12-05-vagas-cargo.sql` (com autorização). Sem a coluna, só vagas de solicitação têm cargo.

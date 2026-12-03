@@ -169,3 +169,9 @@ O candidato escolhe **funções** simples ("Analista de Logística"); o RH mant�
 - **Inativação/desvinculação:** não apaga interesses já registrados.
 - **BT-02 (não implementado):** vaga → cargo oficial → `funcao_cargos` → `interesses` → cadastros ativos e disponíveis. Cargo sem função não gera sugestão. A função é critério inicial, não aprovação profissional.
 - **Rollback da migration:** só é seguro sem interesses `origem = candidato`. Migration testada em MySQL 8.4 e MariaDB 11.8.9 (estrutura de teste).
+
+### Experiência de uso (sem mudança de estrutura nem de regra)
+
+- **Candidato:** busca com seleção múltipla (`banco_talentos/_interesses.php` + `assets/banco-talentos.js`), igual nos dois estados do catálogo: mínimo de 3 letras, até 8 resultados, sem diferenciar acento/caixa, teclado e ARIA (combobox/listbox), etiquetas removíveis, limite de 10. Usa só as opções já presentes na página; sem JavaScript, a lista de caixas continua funcionando. As páginas públicas têm CSP `style-src 'self'`: nada de atributo `style=` no HTML.
+- **RH:** quatro etapas (`?etapa=1..4`): preparar funções, revisar pendências (cargos pendentes ou sugestões), prévia e ativação. Listas com pesquisa e seleção em massa que age só sobre os itens visíveis (`assets/banco-talentos-admin.js`).
+- **Confirmação no servidor:** "não oferecer ao público" e a criação que inclua sugestões "revisar" só executam quando a confirmação corresponde exatamente ao conjunto mostrado.

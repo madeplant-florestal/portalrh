@@ -103,7 +103,7 @@ try {
     $idA = (int)$fr->findPorNomeNormalizado($chaveA)['id'];
     $idM = (int)$fr->findPorNomeNormalizado($chaveM)['id'];
     $html = $renderPublico();
-    $check(!BancoTalentosFuncaoRepository::emUso() && str_contains($html, 'name="cargos[]"') && !str_contains($html, 'name="funcoes[]"'), 'funções em preparação NÃO mudam o formulário público');
+    $check(!BancoTalentosFuncaoRepository::emUso() && str_contains($html, 'name="cargos[]"') && !str_contains($html, 'name="funcoes[]"') && str_contains($html, 'role="combobox"') && str_contains($html, 'informe os cargos de seu interesse'), 'funções em preparação NÃO mudam o formulário (cargos, com a mesma busca e texto coerente)');
     $check($fr->interessesDoCadastro($antigo) === [], 'nenhum interesse derivado antes da ativação');
 
     // ativação parcial é impossível enquanto houver cargo sem decisão
@@ -147,7 +147,7 @@ try {
 
     // ---- 5. candidato -----------------------------------------------------------------------------------------------------------------
     $html = $renderPublico();
-    $check(str_contains($html, 'Quais funções são do seu interesse?') && str_contains($html, 'name="funcoes[]"') && !str_contains($html, 'name="cargos[]"') && str_contains($html, 'data-bt-funcao-filtro') && str_contains($html, 'data-bt-funcao-vazio'), 'formulário público por função, com pesquisa e aviso de vazio');
+    $check(str_contains($html, 'Quais funções são do seu interesse?') && str_contains($html, 'name="funcoes[]"') && !str_contains($html, 'name="cargos[]"') && str_contains($html, 'role="combobox"') && str_contains($html, 'role="listbox"') && str_contains($html, 'data-bt-busca-aviso'), 'formulário público por função, com busca acessível');
     $muitas = [$idA, $idM];
     for ($i = 0; $i < 9; $i++) {
         $muitas[] = $svcF->salvar(null, "ZZFN{$suf} Extra {$i}x", '', 0, null)['id'];
@@ -201,8 +201,8 @@ try {
     $check($lista['total'] === 2 && str_contains((string)$lista['itens'][0]['cargos'], 'Função Sem Cargo'), 'filtro por função e nomes das funções na listagem');
 
     // ---- 7. autorização dos endpoints (processos separados) ------------------------------------------------------------------------
-    $req = static function (int $uid, string $role, string $metodo, array $args = [], ?array $post = null): array {
-        $cmd = [PHP_BINARY, __DIR__ . '/fixture_requisicao_http.php', (string)$uid, $role, '0', 'AdminBancoTalentosController', $metodo, '[]', json_encode($args)];
+    $req = static function (int $uid, string $role, string $metodo, array $args = [], ?array $post = null, array $get = []): array {
+        $cmd = [PHP_BINARY, __DIR__ . '/fixture_requisicao_http.php', (string)$uid, $role, '0', 'AdminBancoTalentosController', $metodo, json_encode((object)$get), json_encode($args)];
         if ($post !== null) {
             $cmd[] = json_encode($post);
         }
@@ -228,14 +228,17 @@ try {
     };
     $admin = $usuario('admin', []);
     $viewer = $usuario('viewer', ['banco_talentos.visualizar', 'banco_talentos.gerenciar']);
-    [$st, $corpo] = $req($admin, 'admin', 'funcoes');
-    $check($st === 200 && str_contains($corpo, 'data-bt-admin-funcoes') && str_contains($corpo, 'data-bt-sugestoes') && str_contains($corpo, 'data-bt-sem-funcao') && str_contains($corpo, 'data-bt-duplicidades'), 'Admin consulta funções, sugestões, sem função e duplicidades');
+    foreach ([[[], 'data-bt-funcoes-lista'], [['etapa' => 2], 'data-bt-sem-funcao'], [['etapa' => 2, 'ver' => 'sugestoes'], 'data-bt-sugestoes'], [['etapa' => 2, 'ver' => 'sugestoes'], 'data-bt-duplicidades'],
+        [['etapa' => 3], 'data-bt-previa'], [['etapa' => 4], 'data-bt-ativacao'], [['etapa' => 99], 'data-bt-ativacao']] as [$get, $marca]) {
+        [$st, $corpo] = $req($admin, 'admin', 'funcoes', [], null, $get);
+        $check($st === 200 && str_contains($corpo, 'data-bt-etapas') && str_contains($corpo, $marca), 'Admin consulta ' . json_encode($get) . " → {$marca}");
+    }
     [$st, $corpo] = $req($admin, 'admin', 'funcao', [(string)$idA]);
     $check($st === 200 && str_contains($corpo, 'data-bt-funcao-cargos') && str_contains($corpo, 'data-bt-funcao-historico'), 'Admin consulta os cargos e o histórico da função');
     foreach ([['funcoes', [], null], ['funcao', [(string)$idA], null], ['funcaoCriar', [], ['nome' => "ZZFN{$suf} Invasor"]], ['funcaoSalvar', [(string)$idA], ['nome' => 'x y']],
         ['funcaoSituacao', [(string)$idA], ['ativo' => '0']], ['funcaoVincular', [(string)$idA], ['cargos' => [$cargos[3]]]], ['funcaoDesvincular', [(string)$idA], ['cargo_id' => $cargos[0]]],
         ['funcaoSugestoes', [], ['chaves' => [$S::chave("ZZFN{$suf} SEM FUNCAO")]]], ['catalogoAtivar', [], ['revisado' => '1']], ['catalogoVoltar', [], []],
-        ['cargosNaoOfertar', [], ['cargos' => [$cargos[0]]]], ['cargosReofertar', [], ['cargo_id' => $cargos[3]]]] as [$m, $a, $post]) {
+        ['cargosNaoOfertar', [], ['cargos' => [$cargos[0]]]], ['cargosVincularPendentes', [], ['funcao_id' => $idA, 'cargos' => [$cargos[3]]]], ['cargosReofertar', [], ['cargo_id' => $cargos[3]]]] as [$m, $a, $post]) {
         [$st] = $req($viewer, 'viewer', $m, $a, $post);
         $check($st === 403, "Viewer (mesmo com permissões gravadas): {$m} → 403");
     }
@@ -254,7 +257,27 @@ try {
     [$st] = $req($rh, 'rh', 'catalogoVoltar', [], []);
     $check($st === 302 && !BancoTalentosFuncaoRepository::emUso(), 'RH volta ao catálogo anterior pela rota');
     $check(in_array($cargos[3], array_column($fr->cargosPendentes(), 'id'), true) && !$svcF->ativarCatalogo($fr->assinatura(), null)['ok'], 'cargo desvinculado volta a pendente e bloqueia nova ativação');
-    $svcF->naoOfertar(array_column($fr->cargosPendentes(), 'id'), null);
+    // "não ofertar" em massa: sem confirmação (ou com confirmação de outro conjunto) nada é gravado
+    $alvo = array_map('intval', array_column($fr->cargosPendentes(), 'id'));
+    sort($alvo);
+    [$st, $corpo] = $req($rh, 'rh', 'cargosNaoOfertar', [], ['cargos' => $alvo]);
+    $check($st === 200 && str_contains($corpo, 'data-bt-confirmacao') && str_contains($corpo, count($alvo) . ' cargo(s) deixarão') && count($fr->cargosPendentes()) === count($alvo), 'não ofertar pede confirmação com a quantidade e não grava');
+    [$st, $corpo] = $req($rh, 'rh', 'cargosNaoOfertar', [], ['cargos' => $alvo, 'confirmacao' => sha1('outro')]);
+    $check($st === 200 && str_contains($corpo, 'data-bt-confirmacao') && count($fr->cargosPendentes()) === count($alvo), 'confirmação que não corresponde ao conjunto é recusada');
+    [$st] = $req($rh, 'rh', 'cargosNaoOfertar', [], ['cargos' => $alvo, 'confirmacao' => sha1(implode(',', $alvo))]);
+    $check($st === 302 && $fr->cargosPendentes() === [], 'confirmado: grava exatamente o conjunto mostrado');
+    // vincular pendentes a uma função pela lista
+    $svcF->reofertar($cargos[3], null);
+    [$st] = $req($rh, 'rh', 'cargosVincularPendentes', [], ['funcao_id' => $idA, 'cargos' => [$cargos[3]]]);
+    $check($st === 302 && in_array($cargos[3], array_map('intval', array_column($fr->cargosDaFuncao($idA), 'id')), true), 'RH vincula cargo pendente à função pela lista');
+    // sugestão que precisa de decisão exige confirmação
+    $trainee = $cargo("ZZFN{$suf} TRAINEE AJUDANTE", "Z{$suf}5");
+    $cargos[] = $trainee;
+    $chaveT = $S::chave("ZZFN{$suf} TRAINEE AJUDANTE");
+    [$st, $corpo] = $req($rh, 'rh', 'funcaoSugestoes', [], ['chaves' => [$chaveT]]);
+    $check($st === 200 && str_contains($corpo, 'data-bt-confirmacao') && $fr->findPorNomeNormalizado($chaveT) === null, 'criar sugestão ambígua pede confirmação');
+    [$st] = $req($rh, 'rh', 'funcaoSugestoes', [], ['chaves' => [$chaveT], 'confirmacao' => sha1($chaveT)]);
+    $check($st === 302 && $fr->findPorNomeNormalizado($chaveT) !== null, 'confirmada, a função é criada');
     [$st] = $req($rh, 'rh', 'catalogoAtivar', [], ['assinatura' => $fr->assinatura()]);
     $check($st === 302 && !BancoTalentosFuncaoRepository::emUso(), 'ativação sem confirmar a revisão é recusada');
     [$st] = $req($rh, 'rh', 'catalogoAtivar', [], ['assinatura' => $fr->assinatura(), 'revisado' => '1']);

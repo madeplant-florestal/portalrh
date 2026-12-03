@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { credenciaisAdmin } = require('./support/credenciais-admin');
+const { campo, opcoes, exercitarBusca } = require('./support/busca-interesses');
 
 // Banco de Talentos (BT-01) — navegador, desktop e mobile. Público: página sem login, consentimento desmarcado, lista de cargos
 // (filtro/limite de 10), máscaras, ausência de dado pessoal na URL, e o formulário NÃO simula envio quando o e-mail está indisponível.
@@ -46,15 +47,10 @@ test.describe('Banco de Talentos — página pública', () => {
     await expect(page.locator('input[name="cpf"]')).toBeVisible();
     await expect(page.locator('input[name="curriculo"]')).toHaveAttribute('accept', 'application/pdf');
     await expect(page.getByText('Candidatar-se')).toHaveCount(0);
-    // cargos: filtro e limite de 10
-    const caixas = page.locator('input[name="cargos[]"]');
-    expect(await caixas.count()).toBeGreaterThan(10);
-    await page.locator('[data-bt-cargo-filtro]').fill('zzzz-nao-existe');
-    await expect(page.locator('[data-bt-cargo-item]:visible')).toHaveCount(0);
-    await page.locator('[data-bt-cargo-filtro]').fill('');
-    for (let i = 0; i < 10; i++) await caixas.nth(i).check();
-    await expect(page.locator('[data-bt-cargo-contagem]')).toContainText('10 de 10');
-    await expect(caixas.nth(10)).toBeDisabled();
+    // catálogo anterior (cargos oficiais): mesma busca, mínimo de 3 letras, teclado e limite de 10
+    expect(await page.locator('input[name="cargos[]"]').count()).toBeGreaterThan(10);
+    await exercitarBusca(page, 'ana', ['ass', 'enc', 'sup', 'ope', 'mec']);
+    await semRolagemHorizontal(page, 'busca @390');
     // máscaras
     await page.locator('input[name="cpf"]').fill('52998224725');
     await expect(page.locator('input[name="cpf"]')).toHaveValue('529.982.247-25');
@@ -69,7 +65,8 @@ test.describe('Banco de Talentos — página pública', () => {
     await page.locator('input[name="nome"]').fill('ZZBTE2E Visitante');
     await page.locator('input[name="email"]').fill('zzbte2e.visitante@teste.local');
     await page.locator('input[name="telefone"]').fill('67999990000');
-    await page.locator('input[name="cargos[]"]').first().check();
+    await campo(page).fill('ana');
+    await opcoes(page).first().click();
     await page.locator('textarea[name="experiencia"]').fill('Experiência de teste automatizado.');
     await page.locator('input[name="cpf"]').fill('11144477735');
     await page.locator('input[name="curriculo"]').setInputFiles({ name: 'cv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });

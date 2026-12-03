@@ -2,7 +2,7 @@
 
 /**
  * Acesso a dados das funções de interesse do Banco de Talentos (migration 2026-12-04-banco-talentos-funcoes.sql).
- * Só lê `cargos` (catálogo oficial); escreve apenas nas quatro tabelas próprias. Funções nunca são excluídas, só inativadas.
+ * Só lê `cargos` (catálogo oficial); escreve apenas nas tabelas próprias. Funções nunca são excluídas, só inativadas.
  */
 class BancoTalentosFuncaoRepository
 {
@@ -19,7 +19,7 @@ class BancoTalentosFuncaoRepository
         return $this->pdo;
     }
 
-    /** As quatro tabelas existem? Código publicado antes da migration continua no comportamento por cargo oficial. */
+    /** As seis tabelas existem? Código publicado antes da migration continua no comportamento por cargo oficial. */
     public static function disponivel(bool $recarregar = false): bool
     {
         if (self::$disponivel !== null && !$recarregar) {
@@ -28,20 +28,98 @@ class BancoTalentosFuncaoRepository
         try {
             $n = (int)Database::conn()->query(
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN
-                 ('banco_talentos_funcoes','banco_talentos_funcao_cargos','banco_talentos_interesses','banco_talentos_funcoes_historico')"
+                 ('banco_talentos_funcoes','banco_talentos_funcao_cargos','banco_talentos_interesses','banco_talentos_funcoes_historico',
+                  'banco_talentos_catalogo','banco_talentos_cargos_nao_ofertados')"
             )->fetchColumn();
-            self::$disponivel = $n === 4;
+            self::$disponivel = $n === 6;
         } catch (Throwable $e) {
             self::$disponivel = false;
         }
         return self::$disponivel;
     }
 
-    /** O formulário usa funções só quando há tabelas E ao menos uma função ativa. */
+    /** O formulário usa funções somente depois da ativação explícita do catálogo. */
     public static function emUso(): bool
     {
         return self::disponivel()
-            && (bool)Database::conn()->query('SELECT 1 FROM banco_talentos_funcoes WHERE ativo = 1 LIMIT 1')->fetchColumn();
+            && (bool)Database::conn()->query('SELECT 1 FROM banco_talentos_catalogo WHERE id = 1 AND ativado_em IS NOT NULL')->fetchColumn();
+    }
+
+    /** Trava a linha de estado até o fim da transação (ativação/retorno concorrentes se enfileiram). @return bool ativado? */
+    public function travarCatalogo(): bool
+    {
+        return $this->pdo->query('SELECT ativado_em FROM banco_talentos_catalogo WHERE id = 1 FOR UPDATE')->fetchColumn() !== null;
+    }
+
+    public function gravarAtivacao(bool $ativado, ?int $usuarioId): void
+    {
+        $this->pdo->prepare('UPDATE banco_talentos_catalogo SET ativado_em = ' . ($ativado ? 'NOW()' : 'NULL') . ', ativado_por = ? WHERE id = 1')
+            ->execute([$ativado ? $usuarioId : null]);
+    }
+
+    public function totalAtivas(): int
+    {
+        return (int)$this->pdo->query('SELECT COUNT(*) FROM banco_talentos_funcoes WHERE ativo = 1')->fetchColumn();
+    }
+
+    public function totalEscolhasDeCandidatos(): int
+    {
+        return (int)$this->pdo->query("SELECT COUNT(*) FROM banco_talentos_interesses WHERE origem = 'candidato'")->fetchColumn();
+    }
+
+    public function removerInteressesDerivados(): int
+    {
+        return (int)$this->pdo->exec("DELETE FROM banco_talentos_interesses WHERE origem = 'migracao'");
+    }
+
+    /** Cargos sem função e sem decisão de "não ofertar" (resíduo técnico "ZZ ..." não conta). */
+    public function cargosPendentes(): array
+    {
+        $fora = array_column($this->cargosNaoOfertados(), 'id', 'id');
+        return array_values(array_filter($this->cargosSemFuncao(), static fn(array $c): bool => !isset($fora[$c['id']])
+            && !str_starts_with(BancoTalentosFuncaoService::limpar($c['nome']), 'ZZ ')));
+    }
+
+    public function cargosNaoOfertados(): array
+    {
+        return $this->pdo->query(
+            "SELECT c.id, c.codigo_cargo AS codigo, COALESCE(NULLIF(c.descricao_oficial, ''), c.nome) AS nome
+             FROM banco_talentos_cargos_nao_ofertados n JOIN cargos c ON c.id = n.cargo_id ORDER BY nome"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function naoOfertar(int $cargoId, ?int $usuarioId): bool
+    {
+        $st = $this->pdo->prepare('INSERT IGNORE INTO banco_talentos_cargos_nao_ofertados (cargo_id, usuario_id) VALUES (?, ?)');
+        $st->execute([$cargoId, $usuarioId]);
+        return $st->rowCount() === 1;
+    }
+
+    public function reofertar(int $cargoId): bool
+    {
+        $st = $this->pdo->prepare('DELETE FROM banco_talentos_cargos_nao_ofertados WHERE cargo_id = ?');
+        $st->execute([$cargoId]);
+        return $st->rowCount() === 1;
+    }
+
+    /** Impressão digital do conjunto revisado: muda se alguém alterar funções, vínculos ou decisões. */
+    public function assinatura(): string
+    {
+        $partes = [
+            $this->pdo->query('SELECT id, nome, descricao, ativo, ordem FROM banco_talentos_funcoes ORDER BY id')->fetchAll(PDO::FETCH_NUM),
+            $this->pdo->query('SELECT cargo_id, funcao_id FROM banco_talentos_funcao_cargos ORDER BY cargo_id')->fetchAll(PDO::FETCH_NUM),
+            array_column($this->cargosNaoOfertados(), 'id'),
+            array_column($this->cargosPendentes(), 'id'),
+        ];
+        return sha1(json_encode($partes));
+    }
+
+    public function historicoCatalogo(): array
+    {
+        return $this->pdo->query(
+            'SELECT h.evento, h.detalhe, h.created_at, u.nome AS usuario_nome FROM banco_talentos_funcoes_historico h
+             LEFT JOIN usuarios u ON u.id = h.usuario_id WHERE h.funcao_id IS NULL ORDER BY h.id DESC'
+        )->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /** @return array<int,array{id:int,nome:string,descricao:?string}> ativas, por ordem e depois alfabética */
@@ -117,7 +195,11 @@ class BancoTalentosFuncaoRepository
     {
         $st = $this->pdo->prepare('INSERT IGNORE INTO banco_talentos_funcao_cargos (cargo_id, funcao_id) VALUES (?, ?)');
         $st->execute([$cargoId, $funcaoId]);
-        return $st->rowCount() === 1;
+        $vinculou = $st->rowCount() === 1;
+        if ($vinculou) {
+            $this->reofertar($cargoId); // vincular substitui a decisão anterior de não ofertar
+        }
+        return $vinculou;
     }
 
     public function desvincularCargo(int $funcaoId, int $cargoId): bool
@@ -168,7 +250,7 @@ class BancoTalentosFuncaoRepository
         }
     }
 
-    public function registrarHistorico(int $funcaoId, string $evento, ?string $detalhe, ?int $usuarioId): void
+    public function registrarHistorico(?int $funcaoId, string $evento, ?string $detalhe, ?int $usuarioId): void
     {
         $this->pdo->prepare('INSERT INTO banco_talentos_funcoes_historico (funcao_id, evento, detalhe, usuario_id) VALUES (?, ?, ?, ?)')
             ->execute([$funcaoId, $evento, $detalhe !== null ? mb_substr($detalhe, 0, 500) : null, $usuarioId]);

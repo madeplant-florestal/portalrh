@@ -2,15 +2,16 @@
 
 /**
  * Integração — funções de interesse do Banco de Talentos, sobre o banco LOCAL. Cargos, funções, cadastros e usuários FICTÍCIOS (ZZFN),
- * removidos no final. Nada é enviado por e-mail. Exige que não haja função ativa no banco local (senão pula).
+ * removidos no final. Nada é enviado por e-mail. Exige banco local sem funções cadastradas e catálogo não ativado (senão pula).
  */
 require __DIR__ . '/../../app/core/bootstrap.php';
 require_once APP_PATH . '/views/partials/modulo-topo.php';
 
 SchemaManager::ensure();
 $pdo = Database::conn();
-if (!BancoTalentosRepository::disponivel(true) || !BancoTalentosFuncaoRepository::disponivel(true) || BancoTalentosFuncaoRepository::emUso()) {
-    echo "SKIP integration_banco_talentos_funcoes (migrations não aplicadas ou já existem funções ativas no banco local)\n";
+if (!BancoTalentosRepository::disponivel(true) || !BancoTalentosFuncaoRepository::disponivel(true) || BancoTalentosFuncaoRepository::emUso()
+    || (int)$pdo->query('SELECT (SELECT COUNT(*) FROM banco_talentos_funcoes) + (SELECT COUNT(*) FROM banco_talentos_cargos_nao_ofertados)')->fetchColumn() > 0) {
+    echo "SKIP integration_banco_talentos_funcoes (migrations não aplicadas ou já há catálogo de funções no banco local)\n";
     exit(0);
 }
 $falhas = 0;
@@ -51,6 +52,7 @@ $cargo = static function (string $nome, string $cod) use ($pdo): int {
 $cargos = [$cargo($nomeA, "Z{$suf}1"), $cargo("{$nomeA} J I", "Z{$suf}2"), $cargo("ZZFN{$suf} MOTORISTA", "Z{$suf}3"), $cargo("ZZFN{$suf} SEM FUNCAO", "Z{$suf}4")];
 $cadastros = [];
 $usuarios = [];
+$historicoAntes = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM banco_talentos_funcoes_historico')->fetchColumn();
 $fr = new BancoTalentosFuncaoRepository();
 $svcF = new BancoTalentosFuncaoService($fr);
 $svc = new BancoTalentosService();
@@ -83,7 +85,7 @@ $renderPublico = static function (): string {
 
 try {
     // ---- 2. antes de publicar: comportamento anterior; cadastro antigo por cargo ----------------------------------------------------
-    $check(str_contains($renderPublico(), 'name="cargos[]"'), 'sem função ativa o formulário continua por cargo oficial');
+    $check(str_contains($renderPublico(), 'name="cargos[]"'), 'catálogo não ativado: o formulário continua por cargo oficial');
     $v = $svc->validar($dados($cpf(310000000 + (int)$suf), ['cargos' => [$cargos[0], $cargos[1], $cargos[3]]]), true);
     $antigo = $svc->cadastrar($v['dados'], $arq)['cadastro_id'];
     $cadastros[] = $antigo;
@@ -95,13 +97,37 @@ try {
     $chaveM = $S::chave("ZZFN{$suf} MOTORISTA");
     $check(isset($svcF->sugestoes()[$chaveA]) && count($svcF->sugestoes()[$chaveA]['cargos']) === 2, 'sugestão agrupa os dois níveis do mesmo cargo');
     $r = $svcF->aplicarSugestoes([$chaveA, $chaveM, 'chave inexistente'], null);
-    $check($r['funcoes'] === 2 && $r['cargos'] === 3 && $r['interesses'] === 1, 'publica só o escolhido e deriva UM interesse (dois cargos equivalentes não duplicam)');
+    $check($r['funcoes'] === 2 && $r['cargos'] === 3 && $r['interesses'] === 0, 'em preparação: cria só o escolhido, sem derivar interesses');
     $r2 = $svcF->aplicarSugestoes([$chaveA, $chaveM], null);
     $check($r2['funcoes'] === 0 && $r2['cargos'] === 0 && $r2['interesses'] === 0, 'publicação é idempotente');
     $idA = (int)$fr->findPorNomeNormalizado($chaveA)['id'];
     $idM = (int)$fr->findPorNomeNormalizado($chaveM)['id'];
-    $check(array_column($fr->interessesDoCadastro($antigo), 'origem') === ['migracao'] && count($repo->cargosDoCadastro($antigo)) === 3 && count($repo->consentimentos($antigo)) === $consentAntes && $repo->find($antigo)['disponibilidade'] === 'disponivel', 'vínculos antigos, consentimento e disponibilidade preservados');
-    $check(in_array($cargos[3], array_column($fr->cargosSemFuncao(), 'id'), true), 'cargo sem função continua listado como sem função');
+    $html = $renderPublico();
+    $check(!BancoTalentosFuncaoRepository::emUso() && str_contains($html, 'name="cargos[]"') && !str_contains($html, 'name="funcoes[]"'), 'funções em preparação NÃO mudam o formulário público');
+    $check($fr->interessesDoCadastro($antigo) === [], 'nenhum interesse derivado antes da ativação');
+
+    // ativação parcial é impossível enquanto houver cargo sem decisão
+    $t = $svcF->ativarCatalogo($fr->assinatura(), null);
+    $check(!$t['ok'] && str_contains($t['mensagem'], 'sem decisão') && !BancoTalentosFuncaoRepository::emUso(), 'ativação parcial recusada (cargos pendentes)');
+    // o RH decide os demais como "não ofertados" (inclui o que já existia no banco local; removido no fim)
+    $pendentes = array_column($fr->cargosPendentes(), 'id');
+    $assinaturaVelha = $fr->assinatura();
+    $check($svcF->naoOfertar($pendentes, null) === count($pendentes) && $fr->cargosPendentes() === [] && $svcF->impedimentoAtivacao() === null, 'decisão explícita zera os pendentes');
+    $check(!isset($svcF->sugestoes()[$S::chave("ZZFN{$suf} SEM FUNCAO")]), 'cargo não ofertado deixa de ser sugerido');
+    $t = $svcF->ativarCatalogo($assinaturaVelha, null);
+    $check(!$t['ok'] && str_contains($t['mensagem'], 'mudou') && !BancoTalentosFuncaoRepository::emUso(), 'conjunto alterado depois da revisão: ativação recusada, nada gravado');
+    $check($svcF->reofertar($cargos[3], null) && !$svcF->ativarCatalogo($fr->assinatura(), null)['ok'] && $svcF->naoOfertar([$cargos[3]], null) === 1, 'cargo reconsiderado volta a bloquear a ativação');
+
+    $t = $svcF->ativarCatalogo($fr->assinatura(), null);
+    $check($t['ok'] && BancoTalentosFuncaoRepository::emUso(), 'ativação completa');
+    $check(!$svcF->ativarCatalogo($fr->assinatura(), null)['ok'], 'ativar de novo é recusado');
+    $check(array_column($fr->interessesDoCadastro($antigo), 'origem') === ['migracao'] && count($repo->cargosDoCadastro($antigo)) === 3 && count($repo->consentimentos($antigo)) === $consentAntes && $repo->find($antigo)['disponibilidade'] === 'disponivel', 'UM interesse derivado (sem duplicar); vínculos antigos, consentimento e disponibilidade preservados');
+    $check(in_array('catalogo_ativado', array_column($fr->historicoCatalogo(), 'evento'), true), 'ativação auditada');
+
+    // retorno seguro enquanto ninguém escolheu funções
+    $t = $svcF->voltarCatalogoAnterior(null);
+    $check($t['ok'] && !BancoTalentosFuncaoRepository::emUso() && str_contains($renderPublico(), 'name="cargos[]"') && count($fr->cargosDaFuncao((int)$fr->findPorNomeNormalizado($chaveA)['id'])) === 2 && count($repo->cargosDoCadastro($antigo)) === 3, 'retorno seguro: formulário anterior, funções e cargos antigos preservados');
+    $check($svcF->ativarCatalogo($fr->assinatura(), null)['ok'] && count($fr->interessesDoCadastro($antigo)) === 1, 'reativação recria o interesse derivado');
     $check(count($fr->cargosDaFuncao($idA)) === 2 && count($fr->historico($idA)) === 3, 'vínculos persistidos com IDs oficiais e histórico (criada + 2 vínculos)');
 
     // ---- 4. administração -----------------------------------------------------------------------------------------------------------
@@ -150,6 +176,23 @@ try {
     $fr->derivarInteressesAntigos();
     $check(!in_array($idA, array_map('intval', array_column($fr->interessesDoCadastro($antigo), 'id')), true) && count($repo->cargosDoCadastro($antigo)) === 3, 'depois da escolha própria, a derivação não repõe função removida; cargos antigos ficam');
 
+    $t = $svcF->voltarCatalogoAnterior(null);
+    $check(!$t['ok'] && str_contains($t['mensagem'], 'Não é seguro') && BancoTalentosFuncaoRepository::emUso(), 'retorno recusado depois que candidatos escolheram funções');
+    $check($svcF->salvar($idA, "ZZFN{$suf} Analista Renomeado", '', 0, null)['ok'] && BancoTalentosFuncaoRepository::emUso() && array_map('intval', array_column($fr->interessesDoCadastro($antigo), 'id')) === [$vazia['id']], 'edição posterior não troca o catálogo nem apaga interesses');
+
+    // Kanban com interesses por função
+    $kanban = array_column($repo->paraKanban(500), 'cargos', 'id');
+    $check(isset($kanban[$novo]) && str_contains((string)$kanban[$novo], 'ZZFN'), 'Kanban mostra as funções do candidato');
+
+    // a última função ativa não pode ser inativada com o catálogo ativo
+    foreach ($fr->ativas() as $fn) {
+        if ((int)$fn['id'] !== $idA) {
+            $svcF->definirAtivo((int)$fn['id'], false, null);
+        }
+    }
+    $check(!$svcF->definirAtivo($idA, false, null) && $fr->totalAtivas() === 1, 'a última função ativa é protegida');
+    $svcF->definirAtivo($vazia['id'], true, null);
+
     // ---- 6. gestão: filtro e exibição -----------------------------------------------------------------------------------------------
     $agora = new DateTimeImmutable('now');
     $lista = $repo->listar(['q' => 'ZZFN', 'funcao_id' => $idA], 1, 20, $agora, 30);
@@ -191,7 +234,8 @@ try {
     $check($st === 200 && str_contains($corpo, 'data-bt-funcao-cargos') && str_contains($corpo, 'data-bt-funcao-historico'), 'Admin consulta os cargos e o histórico da função');
     foreach ([['funcoes', [], null], ['funcao', [(string)$idA], null], ['funcaoCriar', [], ['nome' => "ZZFN{$suf} Invasor"]], ['funcaoSalvar', [(string)$idA], ['nome' => 'x y']],
         ['funcaoSituacao', [(string)$idA], ['ativo' => '0']], ['funcaoVincular', [(string)$idA], ['cargos' => [$cargos[3]]]], ['funcaoDesvincular', [(string)$idA], ['cargo_id' => $cargos[0]]],
-        ['funcaoSugestoes', [], ['chaves' => [$S::chave("ZZFN{$suf} SEM FUNCAO")]]]] as [$m, $a, $post]) {
+        ['funcaoSugestoes', [], ['chaves' => [$S::chave("ZZFN{$suf} SEM FUNCAO")]]], ['catalogoAtivar', [], ['revisado' => '1']], ['catalogoVoltar', [], []],
+        ['cargosNaoOfertar', [], ['cargos' => [$cargos[0]]]], ['cargosReofertar', [], ['cargo_id' => $cargos[3]]]] as [$m, $a, $post]) {
         [$st] = $req($viewer, 'viewer', $m, $a, $post);
         $check($st === 403, "Viewer (mesmo com permissões gravadas): {$m} → 403");
     }
@@ -200,6 +244,21 @@ try {
     $check($st === 400 && (bool)$fr->find($idA)['ativo'], 'sem CSRF válido: 400');
     [$st] = $req($admin, 'admin', 'funcaoSituacao', [(string)$idA], ['ativo' => '0']);
     $check($st === 302 && !$fr->find($idA)['ativo'], 'Admin inativa pela rota');
+    $rh = $usuario('rh', []);
+    [$st, $corpo] = $req($rh, 'rh', 'funcoes');
+    $check($st === 200 && str_contains($corpo, 'data-bt-catalogo="ativo"'), 'RH consulta o catálogo ativo');
+    [$st] = $req($rh, 'rh', 'funcaoSituacao', [(string)$idA], ['ativo' => '1']);
+    $check($st === 302 && (bool)$fr->find($idA)['ativo'], 'RH altera função pela rota');
+    // retorno + ativação pelas rotas (limpa antes as escolhas fictícias)
+    $pdo->prepare('DELETE FROM banco_talentos_interesses WHERE cadastro_id IN (' . implode(',', $cadastros) . ") AND origem = ?")->execute(['candidato']);
+    [$st] = $req($rh, 'rh', 'catalogoVoltar', [], []);
+    $check($st === 302 && !BancoTalentosFuncaoRepository::emUso(), 'RH volta ao catálogo anterior pela rota');
+    $check(in_array($cargos[3], array_column($fr->cargosPendentes(), 'id'), true) && !$svcF->ativarCatalogo($fr->assinatura(), null)['ok'], 'cargo desvinculado volta a pendente e bloqueia nova ativação');
+    $svcF->naoOfertar(array_column($fr->cargosPendentes(), 'id'), null);
+    [$st] = $req($rh, 'rh', 'catalogoAtivar', [], ['assinatura' => $fr->assinatura()]);
+    $check($st === 302 && !BancoTalentosFuncaoRepository::emUso(), 'ativação sem confirmar a revisão é recusada');
+    [$st] = $req($rh, 'rh', 'catalogoAtivar', [], ['assinatura' => $fr->assinatura(), 'revisado' => '1']);
+    $check($st === 302 && BancoTalentosFuncaoRepository::emUso() && (int)$pdo->query("SELECT COUNT(*) FROM auditoria_usuarios WHERE action = 'banco_talentos.funcao_catalogo_ativado' AND actor_usuario_id = {$rh}")->fetchColumn() === 1, 'RH ativa pela rota, com auditoria do autor');
 } finally {
     @unlink($tmp);
     foreach ($cadastros as $id) {
@@ -209,6 +268,9 @@ try {
         }
         $pdo->prepare('DELETE FROM banco_talentos_cadastros WHERE id = ?')->execute([$id]);
     }
+    $pdo->exec('UPDATE banco_talentos_catalogo SET ativado_em = NULL, ativado_por = NULL WHERE id = 1');
+    $pdo->exec('DELETE FROM banco_talentos_cargos_nao_ofertados');
+    $pdo->exec("DELETE FROM banco_talentos_funcoes_historico WHERE funcao_id IS NULL AND id > {$historicoAntes}");
     $like = $pdo->quote("ZZFN{$suf}%");
     $pdo->exec("DELETE fc FROM banco_talentos_funcao_cargos fc JOIN banco_talentos_funcoes f ON f.id = fc.funcao_id WHERE f.nome_normalizado LIKE {$like}");
     $pdo->exec("DELETE h FROM banco_talentos_funcoes_historico h JOIN banco_talentos_funcoes f ON f.id = h.funcao_id WHERE f.nome_normalizado LIKE {$like}");

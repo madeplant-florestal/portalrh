@@ -166,7 +166,7 @@ class BancoTalentosFuncaoService
     /** Sugestões sobre os cargos ainda sem função; informa a função existente quando a chave coincide. */
     public function sugestoes(): array
     {
-        $sugestoes = self::agrupar($this->repo->cargosSemFuncao());
+        $sugestoes = self::agrupar($this->repo->cargosPendentes());
         foreach ($sugestoes as $chave => &$s) {
             $s['funcao_existente'] = $this->repo->findPorNomeNormalizado($chave);
         }
@@ -175,8 +175,8 @@ class BancoTalentosFuncaoService
     }
 
     /**
-     * Publica as sugestões ESCOLHIDAS pelo RH: cria a função (ou reutiliza a de mesmo nome), vincula os cargos e deriva os interesses
-     * dos cadastros antigos.
+     * Prepara as sugestões ESCOLHIDAS pelo RH: cria a função (ou reutiliza a de mesmo nome) e vincula os cargos. Não muda o formulário
+     * público enquanto o catálogo não for ativado (depois de ativado, também deriva os interesses antigos).
      *
      * @param string[] $chaves
      * @return array{funcoes:int,cargos:int,interesses:int}
@@ -206,7 +206,7 @@ class BancoTalentosFuncaoService
                     }
                 }
             }
-            $res['interesses'] = $this->repo->derivarInteressesAntigos();
+            $res['interesses'] = $this->derivarSeAtivado();
             $pdo->commit();
         } catch (Throwable $e) {
             $pdo->rollBack();
@@ -250,9 +250,115 @@ class BancoTalentosFuncaoService
         if ($f === null || (bool)$f['ativo'] === $ativo) {
             return false;
         }
+        // Com o catálogo ativado, a última função ativa não pode sair: o formulário ficaria sem opções.
+        if (!$ativo && BancoTalentosFuncaoRepository::emUso() && $this->repo->totalAtivas() <= 1) {
+            return false;
+        }
         $this->repo->definirAtivo($id, $ativo);
         $this->repo->registrarHistorico($id, $ativo ? 'ativada' : 'inativada', null, $usuarioId);
         return true;
+    }
+
+    private function derivarSeAtivado(): int
+    {
+        return BancoTalentosFuncaoRepository::emUso() ? $this->repo->derivarInteressesAntigos() : 0;
+    }
+
+    /** Decide não oferecer ao público cargos ainda sem função. @param int[] $cargoIds */
+    public function naoOfertar(array $cargoIds, ?int $usuarioId): int
+    {
+        $livres = array_column($this->repo->cargosSemFuncao(), 'nome', 'id');
+        $nomes = [];
+        foreach (array_unique(array_map('intval', $cargoIds)) as $id) {
+            if (isset($livres[$id]) && $this->repo->naoOfertar($id, $usuarioId)) {
+                $nomes[] = "{$livres[$id]} (#{$id})";
+            }
+        }
+        if ($nomes !== []) {
+            $this->repo->registrarHistorico(null, 'cargo_nao_ofertado', implode('; ', $nomes), $usuarioId);
+        }
+        return count($nomes);
+    }
+
+    public function reofertar(int $cargoId, ?int $usuarioId): bool
+    {
+        if (!$this->repo->reofertar($cargoId)) {
+            return false;
+        }
+        $this->repo->registrarHistorico(null, 'cargo_reconsiderado', "cargo #{$cargoId}", $usuarioId);
+        return true;
+    }
+
+    /** Motivo que impede a ativação (null = pode ativar). */
+    public function impedimentoAtivacao(): ?string
+    {
+        $pendentes = count($this->repo->cargosPendentes());
+        if ($pendentes > 0) {
+            return "{$pendentes} cargo(s) oficial(is) ainda sem decisão: vincule a uma função ou marque como não ofertado.";
+        }
+        return $this->repo->totalAtivas() === 0 ? 'Não há função ativa.' : null;
+    }
+
+    /**
+     * Ativa o conjunto revisado, em uma única transação. `$assinatura` é a do conjunto que o RH viu na tela.
+     *
+     * @return array{ok:bool,mensagem:string}
+     */
+    public function ativarCatalogo(string $assinatura, ?int $usuarioId): array
+    {
+        return $this->transacaoCatalogo(function (bool $ativado) use ($assinatura, $usuarioId): array {
+            if ($ativado) {
+                return [false, 'O catálogo já está ativo.'];
+            }
+            $impedimento = $this->impedimentoAtivacao();
+            if ($impedimento !== null) {
+                return [false, $impedimento];
+            }
+            if (!hash_equals($this->repo->assinatura(), $assinatura)) {
+                return [false, 'O catálogo mudou desde que a tela foi aberta. Revise e confirme novamente.'];
+            }
+            $this->repo->gravarAtivacao(true, $usuarioId);
+            $derivados = $this->repo->derivarInteressesAntigos();
+            $resumo = $this->repo->totalAtivas() . ' função(ões) ativa(s), ' . count($this->repo->cargosNaoOfertados()) . " cargo(s) não ofertado(s), {$derivados} interesse(s) derivado(s)";
+            $this->repo->registrarHistorico(null, 'catalogo_ativado', $resumo, $usuarioId);
+            return [true, "Catálogo ativado: {$resumo}."];
+        });
+    }
+
+    /**
+     * Volta o formulário aos cargos oficiais. Só é seguro enquanto nenhum candidato escolheu funções (essa escolha não existe no
+     * catálogo anterior). Remove apenas interesses DERIVADOS, que são recriados dos cargos preservados na próxima ativação.
+     *
+     * @return array{ok:bool,mensagem:string}
+     */
+    public function voltarCatalogoAnterior(?int $usuarioId): array
+    {
+        return $this->transacaoCatalogo(function (bool $ativado) use ($usuarioId): array {
+            if (!$ativado) {
+                return [false, 'O catálogo de funções não está ativo.'];
+            }
+            if ($this->repo->totalEscolhasDeCandidatos() > 0) {
+                return [false, 'Não é seguro voltar: já há candidatos que escolheram funções. Ajuste ou inative funções individualmente.'];
+            }
+            $removidos = $this->repo->removerInteressesDerivados();
+            $this->repo->gravarAtivacao(false, $usuarioId);
+            $this->repo->registrarHistorico(null, 'catalogo_desativado', "{$removidos} interesse(s) derivado(s) removido(s)", $usuarioId);
+            return [true, 'O formulário voltou ao catálogo anterior. Funções e vínculos foram preservados.'];
+        });
+    }
+
+    private function transacaoCatalogo(callable $acao): array
+    {
+        $pdo = $this->repo->pdo();
+        $pdo->beginTransaction();
+        try {
+            [$ok, $mensagem] = $acao($this->repo->travarCatalogo());
+            $ok ? $pdo->commit() : $pdo->rollBack();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        return ['ok' => $ok, 'mensagem' => $mensagem];
     }
 
     /** Vincula um cargo oficial ativo e ainda sem função. */
@@ -263,7 +369,7 @@ class BancoTalentosFuncaoService
             return false;
         }
         $this->repo->registrarHistorico($funcaoId, 'cargo_vinculado', "{$livre['nome']} (cargo #{$cargoId})", $usuarioId);
-        $this->repo->derivarInteressesAntigos();
+        $this->derivarSeAtivado();
         return true;
     }
 

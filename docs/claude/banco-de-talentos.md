@@ -158,10 +158,14 @@ O candidato escolhe **funções** simples ("Analista de Logística"); o RH mant�
 | `banco_talentos_interesses` | cadastro → função (`origem`: `candidato` ou `migracao`) |
 | `banco_talentos_funcoes_historico` | auditoria das alterações do RH |
 
-- **Transição:** sem as tabelas, ou sem função ativa, o formulário continua por cargo oficial. A primeira função publicada muda o formulário; por isso publique o conjunto de uma vez.
-- **Publicação:** `/admin/banco-de-talentos/funcoes` (consulta: `banco_talentos.visualizar`; alterações: `banco_talentos.gerenciar`). Sugestões seguras vêm marcadas; trainee, direção/sociedade e grafias duvidosas exigem decisão.
+- **Catálogo em preparação:** sem as tabelas ou sem ativação, o formulário continua por cargo oficial. Criar funções e vínculos não muda nada para o candidato.
+- **Ativação** (`/admin/banco-de-talentos/funcoes`, `banco_talentos.gerenciar`): ação explícita e transacional. Exige que todo cargo oficial ativo esteja vinculado a uma função ou marcado como **não ofertado** (resíduo "ZZ " não conta), ao menos uma função ativa e que o conjunto não tenha mudado desde que a tela foi aberta. Auditada em `auditoria_usuarios` e em `banco_talentos_funcoes_historico` (`funcao_id` nulo).
+- **Depois de ativo:** edições valem função por função; função nova ativa aparece de imediato; a última função ativa não pode ser inativada; cargos novos do METADADOS ficam pendentes sem desativar o catálogo.
+- **Voltar ao catálogo anterior:** só enquanto nenhum interesse tiver `origem = candidato`. Remove apenas interesses derivados (recriados na próxima ativação).
+- Tabelas adicionais: `banco_talentos_catalogo` (estado, linha única) e `banco_talentos_cargos_nao_ofertados`.
+- **Publicação das sugestões:** seguras vêm marcadas; trainee, direção/sociedade e grafias duvidosas exigem decisão.
 - **Agrupamento** (`BancoTalentosFuncaoService`): só chaves idênticas após remover acento/pontuação/preposições, sufixo de nível no fim e uma lista fechada de abreviações. Nunca por semelhança.
-- **Dados antigos:** `banco_talentos_cargos_interesse` é preservada. A publicação/vinculação deriva interesses (`origem = migracao`) para quem ainda não escolheu funções.
+- **Dados antigos:** `banco_talentos_cargos_interesse` é preservada. A ativação (e vínculos feitos depois dela) deriva interesses (`origem = migracao`) para quem ainda não escolheu funções.
 - **Inativação/desvinculação:** não apaga interesses já registrados.
 - **BT-02 (não implementado):** vaga → cargo oficial → `funcao_cargos` → `interesses` → cadastros ativos e disponíveis. Cargo sem função não gera sugestão. A função é critério inicial, não aprovação profissional.
-- **Rollback:** só é seguro sem interesses `origem = candidato`.
+- **Rollback da migration:** só é seguro sem interesses `origem = candidato`. Migration testada em MySQL 8.4 e MariaDB 11.8.9 (estrutura de teste).

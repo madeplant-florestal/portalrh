@@ -30,8 +30,24 @@ test('RH publica sugestões e o candidato pesquisa e escolhe funções', async (
   await expect(page.locator('[data-bt-sugestao="segura"] input').first()).toBeChecked();
   const revisar = page.locator('[data-bt-sugestao="revisar"] input');
   if (await revisar.count()) await expect(revisar.first()).not.toBeChecked();
-  await page.getByRole('button', { name: 'Publicar sugestões marcadas' }).click();
-  await expect(page.getByRole('status')).toContainText('Publicado');
+  await page.getByRole('button', { name: 'Criar funções marcadas' }).click();
+  await expect(page.getByRole('status')).toContainText('Preparado');
+  // em preparação: o formulário público não muda e não há como ativar parcialmente
+  await expect(page.locator('[data-bt-catalogo="preparacao"]')).toBeVisible();
+  await expect(page.locator('[data-bt-impedimento]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ativar catálogo no formulário público' })).toHaveCount(0);
+  await page.goto(`${base}/banco-de-talentos`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('input[name="cargos[]"]').first()).toBeAttached();
+  await expect(page.locator('input[name="funcoes[]"]')).toHaveCount(0);
+  // o RH decide os pendentes e ativa explicitamente
+  await page.goto(`${base}/admin/banco-de-talentos/funcoes`, { waitUntil: 'domcontentloaded' });
+  await page.locator('input[name="cargos[]"]').evaluateAll((els) => els.forEach((el) => { el.checked = true; }));
+  await page.getByRole('button', { name: 'Não oferecer ao público os marcados' }).click();
+  await expect(page.locator('[data-bt-nao-ofertados]')).toBeVisible();
+  await page.locator('[data-bt-previa] summary').click();
+  await page.locator('input[name="revisado"]').check();
+  await page.getByRole('button', { name: 'Ativar catálogo no formulário público' }).click();
+  await expect(page.locator('[data-bt-catalogo="ativo"]')).toBeVisible();
   await semRolagemHorizontal(page, 'funções @desktop');
   await page.locator('[data-bt-funcoes-lista] a').first().click();
   await expect(page.locator('[data-bt-funcao-cargos]')).toBeVisible();

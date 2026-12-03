@@ -42,7 +42,7 @@ class AdminBancoTalentosController extends Controller
             'filtros' => $filtros, 'contagens' => $repo->contagens($agora, $dias), 'diasAviso' => $dias,
             'cargos' => (new CatalogoMetadadosRepository('cargos'))->listarOficiais(),
             'agora' => $agora,
-            'funcoes' => BancoTalentosFuncaoRepository::disponivel() ? (new BancoTalentosFuncaoRepository())->todas() : null,
+            'funcoes' => BancoTalentosFuncaoRepository::disponivel() ? (BancoTalentosFuncaoRepository::emUso() ? (new BancoTalentosFuncaoRepository())->todas() : []) : null,
         ], 'layouts/app-shell');
     }
 
@@ -127,7 +127,9 @@ class AdminBancoTalentosController extends Controller
         $todas = $repo->todas();
         $sugestoes = $service->sugestoes();
         $this->view->render('admin/banco_talentos/funcoes', [
-            'funcoes' => $todas, 'semFuncao' => $repo->cargosSemFuncao(), 'sugestoes' => $sugestoes,
+            'funcoes' => $todas, 'semFuncao' => $repo->cargosPendentes(), 'sugestoes' => $sugestoes,
+            'naoOfertados' => $repo->cargosNaoOfertados(), 'ativado' => BancoTalentosFuncaoRepository::emUso(), 'assinatura' => $repo->assinatura(),
+            'impedimento' => $service->impedimentoAtivacao(), 'historicoCatalogo' => $repo->historicoCatalogo(),
             'duplicidades' => BancoTalentosFuncaoService::possiveisDuplicidades(array_merge(array_column($todas, 'nome'), array_column($sugestoes, 'nome'))),
             'csrf' => Security::csrfToken(), 'podeGerenciar' => Authorization::temPermissao('banco_talentos.gerenciar'),
             'flash' => $_SESSION['bt_admin_flash'] ?? null,
@@ -173,7 +175,7 @@ class AdminBancoTalentosController extends Controller
         $uid = $this->acaoFuncao((int)$id);
         $ativar = ($_POST['ativo'] ?? '') === '1';
         $ok = (new BancoTalentosFuncaoService())->definirAtivo((int)$id, $ativar, $uid);
-        $this->concluirFuncao((int)$id, $ok ? ($ativar ? 'Função ativada.' : 'Função inativada. Os interesses já registrados foram preservados.') : 'Nada a alterar.', 'situacao');
+        $this->concluirFuncao((int)$id, $ok ? ($ativar ? 'Função ativada.' : 'Função inativada. Os interesses já registrados foram preservados.') : 'Nada alterado (com o catálogo ativo, a última função ativa não pode ser inativada).', 'situacao');
     }
 
     public function funcaoVincular(string $id): void
@@ -199,7 +201,37 @@ class AdminBancoTalentosController extends Controller
         $uid = $this->acaoFuncao();
         $chaves = array_values(array_filter((array)($_POST['chaves'] ?? []), 'is_string'));
         $r = (new BancoTalentosFuncaoService())->aplicarSugestoes($chaves, $uid);
-        $this->concluirFuncao(null, "Publicado: {$r['funcoes']} função(ões) nova(s), {$r['cargos']} cargo(s) vinculado(s), {$r['interesses']} interesse(s) de cadastros anteriores.", 'sugestoes');
+        $this->concluirFuncao(null, "Preparado: {$r['funcoes']} função(ões) nova(s), {$r['cargos']} cargo(s) vinculado(s).", 'sugestoes');
+    }
+
+    public function catalogoAtivar(): void
+    {
+        $uid = $this->acaoFuncao();
+        $r = empty($_POST['revisado'])
+            ? ['ok' => false, 'mensagem' => 'Confirme que o conjunto foi revisado.']
+            : (new BancoTalentosFuncaoService())->ativarCatalogo((string)($_POST['assinatura'] ?? ''), $uid);
+        $this->concluirFuncao(null, $r['mensagem'], $r['ok'] ? 'catalogo_ativado' : 'catalogo_recusado');
+    }
+
+    public function catalogoVoltar(): void
+    {
+        $uid = $this->acaoFuncao();
+        $r = (new BancoTalentosFuncaoService())->voltarCatalogoAnterior($uid);
+        $this->concluirFuncao(null, $r['mensagem'], $r['ok'] ? 'catalogo_desativado' : 'catalogo_recusado');
+    }
+
+    public function cargosNaoOfertar(): void
+    {
+        $uid = $this->acaoFuncao();
+        $n = (new BancoTalentosFuncaoService())->naoOfertar((array)($_POST['cargos'] ?? []), $uid);
+        $this->concluirFuncao(null, $n > 0 ? "{$n} cargo(s) marcado(s) como não ofertado(s)." : 'Selecione ao menos um cargo pendente.', 'nao_ofertar');
+    }
+
+    public function cargosReofertar(): void
+    {
+        $uid = $this->acaoFuncao();
+        $ok = (new BancoTalentosFuncaoService())->reofertar((int)($_POST['cargo_id'] ?? 0), $uid);
+        $this->concluirFuncao(null, $ok ? 'Cargo voltou à lista de pendentes.' : 'Cargo não encontrado.', 'reofertar');
     }
 
     private function exigirLeituraFuncoes(): void

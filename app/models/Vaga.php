@@ -122,7 +122,8 @@ class Vaga
         RecruitmentWebhookSchemaService::ensureSchema();
         // `setor_id` só é gravado quando informado E a coluna existe (a OBRIGATORIEDADE é validada no controller via VagaSetorService).
         $comSetor = array_key_exists('setor_id', $data) && VagaSetorService::schemaSuportaSetor();
-        $sql = 'INSERT INTO vagas (titulo, descricao, requisitos, area, local, empresa_id, ativo' . ($comSetor ? ', setor_id' : '') . ') VALUES (?,?,?,?,?,?,?' . ($comSetor ? ',?' : '') . ')';
+        $comCargo = array_key_exists('cargo_id', $data) && VagaCargoService::schemaSuportaCargo();
+        $sql = 'INSERT INTO vagas (titulo, descricao, requisitos, area, local, empresa_id, ativo' . ($comSetor ? ', setor_id' : '') . ($comCargo ? ', cargo_id' : '') . ') VALUES (?,?,?,?,?,?,?' . ($comSetor ? ',?' : '') . ($comCargo ? ',?' : '') . ')';
         $stmt = Database::conn()->prepare($sql);
         $params = [
             $data['titulo'],
@@ -135,6 +136,9 @@ class Vaga
         ];
         if ($comSetor) {
             $params[] = $data['setor_id'] === null ? null : (int)$data['setor_id'];
+        }
+        if ($comCargo) {
+            $params[] = $data['cargo_id'] === null ? null : (int)$data['cargo_id'];
         }
         $stmt->execute($params);
         return (int)Database::conn()->lastInsertId();
@@ -149,10 +153,11 @@ class Vaga
         $ativo = (int)$data['ativo'];
         // `setor_id` só é tocado quando a chave vem em $data (chamadores antigos nunca o apagam) e a coluna existe.
         $comSetor = array_key_exists('setor_id', $data) && VagaSetorService::schemaSuportaSetor();
+        $comCargo = array_key_exists('cargo_id', $data) && VagaCargoService::schemaSuportaCargo();
         $sql = 'UPDATE vagas
                 SET titulo=?, descricao=?, requisitos=?, area=?, local=?, empresa_id=?, ativo=?,
                     publicada_em = CASE WHEN ? = 1 THEN COALESCE(publicada_em, NOW()) ELSE publicada_em END'
-                . ($comSetor ? ', setor_id=?' : '') . '
+                . ($comSetor ? ', setor_id=?' : '') . ($comCargo ? ', cargo_id=?' : '') . '
                 WHERE id=?';
         $stmt = Database::conn()->prepare($sql);
         $params = [
@@ -167,6 +172,9 @@ class Vaga
         ];
         if ($comSetor) {
             $params[] = $data['setor_id'] === null ? null : (int)$data['setor_id'];
+        }
+        if ($comCargo) {
+            $params[] = $data['cargo_id'] === null ? null : (int)$data['cargo_id'];
         }
         $params[] = $id;
         return $stmt->execute($params);

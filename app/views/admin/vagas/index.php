@@ -15,6 +15,9 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
   <?php if (!empty($flashSuccess)): ?>
     <div class="mt-3 rounded border border-success/30 bg-success/10 px-3 py-2 text-sm text-success"><?= Security::e($flashSuccess) ?></div>
   <?php endif; ?>
+  <?php if (!empty($vagaCriada)): ?>
+    <div class="mt-3 rounded border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" data-vaga-criada="1">Vaga criada. <a class="font-semibold underline" href="<?= $base ?>/admin/vagas/<?= (int)$vagaCriada ?>/talentos">Consultar talentos compatíveis</a></div>
+  <?php endif; ?>
   <?php if (!empty($flashError)): ?>
     <div class="mt-3 rounded border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"><?= Security::e($flashError) ?></div>
   <?php endif; ?>
@@ -72,6 +75,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
                 </form>
               <?php endif; ?>
               <a href="<?= $base ?>/admin/vagas/editar/<?= (int)$v['id'] ?>" class="text-text-primary hover:text-primary-700">Editar</a>
+              <?php if (!empty($podeTalentos)): ?><a href="<?= $base ?>/admin/vagas/<?= (int)$v['id'] ?>/talentos" class="text-text-primary hover:text-primary-700">Talentos</a><?php endif; ?>
               <form action="<?= $base ?>/admin/vagas/excluir/<?= (int)$v['id'] ?>" method="post" class="inline" data-confirm-message="Excluir esta vaga?">
                 <input type="hidden" name="csrf" value="<?= Security::e(Security::csrfToken()) ?>">
                 <button class="text-danger hover:text-danger">Excluir</button>
@@ -100,6 +104,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
         <?php if (empty($somenteLeitura)): ?>
         <div class="responsive-card-actions mt-4">
           <a href="<?= $base ?>/admin/vagas/editar/<?= (int)$v['id'] ?>" class="text-text-primary hover:text-primary-700">Editar</a>
+          <?php if (!empty($podeTalentos)): ?><a href="<?= $base ?>/admin/vagas/<?= (int)$v['id'] ?>/talentos" class="text-text-primary hover:text-primary-700">Talentos</a><?php endif; ?>
           <form action="<?= $base ?>/admin/vagas/excluir/<?= (int)$v['id'] ?>" method="post" data-confirm-message="Excluir esta vaga?">
             <input type="hidden" name="csrf" value="<?= Security::e(Security::csrfToken()) ?>">
             <button class="text-danger hover:text-danger">Excluir</button>

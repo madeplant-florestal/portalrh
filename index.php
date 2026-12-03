@@ -257,6 +257,7 @@ try {
     // Publica um rascunho de vaga (originado de Solicitação de Vaga aprovada) — a partir daí
     // aparece na página pública.
     $router->post('/admin/vagas/{id}/publicar', [AdminVagasController::class, 'publicar']);
+    $router->get('/admin/vagas/{id}/talentos', [AdminVagasController::class, 'talentos']);
     $router->get('/admin/solicitacoes-vaga', [AdminSolicitacoesVagaController::class, 'index']);
     $router->get('/admin/solicitacoes-vaga/kanban', [AdminSolicitacoesVagaKanbanController::class, 'index']);
     $router->get('/admin/solicitacoes-vaga/nova', [AdminSolicitacoesVagaController::class, 'create']);

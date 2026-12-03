@@ -24,7 +24,12 @@ class AdminVagasController extends Controller
         }
         $setorial = $acesso['modo'] === RecrutamentoLeituraSetorialService::MODO_SETORIAL;
         $vagas = $setorial ? Vaga::listarSetorial($acesso['escopo']) : Vaga::all();
+        $podeTalentos = !$setorial && $this->podeVerTalentos();
+        $vagaCriada = $podeTalentos ? (int)($_SESSION['vaga_criada_id'] ?? 0) : 0;
+        unset($_SESSION['vaga_criada_id']);
         $this->view->render('admin/vagas/index', [
+            'podeTalentos' => $podeTalentos,
+            'vagaCriada' => $vagaCriada,
             'vagas' => $vagas,
             'somenteLeitura' => $setorial,
             'flashSuccess' => Security::sanitizeString($_GET['ok'] ?? ''),
@@ -42,7 +47,7 @@ class AdminVagasController extends Controller
             'empresas' => $this->empresaRepository->allOptions(),
             'beneficiosCatalogo' => Beneficio::allActive(),
             'beneficioIdsSelecionados' => [],
-        ] + $this->setorView(null), 'layouts/app-shell');
+        ] + $this->setorView(null) + $this->cargoView(null), 'layouts/app-shell');
     }
 
     public function store(): void
@@ -60,7 +65,8 @@ class AdminVagasController extends Controller
         ];
         $beneficioIds = array_map('intval', $_POST['beneficio_ids'] ?? []);
         $postadoSetor = $_POST['setor_id'] ?? '';
-        $renderErro = function (string $erro) use ($data, $beneficioIds, $postadoSetor): void {
+        $postadoCargo = $_POST['cargo_id'] ?? '';
+        $renderErro = function (string $erro) use ($data, $beneficioIds, $postadoSetor, $postadoCargo): void {
             $this->view->render('admin/vagas/form', [
                 'csrf' => Security::csrfToken(),
                 'vaga' => $data,
@@ -68,7 +74,7 @@ class AdminVagasController extends Controller
                 'empresas' => $this->empresaRepository->allOptions(),
                 'beneficiosCatalogo' => Beneficio::allActive(),
                 'beneficioIdsSelecionados' => $beneficioIds,
-            ] + $this->setorView(null, $postadoSetor), 'layouts/app-shell');
+            ] + $this->setorView(null, $postadoSetor) + $this->cargoView(null, $postadoCargo), 'layouts/app-shell');
         };
         if (!$data['titulo'] || !$data['descricao'] || !$data['requisitos']) {
             $renderErro('Preencha os campos obrigatórios');
@@ -81,10 +87,19 @@ class AdminVagasController extends Controller
             $renderErro((string)$validacaoSetor['error']);
             return;
         }
+        if (VagaCargoService::schemaSuportaCargo()) {
+            $validacaoCargo = (new VagaCargoService())->validar($postadoCargo);
+            if (!$validacaoCargo['ok']) {
+                $renderErro((string)$validacaoCargo['error']);
+                return;
+            }
+            $data['cargo_id'] = $validacaoCargo['cargo_id'];
+        }
         try {
             $this->assertEmpresaValida($data['empresa_id']);
             $data['setor_id'] = $validacaoSetor['setor_id'];
             $vagaId = Vaga::create($data);
+            $_SESSION['vaga_criada_id'] = $vagaId; // a listagem oferece a consulta de talentos compatíveis
             Vaga::syncBeneficios($vagaId, $beneficioIds);
             if ($validacaoSetor['setor_id'] !== null) {
                 $svc->registrarAlteracao($vagaId, null, $validacaoSetor['setor_id'], (int)($_SESSION['user_id'] ?? 0) ?: null, Security::clientIp(), 'definido');
@@ -107,7 +122,8 @@ class AdminVagasController extends Controller
             'empresas' => $this->empresaRepository->allOptions(),
             'beneficiosCatalogo' => Beneficio::allActive(),
             'beneficioIdsSelecionados' => Vaga::beneficioIdsSelecionados((int)$vaga['id']),
-        ] + $this->setorView($vaga), 'layouts/app-shell');
+            'talentos' => $this->resumoTalentos($vaga),
+        ] + $this->setorView($vaga) + $this->cargoView($vaga), 'layouts/app-shell');
     }
 
     public function update(string $id): void
@@ -139,6 +155,15 @@ class AdminVagasController extends Controller
             if (VagaSetorService::schemaSuportaSetor()) {
                 $data['setor_id'] = $validacaoSetor['setor_id'];
             }
+            // Cargo só é tocado quando o campo vem no formulário (vaga de solicitação usa o da solicitação e não o envia).
+            if (isset($_POST['cargo_id']) && empty($atual['solicitacao_vaga_id']) && VagaCargoService::schemaSuportaCargo()) {
+                $cargoAtual = !empty($atual['cargo_id']) ? (int)$atual['cargo_id'] : null;
+                $validacaoCargo = (new VagaCargoService())->validar($_POST['cargo_id'], $cargoAtual);
+                if (!$validacaoCargo['ok']) {
+                    throw new InvalidArgumentException((string)$validacaoCargo['error']);
+                }
+                $data['cargo_id'] = $validacaoCargo['cargo_id'];
+            }
             if (!Vaga::update((int)$id, $data)) { echo 'Falha ao atualizar'; return; }
             Vaga::syncBeneficios((int)$id, $beneficioIds);
             if (VagaSetorService::schemaSuportaSetor() && ($validacaoSetor['mudou'] || $validacaoSetor['regularizou'])) {
@@ -156,7 +181,7 @@ class AdminVagasController extends Controller
                 'empresas' => $this->empresaRepository->allOptions(),
                 'beneficiosCatalogo' => Beneficio::allActive(),
                 'beneficioIdsSelecionados' => $beneficioIds,
-            ] + $this->setorView($data, $postadoSetor) + ['setorMudancaPendente' => !empty($validacaoSetor['mudou'])], 'layouts/app-shell');
+            ] + $this->setorView($data, $postadoSetor) + $this->cargoView($atual, $_POST['cargo_id'] ?? null) + ['setorMudancaPendente' => !empty($validacaoSetor['mudou'])], 'layouts/app-shell');
         }
     }
 
@@ -188,6 +213,74 @@ class AdminVagasController extends Controller
         }
         $msg = ($result['ja_publicada'] ?? false) ? 'Esta vaga já estava publicada.' : 'Vaga publicada. Já está no site.';
         redirect('/admin/vagas?ok=' . urlencode($msg));
+    }
+
+    /**
+     * BT-02 — talentos do Banco de Talentos potencialmente compatíveis com a vaga (somente leitura). Dado pessoal nominal:
+     * Admin/RH com `banco_talentos.visualizar`. Não cria candidatura, não convida e não altera cadastro.
+     */
+    public function talentos(string $id): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.visualizar');
+        if (!BancoTalentosRepository::disponivel()) {
+            http_response_code(503);
+            echo 'O Banco de Talentos ainda não está disponível neste ambiente (migration pendente).';
+            return;
+        }
+        $vaga = Vaga::find((int)$id);
+        if (!$vaga) { http_response_code(404); echo 'Vaga não encontrada'; return; }
+        $service = new BancoTalentosCompatibilidadeService();
+        $contexto = $service->contexto($vaga);
+        $corresp = is_string($_GET['correspondencia'] ?? null) ? $_GET['correspondencia'] : '';
+        $filtros = [
+            'q' => mb_substr(Security::sanitizeString($_GET['q'] ?? ''), 0, 120),
+            'correspondencia' => isset(BancoTalentosCompatibilidadeService::FILTROS[$corresp]) ? $corresp : '',
+        ];
+        $pagina = max(1, (int)($_GET['pagina'] ?? 1));
+        $resultado = $service->buscar($contexto, $filtros, $pagina, 20);
+        if (!headers_sent()) {
+            header('Cache-Control: private, no-store');
+        }
+        $this->view->render('admin/vagas/talentos', [
+            'vaga' => $vaga, 'contexto' => $contexto, 'resultado' => $resultado,
+            'filtros' => $filtros, 'pagina' => $pagina, 'porPagina' => 20,
+        ], 'layouts/app-shell');
+    }
+
+    private function podeVerTalentos(): bool
+    {
+        return in_array(Auth::role(), ['admin', 'rh'], true) && Authorization::temPermissao('banco_talentos.visualizar') && BancoTalentosRepository::disponivel();
+    }
+
+    /** Resumo (sem dado nominal) exibido na edição da vaga; null quando quem edita não pode ver o Banco de Talentos. */
+    private function resumoTalentos(array $vaga): ?array
+    {
+        if (!$this->podeVerTalentos()) {
+            return null;
+        }
+        $service = new BancoTalentosCompatibilidadeService();
+        $contexto = $service->contexto($vaga);
+        $r = $service->buscar($contexto, [], 1, 1);
+        return ['contexto' => $contexto, 'total' => $r['total'], 'indisponiveis' => $r['indisponiveis']];
+    }
+
+    /** Dados do campo "Cargo oficial" do formulário (BT-02). */
+    private function cargoView(?array $vaga, mixed $postado = null): array
+    {
+        $service = new VagaCargoService();
+        $efetivo = $vaga !== null ? $service->efetivo($vaga) : ['id' => null, 'nome' => null, 'origem' => null];
+        if ($efetivo['origem'] === 'solicitacao') {
+            return ['cargoDaSolicitacao' => $efetivo['nome']];
+        }
+        if (!VagaCargoService::schemaSuportaCargo()) {
+            return [];
+        }
+        $atual = !empty($vaga['cargo_id']) ? (int)$vaga['cargo_id'] : null;
+        return [
+            'cargoOpcoes' => $service->opcoes($atual),
+            'cargoSelecionado' => $postado !== null ? (is_scalar($postado) && ctype_digit((string)$postado) ? (int)$postado : null) : $atual,
+        ];
     }
 
     /**

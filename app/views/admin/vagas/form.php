@@ -60,6 +60,23 @@ $editing = !empty($vaga);
       <?php endif; ?>
     </div>
     <?php endif; ?>
+    <?php if (!empty($cargoDaSolicitacao)): ?>
+    <div class="rounded-ds-md border border-border bg-surface-secondary p-3" data-vaga-cargo="solicitacao">
+      <p class="text-ds-label text-text-primary">Cargo oficial: <strong><?= Security::e($cargoDaSolicitacao) ?></strong></p>
+      <p class="mt-1 text-xs text-text-secondary">Definido pela solicitação que originou a vaga.</p>
+    </div>
+    <?php elseif (isset($cargoOpcoes)): ?>
+    <div>
+      <label for="cargo_id" class="block text-ds-label text-text-primary">Cargo oficial <span class="text-text-muted font-normal">(opcional)</span></label>
+      <select id="cargo_id" name="cargo_id" class="mt-1 w-full border rounded px-3 py-2">
+        <option value="">Sem cargo informado</option>
+        <?php foreach ($cargoOpcoes as $cid => $rotulo): ?>
+          <option value="<?= (int)$cid ?>" <?= (int)($cargoSelecionado ?? 0) === (int)$cid ? 'selected' : '' ?>><?= Security::e($rotulo) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <p class="mt-1 text-xs text-text-secondary">Não aparece no site. É usado para encontrar talentos compatíveis no Banco de Talentos.</p>
+    </div>
+    <?php endif; ?>
     <div class="grid gap-3 md:grid-cols-2">
       <div>
         <label class="block text-ds-label text-text-primary">Área <span class="text-text-muted font-normal">(texto exibido no site)</span></label>
@@ -114,4 +131,15 @@ $editing = !empty($vaga);
     </div>
   </form>
   </div>
+  <?php if ($editing && !empty($talentos)): $tc = $talentos['contexto']; ?>
+  <section class="responsive-panel max-w-3xl" data-vaga-talentos="1" aria-labelledby="vaga-talentos-titulo">
+    <h2 id="vaga-talentos-titulo" class="text-base font-semibold text-text-primary">Talentos compatíveis</h2>
+    <?php if ($tc['cargo']['id'] === null): ?>
+      <p class="mt-1 text-sm text-text-secondary">Informe e salve o cargo oficial da vaga para consultar o Banco de Talentos.</p>
+    <?php else: ?>
+      <p class="mt-1 text-sm text-text-secondary"><strong><?= (int)$talentos['total'] ?></strong> disponível(is) para o cargo salvo (<?= Security::e($tc['cargo']['nome']) ?>)<?= $talentos['indisponiveis'] > 0 ? ' · ' . (int)$talentos['indisponiveis'] . ' indisponível(is) no momento' : '' ?>.</p>
+    <?php endif; ?>
+    <a class="mt-2 inline-block text-sm font-semibold text-primary-700 underline" href="<?= $base ?>/admin/vagas/<?= (int)$vaga['id'] ?>/talentos">Consultar talentos compatíveis</a>
+  </section>
+  <?php endif; ?>
 </div>

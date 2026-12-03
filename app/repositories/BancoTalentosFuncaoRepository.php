@@ -179,6 +179,14 @@ class BancoTalentosFuncaoRepository
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** Função à qual o cargo oficial está vinculado (no máximo uma), ou null. */
+    public function funcaoDoCargo(int $cargoId): ?array
+    {
+        $st = $this->pdo->prepare('SELECT f.id, f.nome, f.ativo FROM banco_talentos_funcao_cargos fc JOIN banco_talentos_funcoes f ON f.id = fc.funcao_id WHERE fc.cargo_id = ?');
+        $st->execute([$cargoId]);
+        return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     /** @return array<int,string[]> funcao_id => nomes dos cargos oficiais vinculados */
     public function cargosPorFuncao(): array
     {

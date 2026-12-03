@@ -270,6 +270,92 @@ class BancoTalentosRepository
         return (int)$this->pdo->query("SELECT COUNT(*) FROM banco_talentos_cadastros WHERE status = 'ativo' AND disponibilidade = 'disponivel'")->fetchColumn();
     }
 
+    /**
+     * BT-02: cadastros ativos, DISPONÍVEIS e dentro da validade que declararam interesse ligado ao cargo/função. Uma linha por cadastro
+     * (só EXISTS). A validade é conferida pela data porque a rotina de vencimento pode ainda não ter inativado o cadastro.
+     *
+     * @return array{itens:array<int,array>,total:int}
+     */
+    public function compativeis(int $cargoId, ?int $funcaoId, string $q, string $filtro, DateTimeImmutable $agora, int $pagina, int $porPagina): array
+    {
+        $x = $this->sqlCorrespondencia($cargoId, $funcaoId);
+        $condicao = ['funcao' => $x['escolheu'], 'cargo' => $x['cargo'], 'relacionado' => $x['relacionado']][$filtro] ?? $x['qualquer'];
+
+        $where = "c.status = 'ativo' AND c.disponibilidade = 'disponivel' AND c.expira_em > ? AND ({$condicao[0]})";
+        $params = array_merge([$agora->format('Y-m-d H:i:s')], $condicao[1]);
+        if ($q !== '') {
+            $where .= ' AND c.nome LIKE ?';
+            $params[] = '%' . addcslashes($q, '\\%_') . '%';
+        }
+        $st = $this->pdo->prepare("SELECT COUNT(*) FROM banco_talentos_cadastros c WHERE {$where}");
+        $st->execute($params);
+        $total = (int)$st->fetchColumn();
+
+        $origemSql = 'NULL';
+        $origemParams = [];
+        if ($funcaoId !== null) {
+            $origemSql = '(SELECT i.origem FROM banco_talentos_interesses i WHERE i.cadastro_id = c.id AND i.funcao_id = ?)';
+            $origemParams = [$funcaoId];
+        }
+        $relacionadosSql = 'NULL';
+        $relacionadosParams = [];
+        if ($funcaoId !== null) {
+            $relacionadosSql = "(SELECT GROUP_CONCAT(COALESCE(NULLIF(cg.descricao_oficial, ''), cg.nome) ORDER BY cg.nome SEPARATOR ', ')
+                FROM banco_talentos_cargos_interesse ci JOIN banco_talentos_funcao_cargos fc ON fc.cargo_id = ci.cargo_id JOIN cargos cg ON cg.id = ci.cargo_id
+                WHERE ci.cadastro_id = c.id AND fc.funcao_id = ? AND ci.cargo_id <> ? AND {$x['semEscolhaPropria']})";
+            $relacionadosParams = [$funcaoId, $cargoId];
+        }
+        $offset = max(0, ($pagina - 1) * $porPagina);
+        $st = $this->pdo->prepare(
+            'SELECT c.id, c.nome, c.disponibilidade, c.status, c.expira_em, c.experiencia, c.qualificacoes,
+                    ' . $this->sqlInteresses() . " AS interesses,
+                    {$origemSql} AS origem_funcao,
+                    ({$x['cargo'][0]}) AS marcou_cargo,
+                    {$relacionadosSql} AS cargos_relacionados
+             FROM banco_talentos_cadastros c WHERE {$where} ORDER BY c.nome, c.id LIMIT " . (int)$porPagina . ' OFFSET ' . (int)$offset
+        );
+        $st->execute(array_merge($origemParams, $x['cargo'][1], $relacionadosParams, $params));
+        return ['itens' => $st->fetchAll(PDO::FETCH_ASSOC), 'total' => $total];
+    }
+
+    /** Só a contagem (sem dado nominal) de quem corresponde, está com o cadastro válido, mas se declarou indisponível. */
+    public function totalCompativeisIndisponiveis(int $cargoId, ?int $funcaoId, DateTimeImmutable $agora): int
+    {
+        $x = $this->sqlCorrespondencia($cargoId, $funcaoId)['qualquer'];
+        $st = $this->pdo->prepare("SELECT COUNT(*) FROM banco_talentos_cadastros c WHERE c.status = 'ativo' AND c.disponibilidade = 'indisponivel' AND c.expira_em > ? AND ({$x[0]})");
+        $st->execute(array_merge([$agora->format('Y-m-d H:i:s')], $x[1]));
+        return (int)$st->fetchColumn();
+    }
+
+    /**
+     * Condições de correspondência (alias `c`), cada uma como [sql, parâmetros]. Os cargos marcados antes só valem para quem ainda não
+     * escolheu funções por conta própria: a escolha atual do candidato substitui a antiga.
+     */
+    private function sqlCorrespondencia(int $cargoId, ?int $funcaoId): array
+    {
+        $comFuncoes = BancoTalentosFuncaoRepository::disponivel();
+        $semEscolha = $comFuncoes
+            ? "NOT EXISTS (SELECT 1 FROM banco_talentos_interesses p WHERE p.cadastro_id = c.id AND p.origem = 'candidato')"
+            : '1 = 1';
+        $cargo = ["{$semEscolha} AND EXISTS (SELECT 1 FROM banco_talentos_cargos_interesse ci WHERE ci.cadastro_id = c.id AND ci.cargo_id = ?)", [$cargoId]];
+        $funcao = ['0 = 1', []];
+        $relacionado = ['0 = 1', []];
+        $escolheu = ['0 = 1', []];
+        if ($comFuncoes && $funcaoId !== null) {
+            $escolheu = ["EXISTS (SELECT 1 FROM banco_talentos_interesses i WHERE i.cadastro_id = c.id AND i.funcao_id = ? AND i.origem = 'candidato')", [$funcaoId]];
+            $funcao = ['EXISTS (SELECT 1 FROM banco_talentos_interesses i WHERE i.cadastro_id = c.id AND i.funcao_id = ?)', [$funcaoId]];
+            $relacionado = ["{$semEscolha} AND EXISTS (SELECT 1 FROM banco_talentos_cargos_interesse ci JOIN banco_talentos_funcao_cargos fc ON fc.cargo_id = ci.cargo_id
+                WHERE ci.cadastro_id = c.id AND fc.funcao_id = ? AND ci.cargo_id <> ?)", [$funcaoId, $cargoId]];
+        }
+        return [
+            'semEscolhaPropria' => $semEscolha,
+            'escolheu' => $escolheu,
+            'cargo' => $cargo,
+            'relacionado' => $relacionado,
+            'qualquer' => ["({$funcao[0]}) OR ({$cargo[0]}) OR ({$relacionado[0]})", array_merge($funcao[1], $cargo[1], $relacionado[1])],
+        ];
+    }
+
     /** @return array<string,int> contagem por situação para os atalhos da listagem */
     public function contagens(DateTimeImmutable $agora, int $diasAviso): array
     {

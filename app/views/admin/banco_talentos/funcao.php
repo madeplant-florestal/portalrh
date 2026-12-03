@@ -34,11 +34,13 @@ $rotulo = ['criada' => 'Criada', 'editada' => 'Editada', 'ativada' => 'Ativada',
 
   <div class="grid gap-4 lg:grid-cols-2">
     <section class="<?= $card ?>" data-bt-funcao-cargos="1">
+      <div class="space-y-2" data-selecao="1">
       <h2 class="text-ds-h3 font-bold text-text-primary">Cargos oficiais vinculados (<?= count($cargos) ?>)</h2>
       <?php if ($cargos === []): ?><p class="mt-3 text-sm text-text-secondary">Nenhum cargo vinculado.</p><?php endif; ?>
-      <ul class="mt-3 divide-y divide-border text-sm">
+      <?php if (count($cargos) > 5) { $selecaoRotulo = 'Pesquisar cargo vinculado'; $selecaoCaixas = false; include __DIR__ . '/_selecao.php'; } ?>
+      <ul class="mt-3 max-h-72 divide-y divide-border overflow-y-auto text-sm">
         <?php foreach ($cargos as $c): ?>
-          <li class="flex items-center justify-between gap-2 py-2">
+          <li class="flex items-center justify-between gap-2 py-2" data-selecao-item="<?= Security::e($c['nome']) ?>">
             <span><?= Security::e($c['nome']) ?> <span class="text-xs text-text-secondary">(cód. <?= Security::e((string)$c['codigo_cargo']) ?>)</span></span>
             <?php if ($podeGerenciar): ?>
             <form method="post" action="<?= $acao ?>/desvincular">
@@ -49,15 +51,21 @@ $rotulo = ['criada' => 'Criada', 'editada' => 'Editada', 'ativada' => 'Ativada',
           </li>
         <?php endforeach; ?>
       </ul>
+      </div>
       <?php if ($podeGerenciar && $semFuncao !== []): ?>
-      <form method="post" action="<?= $acao ?>/vincular" class="mt-4 space-y-2">
-        <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
-        <label class="block text-ds-label font-semibold" for="fn-cargos">Vincular cargos sem função (<?= count($semFuncao) ?>)</label>
-        <select id="fn-cargos" name="cargos[]" multiple size="10" class="<?= $ctl ?>">
-          <?php foreach ($semFuncao as $c): ?><option value="<?= (int)$c['id'] ?>"><?= Security::e($c['nome']) ?> (cód. <?= Security::e($c['codigo']) ?>)</option><?php endforeach; ?>
-        </select>
-        <button type="submit" class="<?= $botao ?>">Vincular selecionados</button>
-      </form>
+      <div class="mt-4 space-y-2 border-t border-border pt-4" data-selecao="1" data-bt-vinculaveis="1">
+        <h3 class="text-sm font-semibold text-text-primary">Vincular cargos sem função (<?= count($semFuncao) ?>)</h3>
+        <?php $selecaoRotulo = 'Pesquisar cargo para vincular'; $selecaoCaixas = true; include __DIR__ . '/_selecao.php'; ?>
+        <form method="post" action="<?= $acao ?>/vincular" class="space-y-2">
+          <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
+          <ul class="max-h-72 space-y-1 overflow-y-auto rounded-ds-md border border-border p-3 text-sm">
+            <?php foreach ($semFuncao as $c): ?>
+              <li data-selecao-item="<?= Security::e($c['nome'] . ' ' . $c['codigo']) ?>"><label class="flex items-start gap-2"><input type="checkbox" name="cargos[]" value="<?= (int)$c['id'] ?>" class="mt-1 h-4 w-4 rounded border-border text-primary-700"><span><?= Security::e($c['nome']) ?> <span class="text-xs text-text-secondary">(cód. <?= Security::e($c['codigo']) ?>)</span></span></label></li>
+            <?php endforeach; ?>
+          </ul>
+          <button type="submit" class="<?= $botao ?>">Vincular selecionados</button>
+        </form>
+      </div>
       <?php endif; ?>
     </section>
     <section class="<?= $card ?>" data-bt-funcao-historico="1">
@@ -71,3 +79,4 @@ $rotulo = ['criada' => 'Criada', 'editada' => 'Editada', 'ativada' => 'Ativada',
     </section>
   </div>
 </div>
+<script src="<?= Security::e($base) ?>/assets/banco-talentos-admin.js?v=<?= urlencode(Config::assetVersion('assets/banco-talentos-admin.js')) ?>" defer></script>

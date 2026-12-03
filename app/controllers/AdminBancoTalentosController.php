@@ -126,7 +126,9 @@ class AdminBancoTalentosController extends Controller
         $repo = $service->repositorio();
         $todas = $repo->todas();
         $sugestoes = $service->sugestoes();
+        $etapa = max(1, min(4, (int)($_GET['etapa'] ?? 1)));
         $this->view->render('admin/banco_talentos/funcoes', [
+            'etapa' => $etapa, 'ver' => ($_GET['ver'] ?? '') === 'sugestoes' ? 'sugestoes' : 'cargos', 'cargosPorFuncao' => $repo->cargosPorFuncao(),
             'funcoes' => $todas, 'semFuncao' => $repo->cargosPendentes(), 'sugestoes' => $sugestoes,
             'naoOfertados' => $repo->cargosNaoOfertados(), 'ativado' => BancoTalentosFuncaoRepository::emUso(), 'assinatura' => $repo->assinatura(),
             'impedimento' => $service->impedimentoAtivacao(), 'historicoCatalogo' => $repo->historicoCatalogo(),
@@ -175,7 +177,7 @@ class AdminBancoTalentosController extends Controller
         $uid = $this->acaoFuncao((int)$id);
         $ativar = ($_POST['ativo'] ?? '') === '1';
         $ok = (new BancoTalentosFuncaoService())->definirAtivo((int)$id, $ativar, $uid);
-        $this->concluirFuncao((int)$id, $ok ? ($ativar ? 'Função ativada.' : 'Função inativada. Os interesses já registrados foram preservados.') : 'Nada alterado (com o catálogo ativo, a última função ativa não pode ser inativada).', 'situacao');
+        $this->concluirFuncao(($_POST['voltar'] ?? '') === 'lista' ? null : (int)$id, $ok ? ($ativar ? 'Função ativada.' : 'Função inativada. Os interesses já registrados foram preservados.') : 'Nada alterado (com o catálogo ativo, a última função ativa não pode ser inativada).', 'situacao');
     }
 
     public function funcaoVincular(string $id): void
@@ -200,8 +202,27 @@ class AdminBancoTalentosController extends Controller
     {
         $uid = $this->acaoFuncao();
         $chaves = array_values(array_filter((array)($_POST['chaves'] ?? []), 'is_string'));
-        $r = (new BancoTalentosFuncaoService())->aplicarSugestoes($chaves, $uid);
-        $this->concluirFuncao(null, "Preparado: {$r['funcoes']} função(ões) nova(s), {$r['cargos']} cargo(s) vinculado(s).", 'sugestoes');
+        $service = new BancoTalentosFuncaoService();
+        $revisar = array_filter(array_intersect_key($service->sugestoes(), array_flip($chaves)), static fn(array $s): bool => $s['situacao'] === 'revisar');
+        if ($revisar !== []) {
+            sort($chaves);
+            $marca = sha1(implode('|', $chaves));
+            if (($_POST['confirmacao'] ?? '') !== $marca) {
+                $this->confirmar(
+                    'Confirmar criação das funções',
+                    count($chaves) . ' sugestão(ões) marcada(s), das quais ' . count($revisar) . ' precisam de decisão do RH. Confira estas antes de criar:',
+                    array_column($revisar, 'nome'),
+                    '/admin/banco-de-talentos/funcoes/sugestoes',
+                    ['chaves' => $chaves],
+                    $marca,
+                    '/admin/banco-de-talentos/funcoes?etapa=2&ver=sugestoes',
+                    'Criar mesmo assim'
+                );
+                return;
+            }
+        }
+        $r = $service->aplicarSugestoes($chaves, $uid);
+        $this->concluirFuncao(null, "Preparado: {$r['funcoes']} função(ões) nova(s), {$r['cargos']} cargo(s) vinculado(s).", 'sugestoes', '?etapa=2&ver=sugestoes');
     }
 
     public function catalogoAtivar(): void
@@ -210,28 +231,68 @@ class AdminBancoTalentosController extends Controller
         $r = empty($_POST['revisado'])
             ? ['ok' => false, 'mensagem' => 'Confirme que o conjunto foi revisado.']
             : (new BancoTalentosFuncaoService())->ativarCatalogo((string)($_POST['assinatura'] ?? ''), $uid);
-        $this->concluirFuncao(null, $r['mensagem'], $r['ok'] ? 'catalogo_ativado' : 'catalogo_recusado');
+        $this->concluirFuncao(null, $r['mensagem'], $r['ok'] ? 'catalogo_ativado' : 'catalogo_recusado', '?etapa=4');
     }
 
     public function catalogoVoltar(): void
     {
         $uid = $this->acaoFuncao();
         $r = (new BancoTalentosFuncaoService())->voltarCatalogoAnterior($uid);
-        $this->concluirFuncao(null, $r['mensagem'], $r['ok'] ? 'catalogo_desativado' : 'catalogo_recusado');
+        $this->concluirFuncao(null, $r['mensagem'], $r['ok'] ? 'catalogo_desativado' : 'catalogo_recusado', '?etapa=4');
     }
 
     public function cargosNaoOfertar(): void
     {
         $uid = $this->acaoFuncao();
-        $n = (new BancoTalentosFuncaoService())->naoOfertar((array)($_POST['cargos'] ?? []), $uid);
-        $this->concluirFuncao(null, $n > 0 ? "{$n} cargo(s) marcado(s) como não ofertado(s)." : 'Selecione ao menos um cargo pendente.', 'nao_ofertar');
+        $service = new BancoTalentosFuncaoService();
+        $pendentes = array_column($service->repositorio()->cargosPendentes(), 'nome', 'id');
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['cargos'] ?? [])), static fn(int $id): bool => isset($pendentes[$id]))));
+        sort($ids);
+        if ($ids === []) {
+            $this->concluirFuncao(null, 'Selecione ao menos um cargo pendente.', 'nao_ofertar', '?etapa=2');
+            return;
+        }
+        // Só executa quando a confirmação corresponde EXATAMENTE ao conjunto mostrado na tela de confirmação.
+        $marca = sha1(implode(',', $ids));
+        if (($_POST['confirmacao'] ?? '') !== $marca) {
+            $this->confirmar(
+                'Não oferecer ao público',
+                count($ids) . ' cargo(s) deixarão de ser oferecidos ao candidato. É possível reconsiderar depois.',
+                array_map(static fn(int $id): string => $pendentes[$id], $ids),
+                '/admin/banco-de-talentos/funcoes/nao-ofertar',
+                ['cargos' => $ids],
+                $marca,
+                '/admin/banco-de-talentos/funcoes?etapa=2',
+                'Confirmar ' . count($ids) . ' cargo(s)'
+            );
+            return;
+        }
+        $n = $service->naoOfertar($ids, $uid);
+        $this->concluirFuncao(null, "{$n} cargo(s) marcado(s) como não ofertado(s).", 'nao_ofertar', '?etapa=2');
+    }
+
+    public function cargosVincularPendentes(): void
+    {
+        $uid = $this->acaoFuncao();
+        $funcaoId = (int)($_POST['funcao_id'] ?? 0);
+        $service = new BancoTalentosFuncaoService();
+        $n = 0;
+        foreach ((array)($_POST['cargos'] ?? []) as $cargoId) {
+            $n += $service->vincular($funcaoId, (int)$cargoId, $uid) ? 1 : 0;
+        }
+        $this->concluirFuncao(null, $n > 0 ? "{$n} cargo(s) vinculado(s)." : 'Marque os cargos e escolha a função.', 'vincular_pendentes', '?etapa=2');
+    }
+
+    private function confirmar(string $titulo, string $texto, array $itens, string $acaoUrl, array $campos, string $confirmacao, string $voltarUrl, string $botaoRotulo): void
+    {
+        $this->view->render('admin/banco_talentos/confirmar', compact('titulo', 'texto', 'itens', 'acaoUrl', 'campos', 'confirmacao', 'voltarUrl', 'botaoRotulo') + ['csrf' => Security::csrfToken()], 'layouts/app-shell');
     }
 
     public function cargosReofertar(): void
     {
         $uid = $this->acaoFuncao();
         $ok = (new BancoTalentosFuncaoService())->reofertar((int)($_POST['cargo_id'] ?? 0), $uid);
-        $this->concluirFuncao(null, $ok ? 'Cargo voltou à lista de pendentes.' : 'Cargo não encontrado.', 'reofertar');
+        $this->concluirFuncao(null, $ok ? 'Cargo voltou à lista de pendentes.' : 'Cargo não encontrado.', 'reofertar', '?etapa=2');
     }
 
     private function exigirLeituraFuncoes(): void
@@ -263,11 +324,11 @@ class AdminBancoTalentosController extends Controller
         return (int)($_SESSION['user_id'] ?? 0);
     }
 
-    private function concluirFuncao(?int $funcaoId, string $mensagem, string $acao): void
+    private function concluirFuncao(?int $funcaoId, string $mensagem, string $acao, string $consulta = ''): void
     {
         AuditLog::log((int)($_SESSION['user_id'] ?? 0) ?: null, null, 'banco_talentos.funcao_' . $acao, 'funcao_id=' . (int)$funcaoId, Security::clientIp());
         $_SESSION['bt_admin_flash'] = $mensagem;
-        redirect('/admin/banco-de-talentos/funcoes' . ($funcaoId !== null ? '/' . $funcaoId : ''));
+        redirect('/admin/banco-de-talentos/funcoes' . ($funcaoId !== null ? '/' . $funcaoId : $consulta));
     }
 
     // ---- internos --------------------------------------------------------------------------------------------------------------

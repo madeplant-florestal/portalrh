@@ -157,6 +157,7 @@ try {
     $router->get('/admin/banco-de-talentos/funcoes', [AdminBancoTalentosController::class, 'funcoes']);
     $router->post('/admin/banco-de-talentos/funcoes', [AdminBancoTalentosController::class, 'funcaoCriar']);
     $router->post('/admin/banco-de-talentos/funcoes/sugestoes', [AdminBancoTalentosController::class, 'funcaoSugestoes']);
+    $router->post('/admin/banco-de-talentos/funcoes/vincular-pendentes', [AdminBancoTalentosController::class, 'cargosVincularPendentes']);
     $router->post('/admin/banco-de-talentos/funcoes/ativar', [AdminBancoTalentosController::class, 'catalogoAtivar']);
     $router->post('/admin/banco-de-talentos/funcoes/voltar', [AdminBancoTalentosController::class, 'catalogoVoltar']);
     $router->post('/admin/banco-de-talentos/funcoes/nao-ofertar', [AdminBancoTalentosController::class, 'cargosNaoOfertar']);

@@ -8,7 +8,7 @@ $campoClasse = 'mt-1.5 h-11 w-full rounded-ds-md border border-border bg-surface
 <?php include __DIR__ . '/_topo.php'; ?>
 <div class="mx-auto max-w-3xl px-4 py-8 sm:py-12">
   <h1 data-page-title="1" class="font-brand text-3xl font-extrabold leading-tight text-primary-800 sm:text-4xl">Banco de Talentos</h1>
-  <p class="mt-3 text-ds-body leading-relaxed text-text-secondary">Não encontrou uma vaga para você? Cadastre seu currículo e informe as funções de seu interesse. Nossa equipe de RH poderá considerar seu perfil em futuras oportunidades. <strong>Não é necessário que exista uma vaga aberta</strong> e este cadastro não é uma candidatura a nenhuma vaga.</p>
+  <p class="mt-3 text-ds-body leading-relaxed text-text-secondary">Não encontrou uma vaga para você? Cadastre seu currículo e informe <?= $funcoes !== null ? 'as funções' : 'os cargos' ?> de seu interesse. Nossa equipe de RH poderá considerar seu perfil em futuras oportunidades. <strong>Não é necessário que exista uma vaga aberta</strong> e este cadastro não é uma candidatura a nenhuma vaga.</p>
   <p class="mt-2 text-sm text-text-secondary">Já se inscreveu antes? <a class="font-semibold text-primary-700 underline" href="<?= Security::e($base) ?>/banco-de-talentos/acesso">Consultar ou atualizar meu cadastro</a></p>
 
   <?php if (!empty($erros['_geral'])): ?>

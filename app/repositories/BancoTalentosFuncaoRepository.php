@@ -179,6 +179,19 @@ class BancoTalentosFuncaoRepository
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** @return array<int,string[]> funcao_id => nomes dos cargos oficiais vinculados */
+    public function cargosPorFuncao(): array
+    {
+        $mapa = [];
+        foreach ($this->pdo->query(
+            "SELECT fc.funcao_id, COALESCE(NULLIF(c.descricao_oficial, ''), c.nome) AS nome
+             FROM banco_talentos_funcao_cargos fc JOIN cargos c ON c.id = fc.cargo_id ORDER BY nome"
+        ) as $linha) {
+            $mapa[(int)$linha['funcao_id']][] = (string)$linha['nome'];
+        }
+        return $mapa;
+    }
+
     /** Cargos oficiais ativos ainda sem função. @return array<int,array{id:int,codigo:string,nome:string}> */
     public function cargosSemFuncao(): array
     {

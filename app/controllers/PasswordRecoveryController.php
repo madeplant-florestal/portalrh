@@ -30,11 +30,17 @@ class PasswordRecoveryController extends Controller
             Logger::warning('Recuperação de senha: limite de solicitações atingido', ['ip' => $ip, 'limite' => !$ipOk ? 'ip' : 'conta']); // sem e-mail
         }
         $user = ($email && $permitido) ? User::findByEmail($email) : null;
+        // O link só pode usar a URL-base CONFIGURADA no servidor (nunca o cabeçalho Host, que o cliente controla). Sem ela: nada é gerado nem enviado, a
+        // tela segue igual (sem oráculo) e o problema fica registrado sem dado pessoal.
+        $base = Config::baseUrlParaLinks();
+        if ($user && $base === null) {
+            Logger::error('Recuperação de senha: app.base_url ausente ou inválida; e-mail NÃO enviado', ['usuario_id' => (int)$user->id]);
+            $user = null;
+        }
 
         if ($user) {
             $rawToken = bin2hex(random_bytes(32));
             PasswordReset::create($user->id, $rawToken, 30);
-            $base = Config::app()['base_url'] ?? '';
             $link = $base . '/admin/reset-password/' . urlencode($rawToken);
             $subject = Config::app()['mail']['subject_password_recovery'] ?? 'Recuperação de senha';
             $message = "Olá {$user->nome},\n\nRecebemos uma solicitação para redefinição de senha.\nAcesse o link abaixo (válido por 30 minutos):\n{$link}\n\nSe você não solicitou, ignore este e-mail.";

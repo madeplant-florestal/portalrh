@@ -726,8 +726,7 @@ class MovimentacaoPessoal
             return;
         }
 
-        $cfg = Config::app();
-        $baseUrl = rtrim((string)($cfg['app']['base_url'] ?? ''), '/');
+        $baseUrl = (string)Config::baseUrlParaLinks(); // nunca derivada do cabeçalho Host
         $url = $baseUrl !== '' ? $baseUrl . '/admin/movimentacoes-pessoal/' . $movimentacaoId : '/admin/movimentacoes-pessoal/' . $movimentacaoId;
         $subject = 'Rascunho de movimentação de pessoal disponível para assinatura';
         $message = "Um rascunho de movimentação de pessoal foi salvo e está vinculado ao seu perfil gestor.\n\nAcesse: {$url}\n";

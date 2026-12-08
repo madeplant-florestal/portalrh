@@ -8,6 +8,7 @@
  */
 
 require __DIR__ . '/../../app/core/bootstrap.php';
+putenv('RH_TEST_BASE_URL=http://localhost'); // links de e-mail só usam a URL-base configurada (nunca o Host): em CLI o teste a define aqui
 
 SchemaManager::ensure();
 $pdo = Database::conn();

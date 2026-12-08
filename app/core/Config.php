@@ -93,6 +93,8 @@ class Config
 
         $env = self::detectEnv((string)($config['app']['env'] ?? 'auto'));
         $config['app']['env'] = $env;
+        // O valor CONFIGURADO (sem derivação pelo cabeçalho Host) é guardado à parte: é o único aceito para montar links enviados por e-mail.
+        $config['app']['base_url_configurada'] = trim((string)($config['app']['base_url'] ?? ''));
         $config['app']['base_url'] = self::detectBaseUrl((string)($config['app']['base_url'] ?? ''));
         $config['app']['public_jobs_url'] = self::detectPublicJobsUrl(
             (string)($config['app']['public_jobs_url'] ?? ''),
@@ -101,6 +103,55 @@ class Config
 
         self::$cache = $config;
         return self::$cache;
+    }
+
+    /**
+     * URL-base para LINKS ENVIADOS POR E-MAIL (confirmação, acesso, recuperação de senha, avisos). Vem SOMENTE de `app.base_url` configurada no servidor
+     * (app/config/local.php): nunca do cabeçalho Host/X-Forwarded-*, que o cliente controla (envenenamento do link). Devolve null quando a configuração está
+     * ausente ou inválida — quem envia deve falhar de forma segura (não enviar) e registrar o problema.
+     *
+     * Exige https; http só para localhost/127.0.0.1/[::1] ou ambiente de desenvolvimento. Sem usuário/senha, query ou fragmento.
+     * Em CLI (testes/cron) a variável de ambiente RH_TEST_BASE_URL substitui a configuração — inoperante na web.
+     */
+    public static function baseUrlParaLinks(): ?string
+    {
+        $app = self::get()['app'];
+        $bruto = trim((string)($app['base_url_configurada'] ?? ''));
+        if (PHP_SAPI === 'cli') {
+            $teste = getenv('RH_TEST_BASE_URL');
+            if ($teste !== false) {
+                $bruto = trim((string)$teste);
+            }
+        }
+        return self::validarBaseUrl($bruto, (string)($app['env'] ?? 'production'));
+    }
+
+    /** @internal exposto para teste */
+    public static function validarBaseUrl(string $url, string $env = 'production'): ?string
+    {
+        if ($url === '' || preg_match('/[\s\x00-\x1f\\\\]/', $url)) {
+            return null;
+        }
+        $p = parse_url($url);
+        if (!is_array($p) || empty($p['scheme']) || empty($p['host']) || isset($p['user']) || isset($p['pass']) || isset($p['query']) || isset($p['fragment'])) {
+            return null;
+        }
+        $esquema = strtolower((string)$p['scheme']);
+        $host = strtolower((string)$p['host']);
+        $local = in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
+        $dev = in_array(strtolower($env), ['dev', 'development', 'debug', 'local'], true);
+        if (!($esquema === 'https' || ($esquema === 'http' && ($local || $dev)))) {
+            return null;
+        }
+        if (!preg_match('/^(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/', $host)) {
+            return null;
+        }
+        $porta = isset($p['port']) ? ':' . (int)$p['port'] : '';
+        $caminho = rtrim((string)($p['path'] ?? ''), '/');
+        if ($caminho !== '' && !preg_match('#^(/[A-Za-z0-9._~-]+)+$#', $caminho)) {
+            return null;
+        }
+        return $esquema . '://' . $host . $porta . $caminho;
     }
 
     public static function app(): array

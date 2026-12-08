@@ -44,6 +44,10 @@ return [
         // Duração da sessão (SessionPolicy): ociosidade (segundos sem requisição autenticada) e teto absoluto desde o login. Padrões: 8 h e 24 h.
         'session_idle_timeout_seconds' => 28800,
         'session_absolute_lifetime_seconds' => 86400,
+        // IPs/CIDRs dos proxies/CDN que ficam NA FRENTE do Portal (ex.: ['203.0.113.10', '198.51.100.0/24']). Só conexões vindas deles têm o X-Forwarded-For
+        // considerado para descobrir o IP real do cliente (limites de tentativas, auditoria). Vazio = X-Forwarded-For é ignorado e vale o REMOTE_ADDR.
+        // Atrás de CDN/proxy, deixar vazio faz TODOS os visitantes parecerem o mesmo IP: configure em local.php de produção.
+        'trusted_proxies' => [],
         'supervisor_email' => 'admin@seu-dominio.com.br',
         'supervisor_password' => '', // defina SOMENTE em app/config/local.php (não versionado); vazio = "garantir Supervisor" recusado
         'allowed_upload_mime' => ['application/pdf'],

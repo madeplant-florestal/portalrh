@@ -63,6 +63,22 @@ class Mailer
         ];
     }
 
+    /**
+     * O canal está em condições de TENTAR enviar? (habilitado e com configuração completa/válida). Não prova entrega — nem sequer aceitação pelo SMTP:
+     * só impede aceitar uma inscrição cuja mensagem nunca poderia sair. O motivo é uma etapa segura (nunca o valor configurado).
+     *
+     * @return array{ok:bool,etapa:string}
+     */
+    public static function pronto(): array
+    {
+        $cfg = self::configuracao();
+        if (!$cfg['enabled']) {
+            return ['ok' => false, 'etapa' => self::ETAPA_DESATIVADO];
+        }
+        $erro = self::validarConfiguracao($cfg);
+        return ['ok' => $erro === null, 'etapa' => $erro === null ? self::ETAPA_OK : self::ETAPA_CONFIG];
+    }
+
     public static function notifyHR(string $subject, string $message): bool
     {
         return self::sendTo((string)self::configuracao()['to_hr'], $subject, $message);
@@ -251,7 +267,7 @@ class Mailer
     {
         $cfg = Config::app();
         $subject = (string)($cfg['mail']['subject_password_changed'] ?? 'Senha alterada');
-        $baseUrl = rtrim((string)($cfg['app']['base_url'] ?? ''), '/');
+        $baseUrl = (string)Config::baseUrlParaLinks(); // nunca derivada do cabeçalho Host
         $loginUrl = $baseUrl !== '' ? $baseUrl . '/login' : '/login';
         $timestamp = date('d/m/Y H:i:s');
         $message = "Olá {$userName},\n\nSua senha foi alterada por um administrador.\nData e hora da alteração: {$timestamp}\nID do administrador responsável: {$adminId}\n\nPara acessar o sistema, utilize o link: {$loginUrl}\nCaso não reconheça esta ação, entre em contato imediatamente com o suporte de TI.\n";

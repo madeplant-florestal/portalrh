@@ -117,6 +117,8 @@ $errorLogFile = STORAGE_PATH . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATO
 
 error_reporting(E_ALL);
 ini_set('display_errors', $debug ? '1' : '0');
+// O rastro de uma exceção não deve carregar ARGUMENTOS (e-mail, CPF, token...) das chamadas para os logs.
+@ini_set('zend.exception_ignore_args', '1');
 
 Logger::init($app);
 Security::startSecureSession($app['security']['session_name'] ?? 'RHMADEPLANTSESSID');
@@ -142,6 +144,10 @@ set_exception_handler(function (\Throwable $e) use ($debug): void {
 });
 
 set_error_handler(function (int $severity, string $message, string $file, int $line): bool {
+    // Respeita error_reporting(): avisos SUPRIMIDOS com "@" (ex.: sonda de porta do Mailer) não são registrados — e, sobretudo, não carregam contexto da requisição.
+    if ((error_reporting() & $severity) === 0) {
+        return false;
+    }
     $level = 'WARNING';
     if (in_array($severity, [E_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR], true)) {
         $level = 'ERROR';

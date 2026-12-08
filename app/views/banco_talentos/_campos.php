@@ -18,6 +18,7 @@ $erroCampo = static fn(string $c): string => isset($erros[$c]) ? '<p class="mt-1
     <label for="bt-email" class="block text-ds-label font-semibold text-text-primary">E-mail</label>
     <input id="bt-email" type="email" name="email" required maxlength="160" autocomplete="email" value="<?= Security::e((string)($v['email'] ?? '')) ?>" class="<?= $campoClasse ?>">
     <?= $erroCampo('email') ?>
+    <?php if (isset($cargosAnteriores)): ?><p class="mt-1 text-xs text-text-secondary">Para trocar o e-mail, enviaremos um link de confirmação ao novo endereço; o atual vale até a confirmação.</p><?php endif; ?>
   </div>
   <div>
     <label for="bt-telefone" class="block text-ds-label font-semibold text-text-primary">Telefone / WhatsApp</label>

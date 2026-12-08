@@ -81,8 +81,16 @@ class BancoTalentosPublicController extends Controller
             $this->renderForm($v['erros'], $_POST, 422);
             return;
         }
+        // Limite por DESTINATÁRIO (além de IP e CPF): CPFs diferentes não podem encher a caixa de um mesmo e-mail digitado.
+        $digitado = (string)$v['dados']['email'];
+        if (!self::destinoPermitido($digitado)) {
+            $this->mensagem('Muitas tentativas', 'Recebemos muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente.', 429);
+            return;
+        }
+        // CPF já cadastrado: o link vai para o e-mail CADASTRADO, que também passa pelo limite por destinatário (o digitado já foi contado acima).
+        $autorizar = static fn(string $cadastrado): bool => mb_strtolower($cadastrado) === mb_strtolower($digitado) || self::destinoPermitido($cadastrado);
         try {
-            $r = $service->cadastrar($v['dados'], $_FILES['curriculo'] ?? null);
+            $r = $service->cadastrar($v['dados'], $_FILES['curriculo'] ?? null, $autorizar);
         } catch (RuntimeException $e) {
             $this->renderForm(['curriculo' => $e->getMessage()], $_POST, 422); // mensagens de RuntimeException são seguras (upload)
             return;
@@ -92,7 +100,9 @@ class BancoTalentosPublicController extends Controller
             return;
         }
         // 'criado' e 'existente' terminam IGUAIS para o visitante (sem enumeração de CPF/e-mail).
-        $this->enviarEmailVerificacao($service, $r['cadastro_id'], $r['email'], $r['token'], $r['proposito']);
+        if (empty($r['bloqueado'])) {
+            $this->enviarEmailVerificacao($service, $r['cadastro_id'], $r['email'], $r['token'], $r['proposito']);
+        }
         $this->redirecionar('/banco-de-talentos/enviado');
     }
 
@@ -100,7 +110,7 @@ class BancoTalentosPublicController extends Controller
     {
         self::enviarCabecalhosSeguros();
         $this->mensagem('Verifique seu e-mail', 'Se os dados estiverem corretos, enviamos um e-mail com o link para CONFIRMAR sua inscrição (e, se você já tinha cadastro, um link para acessá-lo). '
-            . 'Confira também a caixa de spam. A inscrição só vale depois da confirmação.', 200);
+            . 'Confira também a caixa de spam. A inscrição só vale depois da confirmação. Se o e-mail não chegar em alguns minutos, use “Já me inscrevi” para pedir um novo link.', 200, true);
     }
 
     // ---- acesso do candidato ---------------------------------------------------------------------------------------------------
@@ -126,8 +136,8 @@ class BancoTalentosPublicController extends Controller
         }
         if (BancoTalentosRepository::disponivel() && self::emailDisponivel()) {
             $service = new BancoTalentosService();
-            $r = $service->solicitarAcessoPorCpf($cpf);
-            if ($r !== null) {
+            $r = $service->solicitarAcessoPorCpf($cpf, static fn(string $cadastrado): bool => self::destinoPermitido($cadastrado));
+            if ($r !== null && empty($r['bloqueado'])) {
                 $this->enviarEmailVerificacao($service, $r['cadastro_id'], $r['email'], $r['token'], $r['proposito']);
             }
         }
@@ -152,7 +162,7 @@ class BancoTalentosPublicController extends Controller
             return;
         }
         // Interstitial: o GET nunca consome o token (leitores de e-mail/antivírus que "abrem" links não o gastam).
-        $this->render('banco_talentos/verificar', ['proposito' => $info['proposito'], 'token' => $token, 'csrf' => Security::csrfToken(), 'titulo' => 'Confirmação — Banco de Talentos Madeplant']);
+        $this->render('banco_talentos/verificar', ['proposito' => $info['proposito'], 'novoEmail' => $info['novo_email_mascarado'], 'token' => $token, 'csrf' => Security::csrfToken(), 'titulo' => 'Confirmação — Banco de Talentos Madeplant']);
     }
 
     public function verificarConfirmar(string $token): void
@@ -173,6 +183,15 @@ class BancoTalentosPublicController extends Controller
         if ($r === null) {
             $this->registrarTokenInvalido();
             $this->mensagem('Link inválido ou expirado', 'Este link não é mais válido. Solicite um novo em “Já me inscrevi”.', 410, true);
+            return;
+        }
+        if ($r['proposito'] === 'email') {
+            // Troca confirmada no novo endereço. Não abre sessão (quem confirmou provou o NOVO e-mail, não pediu acesso à área); avisa o endereço anterior.
+            $service = new BancoTalentosService();
+            $base = self::linkBase();
+            $this->enviarEmail($service, $r['cadastro_id'], (string)$r['email_antigo'], 'O e-mail do seu cadastro no Banco de Talentos foi alterado',
+                $service->corpoEmailAlterado(BancoTalentosService::mascararEmail((string)$r['email_novo'])), 'aviso ao e-mail anterior');
+            $this->mensagem('E-mail atualizado', 'O e-mail do seu cadastro no Banco de Talentos foi alterado. Para consultar ou atualizar seus dados, peça um link de acesso em “Já me inscrevi”.', 200, $base !== null);
             return;
         }
         if ($r['proposito'] === 'confirmar') {
@@ -220,7 +239,7 @@ class BancoTalentosPublicController extends Controller
             $this->renderMinhaArea($id, ['curriculo' => $e->getMessage()], null, 422, $_POST);
             return;
         }
-        $_SESSION['bt_flash'] = 'Seus dados foram atualizados.';
+        $_SESSION['bt_flash'] = 'Seus dados foram atualizados.' . $this->tratarTrocaEmail($service, $id, (string)$v['dados']['email']);
         $this->redirecionar('/banco-de-talentos/minha-area');
     }
 
@@ -241,8 +260,13 @@ class BancoTalentosPublicController extends Controller
         if ($id === null) {
             return;
         }
-        $ok = (new BancoTalentosService())->renovar($id, !empty($_POST['consentimento']));
-        $_SESSION['bt_flash'] = $ok ? 'Consentimento renovado: seu cadastro está ativo.' : 'Para renovar é necessário marcar o consentimento.';
+        $service = new BancoTalentosService();
+        $ok = $service->renovar($id, !empty($_POST['consentimento']));
+        $cad = $ok ? null : $service->repositorio()->find($id);
+        $_SESSION['bt_flash'] = $ok ? 'Consentimento renovado: seu cadastro está ativo.'
+            : (($cad !== null && BancoTalentosService::bloqueadoPeloRh($cad))
+                ? 'Seu cadastro foi inativado pelo RH da Madeplant e não pode ser reativado por aqui. Entre em contato com o RH.'
+                : 'Para renovar é necessário marcar o consentimento.');
         $this->redirecionar('/banco-de-talentos/minha-area');
     }
 
@@ -321,27 +345,90 @@ class BancoTalentosPublicController extends Controller
         $_SESSION[self::SESSAO_ATE] = time() + BancoTalentosService::SESSAO_MINUTOS * 60;
     }
 
+    /** URL-base dos links dos e-mails: SÓ a configurada no servidor (app.base_url). Nunca derivada de Host/X-Forwarded-*. null = indisponível. */
+    private static function linkBase(): ?string
+    {
+        return Config::baseUrlParaLinks();
+    }
+
+    /** Limite por destinatário: no máximo 4 e-mails por hora para o mesmo endereço, qualquer que seja o CPF/IP/fluxo. */
+    private static function destinoPermitido(string $email): bool
+    {
+        return Security::rateLimitConsume('bt_email_destino', hash('sha256', mb_strtolower(trim($email))), 4, 3600);
+    }
+
     private function enviarEmailVerificacao(BancoTalentosService $service, int $cadastroId, string $email, string $token, string $proposito): void
     {
-        $link = app_base_url() . '/banco-de-talentos/verificar/' . $token;
+        $base = self::linkBase();
+        if ($base === null) {
+            Logger::error('Banco de Talentos: app.base_url ausente ou inválida; e-mail de verificação NÃO enviado', ['cadastro_id' => $cadastroId]);
+            return;
+        }
         $assunto = $proposito === 'confirmar' ? 'Confirme sua inscrição no Banco de Talentos Madeplant' : 'Acesso ao seu cadastro no Banco de Talentos Madeplant';
-        $corpo = $service->corpoVerificacao($proposito, $link);
+        $this->enviarEmail($service, $cadastroId, $email, $assunto, $service->corpoVerificacao($proposito, $base . '/banco-de-talentos/verificar/' . $token), 'e-mail de ' . $proposito);
+    }
+
+    /**
+     * Envia e registra no histórico o que de fato sabemos: "aceito pelo SMTP" NÃO é "entregue" (não há confirmação de entrega). No log e no histórico só vão
+     * o id do cadastro e a etapa da falha — nunca endereço, link, token ou mensagem do servidor.
+     */
+    private function enviarEmail(BancoTalentosService $service, int $cadastroId, string $para, string $assunto, string $corpo, string $contexto): bool
+    {
         $envio = (PHP_SAPI === 'cli' && is_callable(self::$enviadorParaTeste))
-            ? (self::$enviadorParaTeste)($email, $assunto, $corpo)
-            : Mailer::enviar($email, $assunto, $corpo);
-        if (empty($envio['ok'])) {
-            // Sem e-mail, token nem link no log: só o id do cadastro e a etapa da falha.
-            Logger::warning('Banco de Talentos: e-mail de verificação não enviado', ['cadastro_id' => $cadastroId, 'etapa' => (string)($envio['etapa'] ?? '')]);
+            ? (self::$enviadorParaTeste)($para, $assunto, $corpo)
+            : Mailer::enviar($para, $assunto, $corpo);
+        $ok = !empty($envio['ok']);
+        $etapa = (string)($envio['etapa'] ?? '');
+        $service->repositorio()->registrarHistorico($cadastroId, $ok ? 'email_aceito_smtp' : 'email_falhou',
+            $contexto . ($ok ? ': aceito pelo servidor SMTP (entrega não confirmada).' : ': não enviado (etapa ' . $etapa . ').'), null);
+        if (!$ok) {
+            Logger::warning('Banco de Talentos: e-mail não enviado', ['cadastro_id' => $cadastroId, 'etapa' => $etapa]);
+        }
+        return $ok;
+    }
+
+    /**
+     * E-mail diferente do cadastrado na área do candidato: NÃO troca. Envia o link de confirmação ao NOVO endereço e um aviso ao atual.
+     * Retorna o complemento da mensagem ao candidato ('' se o e-mail não mudou).
+     */
+    private function tratarTrocaEmail(BancoTalentosService $service, int $id, string $novoEmail): string
+    {
+        $cad = $service->repositorio()->find($id);
+        if ($cad === null || mb_strtolower(trim($novoEmail)) === mb_strtolower((string)$cad['email'])) {
+            return '';
+        }
+        $base = self::linkBase();
+        if ($base === null || !self::emailDisponivel()) {
+            return ' O e-mail NÃO foi alterado: o envio de e-mails está indisponível no momento. Tente novamente mais tarde.';
+        }
+        if (!Security::rateLimitConsume('bt_troca_email', hash('sha256', (string)$id), 3, 86400)) {
+            return ' O e-mail NÃO foi alterado: há muitos pedidos de troca hoje. Tente novamente amanhã.';
+        }
+        $r = $service->solicitarTrocaEmail($id, $novoEmail, static fn(string $novo): bool => self::destinoPermitido($novo));
+        switch ($r['situacao']) {
+            case 'enviado':
+                $this->enviarEmail($service, $id, $r['email_novo'], 'Confirme o novo e-mail do seu cadastro no Banco de Talentos Madeplant',
+                    $service->corpoTrocaEmailNovo($base . '/banco-de-talentos/verificar/' . $r['token']), 'confirmação de troca ao novo e-mail');
+                $this->enviarEmail($service, $id, $r['email_antigo'], 'Pedido de troca do e-mail do seu cadastro no Banco de Talentos',
+                    $service->corpoTrocaEmailAntigo(BancoTalentosService::mascararEmail($r['email_novo'])), 'aviso ao e-mail atual');
+                return ' O e-mail ainda NÃO foi alterado: enviamos um link de confirmação para o novo endereço (válido por 2 horas). Até a confirmação, o e-mail atual continua valendo.';
+            case 'limite':
+                return ' O e-mail NÃO foi alterado: há muitos pedidos para esse endereço. Tente novamente mais tarde.';
+            default:
+                return ' O e-mail NÃO foi alterado: não foi possível processar a troca agora.';
         }
     }
 
-    /** O canal de e-mail precisa estar habilitado: sem ele ninguém consegue confirmar, e não vamos fingir envio. */
+    /** O envio precisa estar pronto de verdade (SMTP completo, não só "enabled") e haver URL-base confiável: sem isso ninguém confirma, e não fingimos envio. */
     private static function emailDisponivel(): bool
     {
+        if (self::linkBase() === null) {
+            return false;
+        }
         if (PHP_SAPI === 'cli' && is_callable(self::$enviadorParaTeste)) {
             return true;
         }
-        return !empty(Mailer::configuracao()['enabled']);
+        return Mailer::pronto()['ok'];
     }
 
     private function tokenBloqueado(): bool

@@ -43,6 +43,19 @@ automaticamente**; Admin/RH usam o bypass central; Viewer e Gestor são **incomp
 - Segurança: layout `publico-seguro` (sem terceiros), CSP, `Referrer-Policy: no-referrer`, `no-store`, `noindex` (exceto a página inicial), CSRF em todo POST, honeypot, rate limit por IP e por CPF (hash), controle de token inválido, nenhum CPF/e-mail/token em log ou URL.
 - Site institucional → só um **link** (ver abaixo); o site não coleta nem guarda dado algum e a API de vagas **não** expõe dados do banco.
 
+## Segurança dos e-mails e dos estados do cadastro (migration `2026-12-09-banco-talentos-seguranca.sql`)
+
+Correções do diagnóstico de homologação dos e-mails (commits 2–4 da série). Regras permanentes:
+
+- **Logs:** o tratador global (`bootstrap.php`) respeita `error_reporting()` (`@` não gera registro) e o `Logger` usa **lista permitida**: de `$_POST/$_GET` só os NOMES dos campos; cabeçalhos só de uma lista (sem cookie/autorização); URL só pelo caminho com segmentos de token mascarados; mensagens passam por `Logger::scrub()` (e-mail → `***@domínio`, CPF/11 dígitos, hex ≥ 32). Vale para todos os formulários (candidatura, login, BT). `tests/php/unit_logger_sem_dados_pessoais.php`.
+- **URL dos links:** apenas `app.base_url` configurada (`Config::baseUrlParaLinks()`; https obrigatório, http só localhost/dev); nunca Host/X-Forwarded-*. Ausente/inválida = falha segura (não envia, registra sem dados). Em CLI, `RH_TEST_BASE_URL` substitui (testes). Vale também para recuperação de senha e `MovimentacaoPessoal`.
+- **IP do cliente:** `REMOTE_ADDR`; `X-Forwarded-For` só quando o REMOTE_ADDR está em `security.trusted_proxies` (cadeia lida da direita, primeiro endereço não confiável). `Client-IP` nunca.
+- **Limite por destinatário:** `bt_email_destino` = 4 e-mails/hora por endereço (digitado na inscrição e o cadastrado em CPF existente; também em "Já me inscrevi" e na troca de e-mail), checado ANTES de emitir token. Resposta pública continua genérica (sem enumeração).
+- **Troca de e-mail:** a área do candidato NÃO grava mais o e-mail digitado. Cria token `email` (2 h, uso único, vinculado ao NOVO endereço) enviado ao novo endereço + aviso (endereço novo mascarado, sem link) ao atual; o atual vale até a confirmação; ao confirmar, o antigo é notificado e os demais tokens abertos são invalidados; sem sessão aberta. Limite 3 trocas/dia por cadastro. Sem a migration a troca fica indisponível (nunca troca sem confirmar). Histórico: `troca_email_solicitada`, `email_alterado` (endereços mascarados).
+- **Estados:** `bloqueio_rh = 1` = inativado manualmente pelo RH (status segue `inativo`, filtros do RH intactos). `renovar()` recusa qualquer status com bloqueio; só o RH reativa (`POST /admin/banco-de-talentos/{id}/reativar`, `banco_talentos.gerenciar`, motivo obrigatório, auditado, histórico `reativado_rh`; volta a `ativo` só se a validade não venceu). Vencimento comum (`inativo` sem bloqueio) segue renovável pelo candidato. Situação exibida: "Inativado pelo RH" × "Inativo (vencido)".
+- **CPF não prova identidade:** unicidade preservada; quem só conhece o CPF nunca altera dados de cadastro `ativo`/`inativo`/`retirado` nem de `pendente` recente; `pendente` não confirmado há mais de **7 dias** é substituído pela nova inscrição (o CPF não fica preso). **Limitação assumida:** não há como provar automaticamente a titularidade do CPF; o RH deve validar manualmente (documento/contato) antes de confiar em dados do BT. Se o titular perder o acesso ao e-mail cadastrado, a correção do e-mail é feita pelo RH (ação futura "corrigir e-mail após validação humana" — não implementada).
+- **E-mail:** `emailDisponivel()` exige `Mailer::pronto()` (SMTP completo, não só `enabled`) e URL-base válida; senão a inscrição é recusada (503, mensagem genérica sem detalhes de infraestrutura). O histórico do cadastro registra `email_aceito_smtp` (aceito pelo SMTP — **não** é entrega confirmada) ou `email_falhou` (etapa). A página "Verifique seu e-mail" orienta o reenvio por "Já me inscrevi" (cadastro pendente preservado).
+
 ## Vencimento e avisos
 
 `scripts/banco-talentos-vencimentos.php [--simular]` (idempotente): inativa cadastros vencidos (convites bloqueados; registro mantido na fila do RH) e emite avisos nos intervalos configurados (padrão **30 e 7 dias**; só o da menor janela; os maiores ficam
@@ -111,7 +124,7 @@ Fora do escopo: matching/IA, pontuação, vagas confidenciais.
 
 ## Testes
 
-`tests/php/integration_banco_talentos.php` (fluxos, segurança, permissões por perfil, Kanban, preservação de candidaturas), `tests/banco-talentos.spec.js` (Playwright, desktop e mobile), site: `src/components/careers/TalentBankBand.test.tsx`.
+`tests/php/integration_banco_talentos.php` (fluxos, segurança, permissões por perfil, Kanban, preservação de candidaturas), `integration_banco_talentos_emails.php` (e-mails reais contra SMTP simulado, Host malicioso, XFF, limites por destinatário, troca de e-mail, estados, apropriação por CPF), `unit_logger_sem_dados_pessoais.php`, `tests/banco-talentos.spec.js` (Playwright, desktop e mobile), site: `src/components/careers/TalentBankBand.test.tsx`.
 
 ## Produção — dependências e checklist de homologação
 
@@ -123,7 +136,8 @@ Compatibilidade com candidaturas atuais: nenhuma tabela de candidaturas é tocad
 
 **Checklist operacional:**
 - [ ] `mail.enabled = true` e SMTP válido em `app/config/local.php` de produção (já usado pela recuperação de senha). Testar em homologação com e-mail REAL (caixa própria): inscrição → e-mail de confirmação → confirmar → área do candidato; e "Já me inscrevi" com CPF novo/existente (mesma resposta; link só no e-mail cadastrado).
-- [ ] `APP base_url` canônica (`https://portalrh.appmadeplant.com`): os links dos e-mails usam `app_base_url()`.
+- [ ] **`app.base_url` = `https://portalrh.appmadeplant.com` em `local.php` de produção (OBRIGATÓRIO):** os links dos e-mails usam SÓ `Config::baseUrlParaLinks()`; sem isso (ou inválida) o formulário recusa a inscrição (503) e os e-mails de recuperação/avisos NÃO saem.
+- [ ] **`security.trusted_proxies` em `local.php` de produção:** IPs/CIDRs do CDN/proxy (a hospedagem responde com `Server: hcdn`). Sem isso `Security::clientIp()` devolve o IP do proxy para todos (limites por IP viram limite global, inclusive no login). Confirmar a topologia com a hospedagem.
 - [ ] Pasta `storage/banco_talentos_curriculos/` (criada no 1º upload, `0775`): o usuário do PHP precisa poder escrever em `storage/`. O deploy copia `storage/.` do repositório e preserva o `storage` existente; a pasta está no `.gitignore` (nenhum currículo entra no Git).
 - [ ] `.htaccess` da raiz bloqueia `/storage` (`RewriteRule ^(app|…|storage|…)(/|$) - [F]`) e `storage/.htaccess` nega tudo. Conferir em produção: `GET /storage/banco_talentos_curriculos/qualquer.pdf` deve dar 403/404. (Se o servidor ignorar `.htaccess`, o `.htaccess` não protege: validar antes de liberar.)
 - [ ] Backup do banco antes da migration (dump completo ou das tabelas `permissoes` e `usuario_permissoes`); a migration só cria tabelas, o risco é baixo, mas o rollback apaga o banco de talentos.

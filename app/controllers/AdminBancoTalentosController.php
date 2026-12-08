@@ -107,7 +107,16 @@ class AdminBancoTalentosController extends Controller
     {
         $uid = $this->acao($id, 'banco_talentos.gerenciar');
         $ok = (new BancoTalentosService())->inativarPeloRh((int)$id, $uid, (string)($_POST['motivo'] ?? ''));
-        $this->concluir((int)$id, $ok ? 'Cadastro inativado. Futuros convites ficam bloqueados; só o candidato pode reativá-lo (com consentimento).' : 'Só cadastros ativos podem ser inativados.', 'banco_talentos.inativar');
+        $this->concluir((int)$id, $ok ? 'Cadastro inativado. Futuros convites ficam bloqueados; o candidato não consegue reativá-lo sozinho — só o RH (Reativar).' : 'Só cadastros ativos podem ser inativados.', 'banco_talentos.inativar');
+    }
+
+    /** Reativação MANUAL de cadastro inativado pelo RH: exige permissão de gerenciar, motivo obrigatório (vai ao histórico) e gera trilha de auditoria. */
+    public function reativar(string $id): void
+    {
+        $uid = $this->acao($id, 'banco_talentos.gerenciar');
+        $motivo = trim((string)($_POST['motivo'] ?? ''));
+        $ok = $motivo !== '' && (new BancoTalentosService())->reativarPeloRh((int)$id, $uid, $motivo);
+        $this->concluir((int)$id, $ok ? 'Cadastro reativado pelo RH.' : ($motivo === '' ? 'Informe o motivo da reativação.' : 'Este cadastro não está inativado pelo RH.'), 'banco_talentos.reativar');
     }
 
     public function nota(string $id): void

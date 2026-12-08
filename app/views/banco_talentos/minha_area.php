@@ -26,7 +26,9 @@ $rotuloAcao = ['concedido' => 'Consentimento concedido', 'renovado' => 'Consenti
       <div><dt class="text-text-secondary">Disponibilidade</dt><dd class="font-semibold text-text-primary"><?= $c['disponibilidade'] === 'disponivel' ? 'Disponível' : 'Temporariamente indisponível' ?></dd></div>
       <div><dt class="text-text-secondary">CPF</dt><dd class="font-semibold text-text-primary"><?= Security::e(BancoTalentosService::mascararCpf((string)$c['cpf'])) ?></dd></div>
     </dl>
-    <?php if ($c['status'] === 'inativo'): ?><p class="mt-3 text-sm text-warning">Seu cadastro está inativo por vencimento: ele não é considerado em novos convites até você renovar o consentimento abaixo.</p><?php endif; ?>
+    <?php $bloqueadoRh = BancoTalentosService::bloqueadoPeloRh($c); ?>
+    <?php if ($bloqueadoRh): ?><p class="mt-3 text-sm text-warning">Seu cadastro foi inativado pelo RH da Madeplant e não é considerado em novos convites. A reativação só pode ser feita pelo RH; entre em contato com a equipe.</p><?php endif; ?>
+    <?php if ($c['status'] === 'inativo' && !$bloqueadoRh): ?><p class="mt-3 text-sm text-warning">Seu cadastro está inativo por vencimento: ele não é considerado em novos convites até você renovar o consentimento abaixo.</p><?php endif; ?>
     <?php if ($c['status'] === 'retirado'): ?><p class="mt-3 text-sm text-warning">Você retirou o consentimento: seu cadastro não é considerado em novos convites. Para voltar, conceda o consentimento abaixo.</p><?php endif; ?>
   </section>
 
@@ -40,6 +42,7 @@ $rotuloAcao = ['concedido' => 'Consentimento concedido', 'renovado' => 'Consenti
   </form>
   <?php endif; ?>
 
+  <?php if (!$bloqueadoRh): ?>
   <section class="rounded-ds-lg border border-border bg-surface p-5 shadow-resting sm:p-6">
     <h2 class="text-ds-h3 font-bold text-text-primary"><?= $c['status'] === 'retirado' ? 'Voltar ao Banco de Talentos' : 'Renovar consentimento' ?></h2>
     <p class="mt-1 text-sm text-text-secondary">A renovação reinicia o prazo de <?= (int)$validadeMeses ?> meses.</p>
@@ -49,6 +52,7 @@ $rotuloAcao = ['concedido' => 'Consentimento concedido', 'renovado' => 'Consenti
       <button type="submit" class="<?= $acaoClasse ?> bg-primary-700 text-white hover:bg-primary-800"><?= $c['status'] === 'retirado' ? 'Conceder consentimento' : 'Renovar por mais ' . (int)$validadeMeses . ' meses' ?></button>
     </form>
   </section>
+  <?php endif; ?>
 
   <?php if ($c['status'] !== 'retirado'): ?>
   <section class="rounded-ds-lg border border-border bg-surface p-5 shadow-resting sm:p-6">

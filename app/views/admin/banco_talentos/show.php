@@ -6,7 +6,9 @@ $rotuloEvento = [
     'cadastro_criado' => 'Cadastro criado', 'cadastro_confirmado' => 'E-mail confirmado', 'dados_atualizados' => 'Dados atualizados', 'disponibilidade' => 'Disponibilidade',
     'renovado' => 'Consentimento renovado', 'reativado' => 'Cadastro reativado', 'consentimento_retirado' => 'Consentimento retirado', 'vencido' => 'Vencimento',
     'inativado_rh' => 'Inativado pelo RH', 'nota_rh' => 'Anotação do RH', 'acesso_solicitado' => 'Link de acesso solicitado', 'nova_tentativa_cpf' => 'Nova inscrição com o mesmo CPF',
-    'funcoes_interesse' => 'Funções de interesse',
+    'funcoes_interesse' => 'Funções de interesse', 'reativado_rh' => 'Reativado pelo RH', 'pendente_substituido' => 'Inscrição pendente refeita (dados não confirmados substituídos)',
+    'troca_email_solicitada' => 'Troca de e-mail solicitada (aguardando confirmação)', 'email_alterado' => 'E-mail alterado (confirmado no novo endereço)',
+    'email_aceito_smtp' => 'E-mail aceito pelo SMTP (entrega não confirmada)', 'email_falhou' => 'E-mail não enviado',
 ];
 $rotuloAcao = ['concedido' => 'Concedido', 'renovado' => 'Renovado', 'retirado' => 'Retirado'];
 $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
@@ -73,7 +75,16 @@ $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
         <label for="bt-motivo" class="block text-ds-label font-semibold">Inativar cadastro</label>
         <input id="bt-motivo" name="motivo" maxlength="300" placeholder="Motivo (registrado no histórico)" class="w-full rounded-ds-md border border-border bg-surface px-3 py-2 text-sm">
         <button type="submit" class="inline-flex h-10 items-center rounded-ds-md border border-danger px-4 text-sm font-semibold text-danger hover:bg-danger/10">Inativar</button>
-        <p class="text-xs text-text-secondary">Só o candidato pode reativar (com consentimento).</p>
+        <p class="text-xs text-text-secondary">O candidato não consegue reativar por conta própria: só o RH (botão “Reativar”).</p>
+      </form>
+      <?php endif; ?>
+      <?php if (BancoTalentosService::bloqueadoPeloRh($c)): ?>
+      <form method="post" action="<?= $base ?>/admin/banco-de-talentos/<?= (int)$c['id'] ?>/reativar" class="space-y-2" data-bt-reativar="1">
+        <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
+        <label for="bt-motivo-reativar" class="block text-ds-label font-semibold">Reativar cadastro inativado pelo RH</label>
+        <input id="bt-motivo-reativar" name="motivo" maxlength="300" required placeholder="Motivo (registrado no histórico)" class="w-full rounded-ds-md border border-border bg-surface px-3 py-2 text-sm">
+        <button type="submit" class="inline-flex h-10 items-center rounded-ds-md border border-border px-4 text-sm font-semibold text-primary-700 hover:bg-surface-secondary">Reativar</button>
+        <p class="text-xs text-text-secondary">Volta a ativo se a validade ainda não venceu; se venceu, o candidato renova o consentimento normalmente.</p>
       </form>
       <?php endif; ?>
     </div>

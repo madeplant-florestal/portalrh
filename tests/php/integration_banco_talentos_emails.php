@@ -11,13 +11,16 @@
  *   4. "Já me inscrevi": resposta idêntica (conhecido/desconhecido/inválido); só o conhecido gera e-mail;
  *   5. token expirado / já usado / de outro cadastro: 410, nada muda;
  *   6. falha do serviço de envio (recusa, queda, conexão, desativado, configuração incompleta): resposta ao visitante, estado preservado, log SEM dado sensível;
- *   7. tentativas repetidas: limite por CPF, por IP e (caracterização) contorno do limite por IP com X-Forwarded-For forjado;
- *   8. reativação/renovação/atualização: quais geram e-mail (caracterização) e a reversão de uma inativação do RH (caracterização);
- *   9. URL do link do e-mail: `app.base_url` configurada × derivada do cabeçalho Host (caracterização do risco de envenenamento do link).
+ *   7. tentativas repetidas: limite por CPF, por IP, por DESTINATÁRIO; X-Forwarded-For forjado não escolhe o IP (só proxy confiável configurado);
+ *   8. troca de e-mail com confirmação no NOVO endereço (aviso ao antigo, token expirado/reutilizado, limite), inativação do RH × vencimento comum, reativação manual;
+ *   9. URL do link: SOMENTE app.base_url configurada (Host malicioso, URL ausente/inválida = falha segura); 9b. limite por destinatário na recuperação/reenvio;
+ *   9c. apropriação de cadastro por CPF: ativo/inativo/retirado intactos, pendente recente intacto, pendente abandonado (>7 dias) substituído;
+ *  10. logs sem CPF, e-mail, nome, token, link ou dados de formulário.
  *
- * "Caracterização" = registra o comportamento ATUAL (inclusive os que são risco) sem reprovar o teste; sai na seção final RISCOS/LACUNAS.
+ * "Caracterização" = limitação conhecida que NÃO é falha do teste; sai na seção final RISCOS/LACUNAS.
  */
 require __DIR__ . '/../../app/core/bootstrap.php';
+putenv('RH_TEST_BASE_URL=http://localhost'); // links de e-mail só usam a URL-base configurada (nunca o Host): em CLI o teste a define aqui
 require_once APP_PATH . '/views/partials/modulo-topo.php';
 
 SchemaManager::ensure();
@@ -68,6 +71,12 @@ $cpfDe = static function (int $base): string {
 $mascara = static fn(string $c): string => substr($c, 0, 3) . '.' . substr($c, 3, 3) . '.' . substr($c, 6, 3) . '-' . substr($c, 9, 2);
 $base = (int)('6' . substr($suffix, -6) . '1');
 $seq = 0;
+// CPFs inválidos ÚNICOS por execução: os limites de tentativas ficam em arquivo e valem por CPF; um valor fixo esgotaria o limite em execuções seguidas.
+$cpfInvalido = '9' . str_pad($suffix, 10, '1', STR_PAD_LEFT);
+while (Security::isValidCpf($cpfInvalido)) {
+    $cpfInvalido = substr($cpfInvalido, 0, 10) . (string)random_int(0, 9);
+}
+$cpfCurto = substr($suffix, 0, 5);
 $novoCpf = static function () use (&$seq, $base, $cpfDe): string {
     $seq++;
     return $cpfDe($base + $seq * 7);
@@ -259,7 +268,7 @@ try {
         $x = $rodar(fn() => $ctl->enviar(), $post($cpfI, 'x@teste.local', $extra), ['curriculo' => $arquivo()]);
         $check($x['status'] === 422 && $x['redir'] === [] && $totalPorCpf($cpfI) === 0, "{$rotulo}: recusado (422), nada gravado");
     }
-    $cpfInv = $rodar(fn() => $ctl->enviar(), $post('11111111111', $emailDe('inv')), ['curriculo' => $arquivo()]);
+    $cpfInv = $rodar(fn() => $ctl->enviar(), $post($cpfInvalido, $emailDe('inv')), ['curriculo' => $arquivo()]);
     $check($cpfInv['status'] === 422 && $cpfInv['redir'] === [], 'CPF com dígitos inválidos: recusado (422)');
     $semConsent = $post($novoCpf(), $emailDe('semc'));
     unset($semConsent['consentimento']);
@@ -307,7 +316,7 @@ try {
     $enviadosConhecido = $emails;
     $emails = [];
     $a2 = $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpfDesconhecido)]);
-    $a3 = $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => '12345']);
+    $a3 = $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $cpfCurto]);
     $check($a1['html'] === $a2['html'] && $a1['html'] === $a3['html'] && $a1['status'] === $a2['status'] && $a1['status'] === 200 && !str_contains($a1['html'], $cpf1), 'resposta idêntica para CPF conhecido, desconhecido e inválido (e sem o CPF)');
     $check(count($enviadosConhecido) === 1 && $enviadosConhecido[0]['para'] === $em1 && $emails === [], 'só o CPF conhecido gera e-mail, e para o endereço cadastrado');
     $check($totalPorCpf($cpfDesconhecido) === 0, 'CPF desconhecido não cria cadastro');
@@ -362,8 +371,11 @@ try {
     $log6 = $logNovo();
     $logTudo .= $log6;
     $check($f1['redir'] === ['/banco-de-talentos/enviado'] && $id6 > 0 && $repo->find($id6)['status'] === 'pendente', 'envio falhou: o visitante recebe a MESMA resposta e o cadastro pendente é preservado (nada é perdido)');
-    $check(str_contains($log6, 'e-mail de verificação não enviado') && str_contains($log6, '"cadastro_id":' . $id6) && str_contains($log6, 'autenticacao'), 'a falha é registrada com id do cadastro e a ETAPA');
-    $check(!str_contains($log6, $cpf6) && !str_contains($log6, $mascara($cpf6)) && !str_contains($log6, $em6) && !str_contains($log6, 'zzem.') && !str_contains($log6, 'verificar/') && !str_contains($log6, 'ZZEM'), 'o log da falha NÃO contém CPF, e-mail, nome, token nem link');
+    $check(str_contains($log6, 'e-mail não enviado') && str_contains($log6, '"cadastro_id":' . $id6) && str_contains($log6, 'autenticacao'), 'a falha é registrada com id do cadastro e a ETAPA');
+    $histFalha = $pdo->prepare("SELECT evento, detalhe FROM banco_talentos_historico WHERE cadastro_id = ? AND evento IN ('email_falhou','email_aceito_smtp')");
+    $histFalha->execute([$id6]);
+    $hf = $histFalha->fetchAll(PDO::FETCH_ASSOC);
+    $check(count($hf) === 1 && $hf[0]['evento'] === 'email_falhou' && str_contains((string)$hf[0]['detalhe'], 'autenticacao') && !str_contains((string)$hf[0]['detalhe'], $em6), 'o histórico do cadastro registra o e-mail NÃO enviado (etapa, sem endereço) — o RH vê que o candidato não recebeu');    $check(!str_contains($log6, $cpf6) && !str_contains($log6, $mascara($cpf6)) && !str_contains($log6, $em6) && !str_contains($log6, 'zzem.') && !str_contains($log6, 'verificar/') && !str_contains($log6, 'ZZEM'), 'o log da falha NÃO contém CPF, e-mail, nome, token nem link');
     // recuperação: o candidato pede novo link (cadastro pendente → novo e-mail de confirmação)
     $emails = [];
     BancoTalentosPublicController::$enviadorParaTeste = $capturador(true);
@@ -405,11 +417,8 @@ try {
     $check(preg_match('/"message":"Falha no envio de e-mail"[^\n]*"destino_dominio":"teste\.local"/', $logF) === 1, 'o registro da falha do Mailer traz só o DOMÍNIO do destinatário');
     $avisosPhp = array_values(array_filter(explode("\n", $logF), static fn(string $l): bool => str_contains($l, '"php_error"')));
     $vazouNoAviso = count(array_filter($avisosPhp, static fn(string $l): bool => str_contains($l, $emF) || str_contains($l, $mascara($cpfF))));
-    if ($vazouNoAviso > 0) {
-        $registrar('RISCO (LGPD/log): com o SMTP INACESSÍVEL a sonda de diagnóstico do Mailer (@stream_socket_client) emite um aviso do PHP e o tratador global (bootstrap.php: set_error_handler) o grava com $_POST inteiro — CPF, nome, e-mail, telefone e experiência do candidato ficam em claro em storage/logs/app-*.jsonl (a redação só mascara chaves como senha/token/csrf). O "@" não impede o tratador; ele não consulta error_reporting(). Vale para qualquer aviso/deprecação durante um POST público.');
-    } else {
-        $check(true, 'o aviso do PHP durante a falha de conexão não gravou dados do candidato');
-    }
+    $check($vazouNoAviso === 0, 'avisos do PHP durante a falha de conexão (se houver) não gravam CPF, e-mail nem nome do candidato (o tratador global respeita @ e não despeja $_POST)');
+    $check(count(array_filter(explode("\n", $logF), static fn(string $l): bool => str_contains($l, 'ZZEM') || str_contains($l, 'NR-35') || str_contains($l, 'Cinco anos'))) === 0, 'nenhum campo do formulário (nome, experiência, qualificações) aparece no log da falha');
 
     // 6e. e-mail DESATIVADO (mail.enabled = false): a inscrição é recusada com aviso honesto, sem gravar nada
     $usaMail(['enabled' => false]);
@@ -423,17 +432,20 @@ try {
     $check($rda['status'] === 200 && $rda['html'] === $a1['html'] && $totalVerificacoes($id1) === $totalTk, 'e-mail desativado + "Já me inscrevi": mesma resposta genérica e nenhum token emitido');
     $registrar('"Já me inscrevi" com e-mail desativado responde "enviamos um link…" (texto genérico, por não revelar cadastro) mas nada é enviado: o candidato só percebe pela ausência do e-mail.');
 
-    // 6f. mail.enabled = true com configuração INCOMPLETA (é o estado do local.php deste ambiente): a inscrição é ACEITA e o e-mail falha
+    // 6f. mail.enabled = true com configuração INCOMPLETA (estado do local.php deste ambiente): emailDisponivel() valida a configuração efetiva e recusa
+    //     a inscrição com o mesmo aviso honesto — nada é gravado, e a resposta pública não revela o que falta na infraestrutura.
     $usaMail(['enabled' => true]);
     $logNovo();
     $cpfC = $novoCpf();
     $emC = $emailDe('incompleta');
     $rc = $rodar(fn() => $ctl->enviar(), $post($cpfC, $emC), ['curriculo' => $arquivo()]);
-    $criadosCpf[] = $cpfC;
     $logC = $logNovo();
     $logTudo .= $logC;
-    $check($rc['redir'] === ['/banco-de-talentos/enviado'] && $totalPorCpf($cpfC) === 1 && str_contains($logC, '"etapa":"config"') && !str_contains($logC, $emC), 'enabled=true com SMTP incompleto: falha classificada como "config" no log, sem dado pessoal');
-    $registrar('RISCO: com mail.enabled=true e SMTP incompleto/inválido a tela aceita a inscrição ("Verifique seu e-mail") e o e-mail NUNCA sai — só o flag é verificado (emailDisponivel), não a configuração. A única pista é o log "Falha no envio de e-mail" (etapa config). Em produção, conferir por /admin/usuarios/supervisor/email antes de divulgar.');
+    $check($rc['status'] === 503 && $rc['redir'] === [] && $totalPorCpf($cpfC) === 0 && str_contains($rc['html'], 'não foi registrada'), 'enabled=true com SMTP incompleto: inscrição recusada (503) e NADA gravado — não aceita o que não consegue confirmar');
+    $check(!str_contains($rc['html'], 'smtp') && !str_contains(strtolower($rc['html']), 'config') && !str_contains($rc['html'], '127.0.0.1') && !str_contains($logC, $emC), 'a resposta pública não expõe detalhes da infraestrutura de e-mail');
+    $check(Mailer::pronto()['ok'] === false && Mailer::pronto()['etapa'] === Mailer::ETAPA_CONFIG, 'Mailer::pronto() distingue configuração incompleta (etapa "config")');
+    $usaMail($cfgSmtp($portaOk));
+    $check(Mailer::pronto()['ok'] === true, 'Mailer::pronto() aceita a configuração completa');
 
     // =========================================================================================================================================
     echo "7. Tentativas repetidas\n";
@@ -444,13 +456,13 @@ try {
     $ipFixo = '10.150.' . random_int(1, 250) . '.7';
     $statusRepet = [];
     for ($i = 0; $i < 7; $i++) {
-        $x = $rodar(fn() => $ctl->enviar(), $post($cpfR, $emailDe('rep')), ['curriculo' => $arquivo()], '10.151.' . random_int(1, 250) . '.' . ($i + 1));
+        $x = $rodar(fn() => $ctl->enviar(), $post($cpfR, $emailDe('rep' . $i)), ['curriculo' => $arquivo()], '10.151.' . random_int(1, 250) . '.' . ($i + 1));
         $statusRepet[] = $x['status'];
     }
     $criadosCpf[] = $cpfR;
     $aceitas = count(array_filter($statusRepet, static fn(int $s): bool => $s === 200));
     $check(array_slice($statusRepet, 5) === [429, 429] && $totalPorCpf($cpfR) === 1, 'mesmo CPF: a partir da 6ª tentativa em 15 min responde 429 (limite por CPF = 5); continua 1 cadastro');
-    $check(count($emails) === 5, 'as tentativas bloqueadas não enviam e-mail (5 aceitas → 5 e-mails)');
+    $check(count($emails) === 4, 'as tentativas bloqueadas não enviam e-mail; o e-mail já cadastrado também respeita o limite por destinatário (4/h): 5 tentativas aceitas → 4 e-mails');
     $limit429 = $rodar(fn() => $ctl->enviar(), $post($cpfR, $emailDe('rep')), ['curriculo' => $arquivo()], '10.151.9.9');
     $check($limit429['status'] === 429 && !str_contains($limit429['html'], $cpfR), 'a resposta 429 é genérica (não confirma nem nega o CPF)');
     // 7b. mesmo IP, CPFs diferentes: 8 por 15 min
@@ -464,7 +476,7 @@ try {
         $statusIp[] = $x['status'];
     }
     $check(array_slice($statusIp, 8) === [429, 429] && count($emails) === 8, 'mesmo IP com CPFs diferentes: a partir da 9ª tentativa em 15 min responde 429 (limite por IP = 8)');
-    // 7c. caracterização: o IP vem de X-Forwarded-For (controlado pelo cliente)
+    // 7c. X-Forwarded-For forjado NÃO escolhe o IP do cliente (REMOTE_ADDR não é proxy confiável) e o limite por DESTINATÁRIO barra o e-mail-alvo repetido
     $emails = [];
     $ipAtacante = '10.153.' . random_int(1, 250) . '.9';
     $statusXff = [];
@@ -475,12 +487,25 @@ try {
         $criadosCpf[] = $cpfI;
         $statusXff[] = $x['status'];
     }
-    $check(count($statusXff) === 12, '(execução do cenário de X-Forwarded-For variável concluída)');
-    if (count(array_filter($statusXff, static fn(int $s): bool => $s === 200)) === 12 && count($emails) === 12) {
-        $registrar('RISCO: com X-Forwarded-For diferente a cada pedido, 12 inscrições com CPFs diferentes (válidos) e o MESMO e-mail-alvo passaram do limite por IP (8): 12 e-mails de confirmação ao mesmo destinatário e 12 currículos gravados. Security::clientIp() confia em X-Forwarded-For; não há limite por e-mail de destino.');
-    } else {
-        $check(true, 'o limite por IP não foi contornado por X-Forwarded-For neste ambiente');
-    }
+    $check(count($emails) === 4, 'mesmo e-mail-alvo com CPFs diferentes e X-Forwarded-For variável: no máximo 4 e-mails por hora ao destinatário (eram 12)');
+    $check(array_slice($statusXff, 4) === array_fill(0, 8, 429), 'a partir da 5ª tentativa a resposta é 429 genérica (limite por destinatário e por IP real, não pelo cabeçalho forjado)');
+    $_SERVER['REMOTE_ADDR'] = $ipAtacante;
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.77';
+    $check(Security::clientIp() === $ipAtacante, 'Security::clientIp(): sem proxy confiável configurado, X-Forwarded-For é ignorado');
+    $_SERVER['HTTP_CLIENT_IP'] = '198.51.100.9';
+    $check(Security::clientIp() === $ipAtacante, 'Security::clientIp(): Client-IP nunca é usado');
+    Security::$proxiesConfiaveisParaTeste = ['10.153.0.0/16'];
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4, 203.0.113.77';
+    $check(Security::clientIp() === '203.0.113.77', 'proxy confiável explicitamente configurado: vale o último endereço NÃO confiável da cadeia (o prefixo forjado pelo cliente é ignorado)');
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.77, 10.153.5.5';
+    $check(Security::clientIp() === '203.0.113.77', 'cadeia com proxies confiáveis à direita: pula-os');
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.77, lixo';
+    $check(Security::clientIp() === $ipAtacante, 'cadeia malformada: fica com o endereço da conexão');
+    $_SERVER['REMOTE_ADDR'] = '198.51.100.200';
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.77';
+    $check(Security::clientIp() === '198.51.100.200', 'conexão fora da lista de proxies confiáveis: cabeçalho ignorado');
+    Security::$proxiesConfiaveisParaTeste = null;
+    unset($_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['HTTP_CLIENT_IP']);
     // 7d. "Já me inscrevi": 3 por CPF; 10 por IP
     $emails = [];
     $statusAc = [];
@@ -522,69 +547,181 @@ try {
     $registrar('LACUNA: reativação e renovação (e a atualização cadastral) não enviam e-mail de confirmação; só o aviso de vencimento (30 e 7 dias, rotina agendada) e os links de verificação/acesso existem.');
     $rodar(fn() => $ctl->atualizar(), $dados($mascara($cpfRe), $emRe, ['nome' => 'ZZEM Atualizado']) + ['csrf' => $csrf], []);
     $check($repo->find($idRe)['nome'] === 'ZZEM Atualizado' && $emails === [], 'atualização cadastral: dados gravados, sem e-mail de notificação (não há notificação prevista)');
-    // 8a. troca do e-mail pela área do candidato
+    // 8a. troca do e-mail pela área do candidato: NÃO troca na hora; confirmação no novo endereço, aviso ao antigo
     $emNovo = $emailDe('trocado');
     $emails = [];
     $rodar(fn() => $ctl->atualizar(), $dados($mascara($cpfRe), $emNovo) + ['csrf' => $csrf], []);
-    if ($repo->find($idRe)['email'] === $emNovo && $emails === []) {
-        $registrar('RISCO: na área do candidato o e-mail pode ser trocado sem confirmar o NOVO endereço e sem avisar o ANTIGO; os links seguintes passam a ir ao novo endereço. Quem obtiver uma sessão (link de acesso interceptado/encaminhado) consegue assumir o cadastro de forma persistente; um erro de digitação tranca o próprio candidato.');
-    } else {
-        $check(true, 'a troca de e-mail exige confirmação do novo endereço');
-    }
-    // 8b. inativação do RH x reativação pelo candidato
+    $check($repo->find($idRe)['email'] === $emRe, 'e-mail digitado diferente: o cadastro CONTINUA com o e-mail anterior até a confirmação');
+    $check(count($emails) === 2 && $emails[0]['para'] === $emNovo && $emails[1]['para'] === $emRe, 'link de confirmação ao NOVO endereço e aviso ao endereço ANTERIOR');
+    $tkE1 = $tokenDe($emails[0]['corpo'] ?? '');
+    $check($tkE1 !== '' && ($service->inspecionarToken($tkE1)['proposito'] ?? '') === 'email' && $tokenDe($emails[1]['corpo'] ?? '') === '' && !str_contains((string)($emails[1]['corpo'] ?? ''), $emNovo), 'o aviso ao endereço anterior não traz link nem o novo endereço completo (só mascarado)');
+    $check(str_contains((string)($emails[0]['corpo'] ?? ''), 'ignore esta mensagem') && str_contains((string)($emails[0]['corpo'] ?? ''), '2 horas'), 'o e-mail ao novo endereço informa validade (2 h) e orienta ignorar se não foi pedido');
+    $check($rodar(fn() => $ctl->verificarForm($tkE1))['status'] === 200 && $repo->find($idRe)['email'] === $emRe, 'GET do link (leitor de e-mail/antivírus) não confirma nada');
+    // token expirado não altera o cadastro
+    $pdo->prepare('UPDATE banco_talentos_verificacoes SET expira_em = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE token_hash = ?')->execute([hash('sha256', $tkE1)]);
+    $pe = $rodar(fn() => $ctl->verificarConfirmar($tkE1), ['csrf' => $csrf]);
+    $check($pe['status'] === 410 && $repo->find($idRe)['email'] === $emRe, 'token de troca EXPIRADO: 410 e o e-mail não muda');
+    // novo pedido → confirmação
+    $emails = [];
+    $rodar(fn() => $ctl->atualizar(), $dados($mascara($cpfRe), $emNovo) + ['csrf' => $csrf], []);
+    $tkE2 = $tokenDe($emails[0]['corpo'] ?? '');
+    $emails = [];
+    $pc = $rodar(fn() => $ctl->verificarConfirmar($tkE2), ['csrf' => $csrf]);
+    $check($pc['status'] === 200 && str_contains($pc['html'], 'E-mail atualizado') && $repo->find($idRe)['email'] === $emNovo, 'confirmação no novo endereço: e-mail trocado');
+    $check(count($emails) === 1 && $emails[0]['para'] === $emRe && !str_contains($emails[0]['corpo'], $emNovo), 'o endereço ANTERIOR é notificado da alteração (endereço novo só mascarado)');
+    $pr = $rodar(fn() => $ctl->verificarConfirmar($tkE2), ['csrf' => $csrf]);
+    $check($pr['status'] === 410 && $repo->find($idRe)['email'] === $emNovo, 'token de troca REUTILIZADO: 410 e nada muda');
+    $hist = $pdo->prepare("SELECT evento, detalhe FROM banco_talentos_historico WHERE cadastro_id = ? AND evento IN ('troca_email_solicitada','email_alterado')");
+    $hist->execute([$idRe]);
+    $hh = $hist->fetchAll(PDO::FETCH_ASSOC);
+    $check(count($hh) >= 3 && count(array_filter($hh, static fn(array $h): bool => str_contains((string)$h['detalhe'], $emNovo) || str_contains((string)$h['detalhe'], $emRe))) === 0, 'auditoria: solicitação(ões) e alteração no histórico, com endereços mascarados');
+    // mais de uma troca em aberto: confirmar uma invalida as demais; o limite por cadastro (3/dia) bloqueia a 4ª
+    $emails = [];
+    $rodar(fn() => $ctl->atualizar(), $dados($mascara($cpfRe), $emailDe('t3')) + ['csrf' => $csrf], []);
+    $rodar(fn() => $ctl->atualizar(), $dados($mascara($cpfRe), $emailDe('t4')) + ['csrf' => $csrf], []);
+    $check(count($emails) === 2 && $repo->find($idRe)['email'] === $emNovo, 'limite de trocas por cadastro: a 4ª solicitação do dia não envia nada e não altera o e-mail');
+    $check(($service->solicitarTrocaEmail($idRe, 'sem-arroba')['situacao'] ?? '') === 'invalido' && ($service->solicitarTrocaEmail($idRe, $emNovo)['situacao'] ?? '') === 'igual' && ($service->solicitarTrocaEmail($idRe, $emailDe('lim'), static fn(string $e): bool => false)['situacao'] ?? '') === 'limite', 'troca: e-mail inválido, igual ao atual e limite por destinatário não emitem token');
+    $emRe = $emNovo; // e-mail vigente a partir daqui
+
+    // 8b. inativação do RH: o candidato NÃO a desfaz; vencimento comum continua renovável
     $inativadoPor = (int)$pdo->query('SELECT id FROM usuarios ORDER BY id LIMIT 1')->fetchColumn();
     if ($inativadoPor > 0) {
         $service->inativarPeloRh($idRe, $inativadoPor, 'ZZEM teste de intervenção');
-        $check($repo->find($idRe)['status'] === 'inativo', 'o RH inativa o cadastro');
+        $c8 = $repo->find($idRe);
+        $check($c8['status'] === 'inativo' && (int)$c8['bloqueio_rh'] === 1 && BancoTalentosService::situacao($c8)['chave'] === 'inativo_rh', 'o RH inativa: status inativo + bloqueio_rh; situação "Inativado pelo RH" (distinta de vencido)');
         $solic = $service->solicitarAcessoPorCpf($cpfRe);
         $sess = $solic !== null ? $service->usarToken($solic['token']) : null;
-        $reverteu = $sess !== null && $service->renovar($idRe, true);
-        if ($reverteu && $repo->find($idRe)['status'] === 'ativo') {
-            $registrar('RISCO: um cadastro INATIVADO PELO RH volta a ativo quando o candidato pede o link e "renova" (inativo é o mesmo estado do vencimento; o histórico grava "reativado", sem distinguir). A decisão do RH não é permanente.');
-        } else {
-            $check(true, 'a inativação do RH não pôde ser revertida pelo candidato');
-        }
+        $check($sess !== null && $service->renovar($idRe, true) === false && $repo->find($idRe)['status'] === 'inativo', 'o candidato acessa a área, mas "renovar" NÃO reativa o cadastro inativado pelo RH');
+        $_SESSION['bt_cadastro_id'] = $idRe;
+        $_SESSION['bt_sessao_ate'] = time() + 600;
+        $rb = $rodar(fn() => $ctl->renovar(), ['csrf' => $csrf, 'consentimento' => '1']);
+        $check($repo->find($idRe)['status'] === 'inativo' && str_contains((string)($_SESSION['bt_flash'] ?? ''), 'inativado pelo RH'), 'pela tela: mensagem clara e o cadastro segue inativo');
+        $check(str_contains($rodar(fn() => $ctl->minhaArea())['html'], 'inativado pelo RH') && !str_contains($rodar(fn() => $ctl->minhaArea())['html'], 'minha-area/renovar'), 'a área do candidato esconde o formulário de renovação e explica a situação');
+        $service->processarVencimentos(null, static fn(): array => ['ok' => true, 'etapa' => 'ok']);
+        $check($repo->find($idRe)['status'] === 'inativo' && (int)$repo->find($idRe)['bloqueio_rh'] === 1, 'rotina de vencimento não altera o cadastro bloqueado');
+        $check($service->reativarPeloRh($idRe, $inativadoPor, 'ZZEM reativação') === true && $repo->find($idRe)['status'] === 'ativo' && (int)$repo->find($idRe)['bloqueio_rh'] === 0, 'reativação MANUAL pelo RH: volta a ativo (validade vigente) e remove o bloqueio');
+        $check($service->reativarPeloRh($idRe, $inativadoPor, 'x') === false, 'reativar de novo (sem bloqueio) não faz nada');
+        // vencimento comum: inativo SEM bloqueio, o candidato renova
+        $pdo->prepare("UPDATE banco_talentos_cadastros SET expira_em = DATE_SUB(NOW(), INTERVAL 2 DAY) WHERE id = ?")->execute([$idRe]);
+        $service->processarVencimentos(null, static fn(): array => ['ok' => true, 'etapa' => 'ok']);
+        $cv = $repo->find($idRe);
+        $check($cv['status'] === 'inativo' && (int)$cv['bloqueio_rh'] === 0 && BancoTalentosService::situacao($cv)['chave'] === 'inativo', 'vencimento comum: inativo sem bloqueio (situação "vencido")');
+        $check($service->renovar($idRe, true) === true && $repo->find($idRe)['status'] === 'ativo', 'vencido: o candidato renova normalmente (comportamento preservado)');
+        $hr = $pdo->prepare("SELECT COUNT(*) FROM banco_talentos_historico WHERE cadastro_id = ? AND evento = 'reativado_rh' AND usuario_id = ?");
+        $hr->execute([$idRe, $inativadoPor]);
+        $check((int)$hr->fetchColumn() === 1, 'a reativação do RH fica no histórico com o usuário responsável');
     }
     $logTudo .= $logNovo();
 
     // =========================================================================================================================================
-    echo "9. URL do link — app.base_url × cabeçalho Host\n";
-    $propCache = new ReflectionProperty(Config::class, 'cache');
-    $cacheOriginal = $propCache->getValue();
-    $baseConfigurada = trim((string)(Config::get()['app']['base_url'] ?? ''));
-    try {
-        // 9a. sem base_url configurada: a URL é derivada de HTTP_HOST (controlado por quem faz a requisição)
-        $app = $cacheOriginal;
-        $app['app']['base_url'] = '';
-        $propCache->setValue(null, null);
-        $_SERVER['HTTP_HOST'] = 'atacante.invalid';
+    echo "9. URL do link — só app.base_url configurada, nunca o cabeçalho Host\n";
+    $emails = [];
+    BancoTalentosPublicController::$enviadorParaTeste = $capturador(true);
+    $_SERVER['HTTP_HOST'] = 'atacante.invalid';
+    $_SERVER['HTTP_X_FORWARDED_HOST'] = 'atacante.invalid';
+    $_SERVER['HTTP_X_FORWARDED_PROTO'] = 'http';
+    $usaMail($cfgSmtp($portaOk));
+    putenv('RH_TEST_BASE_URL=https://portal.exemplo.invalid');
+    $cpfL = $novoCpf();
+    $service->cadastrar($service->validar($dados($mascara($cpfL), $emailDe('linkfixo')), true)['dados'], $arquivo());
+    $criadosCpf[] = $cpfL;
+    $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpfL)], [], '10.155.' . random_int(1, 250) . '.3');
+    $linkFixo = $emails[0]['corpo'] ?? '';
+    $check(str_contains($linkFixo, 'https://portal.exemplo.invalid/banco-de-talentos/verificar/') && !str_contains($linkFixo, 'atacante.invalid'), 'Host/X-Forwarded-Host malicioso: o link usa SÓ a URL-base configurada');
+    $check(!str_contains($linkFixo, $cpfL) && preg_match('#^Olá!#', $linkFixo) === 1, 'o corpo do e-mail de acesso é texto simples, sem CPF');
+    $corpoAviso = $service->corpoAviso('ZZEM Fulano da Silva', date('Y-m-d', strtotime('+20 days')), 30, (string)Config::baseUrlParaLinks());
+    $check(str_contains($corpoAviso, 'https://portal.exemplo.invalid/banco-de-talentos/acesso') && !str_contains($corpoAviso, 'verificar/') && !str_contains($corpoAviso, 'Silva') && !str_contains($corpoAviso, $cpf1), 'aviso de vencimento: link para a página de acesso (não carrega token), só o primeiro nome, sem CPF');
+    // URL-base ausente / inválida: falha segura (nada enviado, nada gravado, sem fallback para o Host)
+    foreach (['' => 'ausente', 'https://u:p@x.invalid' => 'com credenciais', 'javascript:alert(1)' => 'esquema inválido', 'https://x.invalid/?a=b' => 'com query', 'https://atacante invalid' => 'com espaço'] as $ruim => $rotuloRuim) {
+        putenv('RH_TEST_BASE_URL=' . $ruim);
         $emails = [];
-        BancoTalentosPublicController::$enviadorParaTeste = $capturador(true);
-        // força nova detecção: o cache foi limpo e base_url vem do local.php (vazio neste ambiente) ou de um valor configurado
-        $baseDerivada = Config::get()['app']['base_url'];
-        $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpf1)]);
-        $linkHost = $emails[0]['corpo'] ?? '';
-        if (str_contains($linkHost, 'atacante.invalid')) {
-            $registrar('RISCO: com app.base_url VAZIA o link do e-mail usa o cabeçalho Host da requisição (Host: atacante.invalid → link para atacante.invalid/banco-de-talentos/verificar/{token}); quem pede o acesso pelo CPF de outra pessoa pode fazer o token dela ir para o servidor do atacante. Definir app.base_url (https://portalrh.appmadeplant.com) em app/config/local.php de produção neutraliza.');
-        } else {
-            $check(true, 'o link não usa o cabeçalho Host (base_url configurada: ' . $baseDerivada . ')');
-        }
-        // 9b. com base_url configurada o Host é ignorado
-        $cfgFixa = Config::get();
-        $cfgFixa['app']['base_url'] = 'https://portal.exemplo.invalid';
-        $propCache->setValue(null, $cfgFixa);
+        $logNovo();
+        $cpfU = $novoCpf();
+        $ru = $rodar(fn() => $ctl->enviar(), $post($cpfU, $emailDe('url')), ['curriculo' => $arquivo()]);
+        $cpfK = $novoCpf();
+        $service->cadastrar($service->validar($dados($mascara($cpfK), $emailDe('urlk')), true)['dados'], $arquivo());
+        $criadosCpf[] = $cpfK;
         $emails = [];
-        $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpfRe)], [], '10.155.' . random_int(1, 250) . '.3');
-        $linkFixo = $emails[0]['corpo'] ?? '';
-        $check(str_contains($linkFixo, 'https://portal.exemplo.invalid/banco-de-talentos/verificar/') && !str_contains($linkFixo, 'atacante.invalid'), 'com app.base_url configurada o link é ABSOLUTO e ignora o cabeçalho Host');
-        $check(!str_contains($linkFixo, $cpf1) && preg_match('#^Olá!#', $linkFixo) === 1, 'o corpo do e-mail de acesso é texto simples, sem CPF');
-        // 9c. e-mail de aviso de vencimento: link absoluto para /acesso (sem token), sem CPF
-        $corpoAviso = $service->corpoAviso('ZZEM Fulano da Silva', date('Y-m-d', strtotime('+20 days')), 30);
-        $check(str_contains($corpoAviso, 'https://portal.exemplo.invalid/banco-de-talentos/acesso') && !str_contains($corpoAviso, 'verificar/') && !str_contains($corpoAviso, 'Silva') && !str_contains($corpoAviso, $cpf1), 'aviso de vencimento: link para a página de acesso (não carrega token), só o primeiro nome, sem CPF');
-    } finally {
-        $propCache->setValue(null, $cacheOriginal);
-        $_SERVER = $serverOriginal;
+        $ra = $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpfK)], [], '10.156.' . random_int(1, 250) . '.3');
+        $lu = $logNovo();
+        $logTudo .= $lu;
+        $check(Config::baseUrlParaLinks() === null && $ru['status'] === 503 && $totalPorCpf($cpfU) === 0 && $emails === [] && $ra['status'] === 200, "URL-base {$rotuloRuim}: inscrição recusada (503), recuperação genérica, nenhum e-mail enviado");
     }
+    $check(Config::validarBaseUrl('http://portal.exemplo.invalid', 'production') === null && Config::validarBaseUrl('http://localhost:8010/rh') === 'http://localhost:8010/rh' && Config::validarBaseUrl('https://portalrh.appmadeplant.com/') === 'https://portalrh.appmadeplant.com', 'Config::validarBaseUrl: aceita https de produção e http só em localhost; normaliza a barra final');
+    // aviso de vencimento sem URL-base: nada enviado nem registrado como enviado
+    putenv('RH_TEST_BASE_URL=');
+    $envs = [];
+    $rv = $service->processarVencimentos(null, static function (string $p, string $a, string $c) use (&$envs): array { $envs[] = $p; return ['ok' => true, 'etapa' => 'ok']; });
+    $check($envs === [] && $rv['avisos_enviados'] === 0, 'sem URL-base confiável a rotina de vencimento não envia avisos (nada registrado como enviado)');
+    putenv('RH_TEST_BASE_URL=http://localhost');
+    unset($_SERVER['HTTP_HOST'], $_SERVER['HTTP_X_FORWARDED_HOST'], $_SERVER['HTTP_X_FORWARDED_PROTO']);
+    $_SERVER = $serverOriginal;
+    $logTudo .= $logNovo();
+
+    // =========================================================================================================================================
+    echo "9b. Limite por destinatário — recuperação e reenvio\n";
+    $emails = [];
+    BancoTalentosPublicController::$enviadorParaTeste = $capturador(true);
+    $cpfDst = $novoCpf();
+    $emDst = $emailDe('dest');
+    $service->cadastrar($service->validar($dados($mascara($cpfDst), $emDst), true)['dados'], $arquivo());
+    $criadosCpf[] = $cpfDst;
+    $stDst = [];
+    for ($i = 0; $i < 7; $i++) {
+        $stDst[] = $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpfDst)], [], '10.157.' . random_int(1, 250) . '.' . ($i + 1))['html'];
+    }
+    $check(count($emails) >= 1 && count($emails) <= 4, 'recuperação repetida: nunca passa de 4 e-mails por hora ao mesmo destinatário');
+    // CPFs diferentes cujo e-mail CADASTRADO é o mesmo: o limite vale para o endereço, não para o CPF
+    $emails = [];
+    $alvo = $emailDe('alvo');
+    $cpfsAlvo = [];
+    for ($i = 0; $i < 6; $i++) {
+        $cpfX = $novoCpf();
+        $cpfsAlvo[] = $cpfX;
+        $service->cadastrar($service->validar($dados($mascara($cpfX), $alvo), true)['dados'], $arquivo());
+        $criadosCpf[] = $cpfX;
+    }
+    $logNovo();
+    foreach ($cpfsAlvo as $i => $cpfX) {
+        $rodar(fn() => $ctl->acessoSolicitar(), ['csrf' => $csrf, 'cpf' => $mascara($cpfX)], [], '10.158.' . random_int(1, 250) . '.' . ($i + 1));
+    }
+    $check(count($emails) === 4, 'vários CPFs com o mesmo e-mail cadastrado: só 4 e-mails por hora chegam a esse destinatário');
+    $logTudo .= $logNovo();
+
+    // =========================================================================================================================================
+    echo "9c. Apropriação de cadastro por CPF — o que NÃO muda e o que expira\n";
+    $emails = [];
+    $cpfAp = $novoCpf();
+    $emDono = $emailDe('dono');
+    $rAp = $service->cadastrar($service->validar($dados($mascara($cpfAp), $emDono, ['nome' => 'ZZEM Dono Legitimo']), true)['dados'], $arquivo());
+    $idAp = $rAp['cadastro_id'];
+    $criadosCpf[] = $cpfAp;
+    $fotoAp = $foto($idAp);
+    // 1) ATIVO: quem só conhece o CPF não altera nem substitui nada
+    $service->confirmarCadastro($idAp);
+    $fotoAtivo = $foto($idAp);
+    $rodar(fn() => $ctl->enviar(), $post($cpfAp, $emailDe('golpista'), ['nome' => 'ZZEM Golpista']), ['curriculo' => $arquivo()]);
+    $check($foto($idAp) === $fotoAtivo && $repo->find($idAp)['status'] === 'ativo' && ($emails[0]['para'] ?? '') === $emDono, 'cadastro ATIVO: nova inscrição com o CPF não altera dados e o link só vai ao e-mail do titular');
+    // 2) PENDENTE recente: não é substituído
+    $cpfPe = $novoCpf();
+    $rPe = $service->cadastrar($service->validar($dados($mascara($cpfPe), $emailDe('pend1'), ['nome' => 'ZZEM Pendente Original']), true)['dados'], $arquivo());
+    $criadosCpf[] = $cpfPe;
+    $fotoPe = $foto($rPe['cadastro_id']);
+    $rodar(fn() => $ctl->enviar(), $post($cpfPe, $emailDe('pend2'), ['nome' => 'ZZEM Pendente Intruso']), ['curriculo' => $arquivo()]);
+    $check($foto($rPe['cadastro_id']) === $fotoPe, 'pendente RECENTE: dados não são substituídos por quem apenas informou o CPF');
+    // 3) PENDENTE abandonado (> 7 dias): quem se inscreve de novo (com e-mail que ele controla) substitui os dados NÃO verificados
+    $pdo->prepare('UPDATE banco_talentos_cadastros SET created_at = DATE_SUB(NOW(), INTERVAL 10 DAY) WHERE id = ?')->execute([$rPe['cadastro_id']]);
+    $emails = [];
+    $emDono2 = $emailDe('pend3');
+    $rodar(fn() => $ctl->enviar(), $post($cpfPe, $emDono2, ['nome' => 'ZZEM Pendente Novo']), ['curriculo' => $arquivo()]);
+    $cPe = $repo->find($rPe['cadastro_id']);
+    $check($cPe['status'] === 'pendente' && $cPe['email'] === $emDono2 && $cPe['nome'] === 'ZZEM Pendente Novo' && $totalPorCpf($cpfPe) === 1, 'pendente ABANDONADO (>7 dias, nunca confirmado): é substituído pela nova inscrição — o CPF não fica bloqueado indefinidamente');
+    $check(count($emails) === 1 && $emails[0]['para'] === $emDono2 && $tokensVigentes($rPe['cadastro_id']) === 1, 'a confirmação vai ao e-mail NOVO e só o token novo vale');
+    // 4) inativo / retirado nunca são substituídos
+    $pdo->prepare("UPDATE banco_talentos_cadastros SET status = 'retirado', created_at = DATE_SUB(NOW(), INTERVAL 30 DAY) WHERE id = ?")->execute([$idAp]);
+    $fotoRet = $foto($idAp);
+    $rodar(fn() => $ctl->enviar(), $post($cpfAp, $emailDe('golpista2'), ['nome' => 'ZZEM Golpista']), ['curriculo' => $arquivo()]);
+    $check($foto($idAp) === $fotoRet && $repo->find($idAp)['status'] === 'retirado', 'cadastro com consentimento RETIRADO (ou inativo): nunca é substituído nem reativado por nova inscrição');
     $logTudo .= $logNovo();
 
     // =========================================================================================================================================

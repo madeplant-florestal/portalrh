@@ -171,6 +171,7 @@ try {
     $router->get('/admin/banco-de-talentos/{id}/curriculo', [AdminBancoTalentosController::class, 'curriculo']);
     $router->post('/admin/banco-de-talentos/{id}/disponibilidade', [AdminBancoTalentosController::class, 'disponibilidade']);
     $router->post('/admin/banco-de-talentos/{id}/inativar', [AdminBancoTalentosController::class, 'inativar']);
+    $router->post('/admin/banco-de-talentos/{id}/reativar', [AdminBancoTalentosController::class, 'reativar']);
     $router->post('/admin/banco-de-talentos/{id}/nota', [AdminBancoTalentosController::class, 'nota']);
     // Máquina-a-máquina, autenticado via HMAC (nunca sessão/CSRF) — ver
     // InternalMetadadosSyncController e docs/claude/roadmap-tecnico.md (Fase 4 - sincronização

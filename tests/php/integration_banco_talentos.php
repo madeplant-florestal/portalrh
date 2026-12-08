@@ -15,6 +15,7 @@
  *   H. candidaturas existentes preservadas (mesmo CPF); nenhum log com CPF/e-mail/token.
  */
 require __DIR__ . '/../../app/core/bootstrap.php';
+putenv('RH_TEST_BASE_URL=http://localhost'); // links de e-mail só usam a URL-base configurada (nunca o Host): em CLI o teste a define aqui
 require_once APP_PATH . '/views/partials/modulo-topo.php';
 
 SchemaManager::ensure();

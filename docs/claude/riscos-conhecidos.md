@@ -370,3 +370,7 @@ Identificados na auditoria arquitetural de 2026-07-09, documentados aqui para n�
    - **Efeito no deploy:** o próximo `git pull` apaga os dois dumps do disco de produção (já bloqueados por HTTP; nenhum código os lê).
    - **Pendente (3.5B):** dados pessoais e credenciais antigas continuam no HISTÓRICO do Git — reescrita planejada na Segurança 3.5 (simulação
      validada; backup em `portalrh-backup-seguranca35`), aguardando autorização.
+22. **Banco de Talentos — segurança dos e-mails (2026-12) — corrigido no código; pendências de INFRAESTRUTURA.**
+   - Corrigidos: log com `$_POST`/cabeçalhos/token na URL; links de e-mail derivados do Host; `X-Forwarded-For` forjável; ausência de limite por destinatário; troca de e-mail sem confirmação; inativação do RH reversível pelo candidato; pendente que prende o CPF; `emailDisponivel()` só olhava `enabled`. Detalhe e regras: `banco-de-talentos.md` (seção "Segurança dos e-mails e dos estados do cadastro").
+   - **Pendente em produção (não feito por mim):** `app.base_url` e `security.trusted_proxies` em `local.php`; aplicar a migration `2026-12-09-banco-talentos-seguranca.sql` (rollback incluído, validado em banco descartável); DMARC está em `p=none` (SPF e DKIM Hostinger ok) — endurecer após observar relatórios; validar o SMTP real em `/admin/usuarios/supervisor/email`.
+   - **Residual:** titularidade do CPF não é verificável automaticamente (validação humana do RH); "aceito pelo SMTP" não é entrega confirmada; sem `trusted_proxies` os limites por IP degradam para o IP do proxy.

@@ -9,10 +9,12 @@ class BancoTalentosRepository
 {
     private const COLUNAS_ATUALIZAVEIS = [
         'nome', 'email', 'telefone', 'experiencia', 'qualificacoes', 'disponibilidade', 'status', 'email_verificado_em', 'expira_em',
-        'termo_versao', 'curriculo_arquivo', 'curriculo_atualizado_em',
+        'termo_versao', 'curriculo_arquivo', 'curriculo_atualizado_em', 'created_at', 'bloqueio_rh', 'bloqueio_rh_em',
     ];
 
     private static ?bool $disponivel = null;
+    /** @var array{bloqueio_rh:bool,troca_email:bool}|null */
+    private static ?array $recursos = null;
     private PDO $pdo;
 
     public function __construct(?PDO $pdo = null)
@@ -44,6 +46,37 @@ class BancoTalentosRepository
             self::$disponivel = false;
         }
         return self::$disponivel;
+    }
+
+    /**
+     * Recursos da migration 2026-12-09-banco-talentos-seguranca.sql presentes no banco? Código publicado ANTES dela degrada em vez de quebrar:
+     * sem `bloqueio_rh` a inativação do RH continua como antes (sem o bloqueio); sem `novo_email`/propósito 'email' a troca de e-mail fica indisponível
+     * (o e-mail NÃO é trocado sem confirmação).
+     *
+     * @return array{bloqueio_rh:bool,troca_email:bool}
+     */
+    public static function recursos(bool $recarregar = false): array
+    {
+        if (self::$recursos !== null && !$recarregar) {
+            return self::$recursos;
+        }
+        $r = ['bloqueio_rh' => false, 'troca_email' => false];
+        try {
+            $st = Database::conn()->query(
+                "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                 AND ((TABLE_NAME = 'banco_talentos_cadastros' AND COLUMN_NAME = 'bloqueio_rh')
+                   OR (TABLE_NAME = 'banco_talentos_verificacoes' AND COLUMN_NAME IN ('novo_email', 'proposito')))"
+            );
+            $achou = [];
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $c) {
+                $achou[$c['TABLE_NAME'] . '.' . $c['COLUMN_NAME']] = (string)$c['COLUMN_TYPE'];
+            }
+            $r['bloqueio_rh'] = isset($achou['banco_talentos_cadastros.bloqueio_rh']);
+            $r['troca_email'] = isset($achou['banco_talentos_verificacoes.novo_email']) && str_contains($achou['banco_talentos_verificacoes.proposito'] ?? '', "'email'");
+        } catch (Throwable $e) {
+            // mantém tudo desligado
+        }
+        return self::$recursos = $r;
     }
 
     public function findByCpf(string $cpf): ?array
@@ -139,12 +172,29 @@ class BancoTalentosRepository
     }
 
     // ---- verificações (tokens) ---------------------------------------------------------------------------------------------
-    public function criarVerificacao(int $cadastroId, string $proposito, string $tokenHash, string $expiraEm): void
+    public function criarVerificacao(int $cadastroId, string $proposito, string $tokenHash, string $expiraEm, ?string $novoEmail = null): void
     {
         // Um token vigente por (cadastro, propósito): o anterior deixa de valer (link antigo não pode ser reaproveitado).
         $this->pdo->prepare('UPDATE banco_talentos_verificacoes SET usado_em = NOW() WHERE cadastro_id = ? AND proposito = ? AND usado_em IS NULL')->execute([$cadastroId, $proposito]);
+        if ($novoEmail !== null) {
+            $this->pdo->prepare('INSERT INTO banco_talentos_verificacoes (cadastro_id, proposito, token_hash, novo_email, expira_em) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$cadastroId, $proposito, $tokenHash, $novoEmail, $expiraEm]);
+            return;
+        }
         $this->pdo->prepare('INSERT INTO banco_talentos_verificacoes (cadastro_id, proposito, token_hash, expira_em) VALUES (?, ?, ?, ?)')
             ->execute([$cadastroId, $proposito, $tokenHash, $expiraEm]);
+    }
+
+    /** Invalida (marca como usados) todos os tokens ainda abertos do cadastro, exceto os dos propósitos informados em $manter. */
+    public function invalidarVerificacoesAbertas(int $cadastroId, array $manter = []): void
+    {
+        $sql = 'UPDATE banco_talentos_verificacoes SET usado_em = NOW() WHERE cadastro_id = ? AND usado_em IS NULL';
+        $params = [$cadastroId];
+        if ($manter !== []) {
+            $sql .= ' AND proposito NOT IN (' . implode(',', array_fill(0, count($manter), '?')) . ')';
+            array_push($params, ...array_values($manter));
+        }
+        $this->pdo->prepare($sql)->execute($params);
     }
 
     public function buscarVerificacao(string $tokenHash): ?array

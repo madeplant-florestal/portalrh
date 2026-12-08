@@ -153,14 +153,91 @@ class Security
         return (string)$token === (string)$_SESSION['csrf_token'];
     }
 
+    /**
+     * IP do cliente para limites de tentativas e auditoria. Padrão SEGURO: é o REMOTE_ADDR da conexão TCP. O cabeçalho X-Forwarded-For só é considerado
+     * quando o REMOTE_ADDR está na lista EXPLÍCITA `security.trusted_proxies` (IPs/CIDRs do proxy/CDN em app/config/local.php); nesse caso percorre a cadeia da
+     * direita para a esquerda ignorando proxies confiáveis e devolve o primeiro endereço válido que NÃO é confiável. Qualquer cabeçalho vindo de uma conexão
+     * não confiável (ou HTTP_CLIENT_IP, que nunca é usado) é ignorado: o cliente não escolhe o próprio IP.
+     */
     public static function clientIp(): string
     {
-        $ip = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['HTTP_CLIENT_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-        if (strpos($ip, ',') !== false) {
-            $parts = explode(',', $ip);
-            $ip = trim($parts[0]);
+        $remoto = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $remoto = filter_var($remoto, FILTER_VALIDATE_IP) !== false ? $remoto : '0.0.0.0';
+        $encaminhado = trim((string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+        if ($encaminhado === '') {
+            return $remoto;
         }
-        return $ip;
+        $proxies = self::proxiesConfiaveis();
+        if ($proxies === [] || !self::ipEmLista($remoto, $proxies)) {
+            self::avisarCabecalhoDeProxyIgnorado($remoto, $proxies !== []);
+            return $remoto;
+        }
+        foreach (array_reverse(array_map('trim', explode(',', $encaminhado))) as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+                return $remoto; // cadeia malformada: não adivinha, fica com o endereço do proxy
+            }
+            if (!self::ipEmLista($ip, $proxies)) {
+                return $ip;
+            }
+        }
+        return $remoto;
+    }
+
+    /** @var array<int,string>|null Só CLI (testes): substitui `security.trusted_proxies`. */
+    public static ?array $proxiesConfiaveisParaTeste = null;
+
+    /** @return array<int,string> */
+    public static function proxiesConfiaveis(): array
+    {
+        if (PHP_SAPI === 'cli' && self::$proxiesConfiaveisParaTeste !== null) {
+            return self::$proxiesConfiaveisParaTeste;
+        }
+        $lista = Config::app()['security']['trusted_proxies'] ?? [];
+        return is_array($lista) ? array_values(array_filter(array_map(static fn($v): string => trim((string)$v), $lista), static fn(string $v): bool => $v !== '')) : [];
+    }
+
+    /** O IP pertence a algum item da lista (IP exato ou CIDR, IPv4 e IPv6)? */
+    public static function ipEmLista(string $ip, array $lista): bool
+    {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return false;
+        }
+        foreach ($lista as $item) {
+            [$rede, $bits] = array_pad(explode('/', (string)$item, 2), 2, null);
+            $binRede = @inet_pton((string)$rede);
+            if ($binRede === false || strlen($binRede) !== strlen($bin)) {
+                continue;
+            }
+            $total = strlen($bin) * 8;
+            $n = $bits === null ? $total : max(0, min($total, (int)$bits));
+            $bytes = intdiv($n, 8);
+            if ($bytes > 0 && substr($bin, 0, $bytes) !== substr($binRede, 0, $bytes)) {
+                continue;
+            }
+            $resto = $n % 8;
+            if ($resto === 0) {
+                return true;
+            }
+            $mascara = (0xFF << (8 - $resto)) & 0xFF;
+            if ((ord($bin[$bytes]) & $mascara) === (ord($binRede[$bytes]) & $mascara)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** No máximo 1 aviso por hora: um proxy/CDN real que não esteja listado faria todos os limites por IP valerem para o IP do proxy. */
+    private static function avisarCabecalhoDeProxyIgnorado(string $remoto, bool $listaConfigurada): void
+    {
+        static $avisado = false;
+        if ($avisado || PHP_SAPI === 'cli') {
+            return;
+        }
+        $avisado = true;
+        if (self::rateLimitConsume('proxy_cabecalho_ignorado', 'global', 1, 3600)) {
+            Logger::warning('X-Forwarded-For ignorado: o REMOTE_ADDR não está em security.trusted_proxies; limites por IP usam o endereço da conexão', ['remote_addr' => $remoto, 'lista_configurada' => $listaConfigurada]);
+        }
     }
 
     public static function rateLimitCheck(string $scope, string $key, int $maxAttempts, int $windowSeconds, int $lockoutSeconds): array

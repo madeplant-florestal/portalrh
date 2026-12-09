@@ -433,3 +433,36 @@ repositório quanto em `public/`. Ao trocar o desenho, substituir os DOIS arquiv
 falha se divergirem. Declarado nos três layouts (`app-shell.php`, `main.php`, `publico-seguro.php`) com
 `<link rel="icon" type="image/svg+xml" href="<base>/assets/favicon.svg?v=<Config::assetVersion>">` (cache renovado a cada nova versão do
 arquivo publicado). A CSP das páginas públicas com token (`img-src 'self'`) já permite o ícone.
+
+## Filtros de múltipla seleção — `/admin/colaboradores` (P0, 2026-12)
+
+**O que mudou:** Empresa, Setor, Cargo, Situação, Sexo e Situação METADADOS passaram de `<select>` único para o componente `ui_multiselect_filtro()`
+(`app/views/partials/multiselect-filtro.php` + `assets/multiselect-filtro.js`, cópia idêntica em `public/assets/`). Busca (texto livre) e "Registros por página"
+(seleção única, `data-autosubmit`) ficaram como estavam. Sem biblioteca nova: `<details>/<summary>` + checkboxes + JS vanilla (CSP `script-src 'self'`, sem inline).
+
+**Contrato na URL:** `campo[]=a&campo[]=b` (repetição de chave, `http_build_query` nativo). O escalar antigo `?cargo=X` continua funcionando
+(`ColaboradorMetadadosConsultaRepository::lista()` aceita escalar ou array). A paginação reenvia os filtros (arrays) em Anterior/números/Próxima.
+"Limpar" = `/admin/colaboradores` sem query (volta ao estado inicial, 20 por página).
+
+**Semântica (backend, `montarFiltros()` — compartilhado com a listagem executiva do People Analytics, que continua passando escalares):**
+- dentro do campo: **OR** (`IN (?,?,…)`); entre campos: **AND**; lista vazia/ausente = **sem restrição**;
+- **"Não informado" é uma seleção** (`sexo=nao_informado` → `sexo IS NULL OR TRIM(sexo)=''`), nunca confundida com "sem filtro"; combina por OR com M/F;
+- Situação: `ativos` = vigência contratual central (exclui contrato `ausente_na_origem=1`), `desligados` = desligamento efetivo; as duas = união;
+- valores fora da whitelist (situação/sexo/METADADOS) são ignorados; textos (empresa/setor/cargo) vão sempre como parâmetro posicional, sem whitelist (valor
+  inexistente = 0 resultados, como antes). Teto: 500 itens por filtro, 200 caracteres por item, duplicados removidos;
+- sem JOIN novo: a cardinalidade é a do contrato (`colaboradores_metadados`), então múltipla seleção não duplica linhas; `total`/páginas vêm do mesmo WHERE.
+
+**Segurança:** o escopo do Gestor (`codigo_setor IN (setores gerenciados)`) é aplicado depois e independente dos filtros; as opções dos filtros
+(`opcoesFiltro()`) e os cartões (`summary()`) usam o mesmo escopo. Não há exportação nesta tela (as exportações do People Analytics usam `listarExecutivo()` com
+o mesmo `montarFiltros()`, sem alteração de contrato).
+
+**Indicadores (cartões) — NÃO mudaram:** refletem o **universo permitido ao usuário** (toda a base para Admin/RH; só os setores gerenciados para o Gestor), **não**
+acompanham os filtros. O total da lista filtrada é o "N contrato(s)" ao lado da tabela. A tela agora diz isso em uma nota sob os cartões.
+Dependem de `summary()`: Contratos no histórico, Colaboradores ativos (vigentes), desligados (efetivos), Empresas, Cargos distintos, Pessoas distintas.
+
+**Teclado/acessibilidade:** `summary` abre com Enter/Espaço; ao abrir (ponteiro fino) o foco vai à pesquisa; ↓/↑ percorrem os itens visíveis; Espaço marca;
+Enter na pesquisa não envia o formulário; Esc fecha e devolve o foco; clique fora fecha; `role="status"` anuncia "N de M selecionados". Pesquisa ignora caixa e acentos;
+"Marcar/Desmarcar visíveis" só atuam nos itens não ocultos pela pesquisa. Lista com rolagem interna (`max-h-[min(15rem,40vh)]`).
+
+**Testes:** `tests/php/integration_colaboradores_filtros_multiplos.php` (repositório/controller/componente, injeção, escopo) e
+`tests/colaboradores-filtros-multiplos.spec.js` (Chromium desktop e mobile; fixture `tests/php/fixture_colaboradores_filtros.php`).

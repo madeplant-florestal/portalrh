@@ -81,9 +81,10 @@ class ColaboradorMetadadosConsultaRepository
     /**
      * Página da listagem oficial. Uma linha do resultado = um contrato de `colaboradores_metadados`.
      *
-     * @param array $filtros Chaves: q, empresa (codigo_empresa), setor (texto), cargo (texto),
-     *                       situacao ('ativos'|'desligados'|''), sexo ('M'|'F'|'nao_informado'|''),
-     *                       situacao_metadados ('sincronizado'|'ausente'|''). Ausente/vazio = sem filtro.
+     * @param array $filtros Chaves: q (texto livre) e os filtros de LISTA empresa (codigo_empresa), setor (texto), cargo (texto),
+     *                       situacao ('ativos'|'desligados'), sexo ('M'|'F'|'nao_informado'), situacao_metadados ('sincronizado'|'ausente'),
+     *                       além de codigo_setor (inclui SETOR_NAO_INFORMADO). Cada filtro de lista aceita escalar (links antigos) ou array:
+     *                       OR dentro do campo, AND entre campos; ausente/vazio = sem restrição (distinto de selecionar "nao_informado").
      * @param ?array $codigosSetorPermitidos Escopo por setor para atores sem acesso global (Gestor —
      *                       correção de 2026-11, mesmo padrão de AvaliacaoExperienciaService).
      *                       `null` = sem restrição (admin/RH). Array = só esses `codigo_setor`,
@@ -320,6 +321,42 @@ class ColaboradorMetadadosConsultaRepository
         }
     }
 
+    /** Teto de itens por filtro de lista: barra requisições abusivas sem limitar o uso real (maior lista de opções ≈ centenas de cargos). */
+    public const MAX_ITENS_FILTRO = 500;
+
+    /**
+     * Normaliza um filtro de lista: escalar ou array → lista de textos únicos, não vazios, na ordem recebida. Itens não escalares
+     * (arrays aninhados) são descartados; cada item é cortado em 200 caracteres. Nunca vai direto ao SQL — só como parâmetro posicional.
+     *
+     * @return string[]
+     */
+    public static function lista(mixed $valor): array
+    {
+        $itens = is_array($valor) ? $valor : [$valor];
+        $saida = [];
+        foreach ($itens as $item) {
+            if (!is_scalar($item)) {
+                continue;
+            }
+            $texto = trim((string)$item);
+            if ($texto === '') {
+                continue;
+            }
+            $texto = mb_substr($texto, 0, 200);
+            $saida[$texto] = $texto;
+            if (count($saida) >= self::MAX_ITENS_FILTRO) {
+                break;
+            }
+        }
+        return array_values($saida);
+    }
+
+    /** @param string[] $itens não vazio */
+    private static function marcadores(array $itens): string
+    {
+        return implode(',', array_fill(0, count($itens), '?'));
+    }
+
     /**
      * @return array{0: string[], 1: array<int, string>} [cláusulas WHERE, parâmetros posicionais]
      */
@@ -335,16 +372,18 @@ class ColaboradorMetadadosConsultaRepository
             array_push($params, $like, $like, $like, $like);
         }
 
-        $empresa = trim((string)($filtros['empresa'] ?? ''));
-        if ($empresa !== '') {
-            $where[] = 'm.codigo_empresa = ?';
-            $params[] = $empresa;
+        // Filtros de lista (múltipla seleção): cada um aceita escalar (links antigos, `?cargo=X`) ou lista (`cargo[]=X&cargo[]=Y`).
+        // Dentro do campo: OR (IN); entre campos: AND. Lista vazia = sem restrição (nunca confundir com o valor "Não informado").
+        $empresas = self::lista($filtros['empresa'] ?? null);
+        if ($empresas !== []) {
+            $where[] = 'm.codigo_empresa IN (' . self::marcadores($empresas) . ')';
+            array_push($params, ...$empresas);
         }
 
-        $setor = trim((string)($filtros['setor'] ?? ''));
-        if ($setor !== '') {
-            $where[] = 'm.setor = ?';
-            $params[] = $setor;
+        $setores = self::lista($filtros['setor'] ?? null);
+        if ($setores !== []) {
+            $where[] = 'm.setor IN (' . self::marcadores($setores) . ')';
+            array_push($params, ...$setores);
         }
 
         // codigo_setor: filtro por CÓDIGO oficial (mesma identidade usada em todo o People
@@ -353,48 +392,72 @@ class ColaboradorMetadadosConsultaRepository
         // self::SETOR_NAO_INFORMADO: "Setor não informado" nunca é escondido do RH (§17 da
         // correção de 2026-09) — precisa de uma opção explícita, já que WHERE codigo_setor = ''
         // não é como o filtro comum funciona (vazio = sem filtro em todo o resto do módulo).
-        $codigoSetor = trim((string)($filtros['codigo_setor'] ?? ''));
-        if ($codigoSetor === self::SETOR_NAO_INFORMADO) {
-            $where[] = "(m.codigo_setor IS NULL OR m.codigo_setor = '')";
-        } elseif ($codigoSetor !== '') {
-            $where[] = 'm.codigo_setor = ?';
-            $params[] = $codigoSetor;
+        $codigosSetor = self::lista($filtros['codigo_setor'] ?? null);
+        if ($codigosSetor !== []) {
+            $comCodigo = array_values(array_filter($codigosSetor, static fn(string $c): bool => $c !== self::SETOR_NAO_INFORMADO));
+            $partes = [];
+            if (count($comCodigo) !== count($codigosSetor)) {
+                $partes[] = "(m.codigo_setor IS NULL OR m.codigo_setor = '')";
+            }
+            if ($comCodigo !== []) {
+                $partes[] = 'm.codigo_setor IN (' . self::marcadores($comCodigo) . ')';
+                array_push($params, ...$comCodigo);
+            }
+            $where[] = '(' . implode(' OR ', $partes) . ')';
         }
 
-        $cargo = trim((string)($filtros['cargo'] ?? ''));
-        if ($cargo !== '') {
-            $where[] = 'm.cargo = ?';
-            $params[] = $cargo;
+        $cargos = self::lista($filtros['cargo'] ?? null);
+        if ($cargos !== []) {
+            $where[] = 'm.cargo IN (' . self::marcadores($cargos) . ')';
+            array_push($params, ...$cargos);
         }
 
-        $situacao = (string)($filtros['situacao'] ?? '');
-        if ($situacao === 'ativos') {
-            // Vigência contratual (predicado central, igual ao card Headcount Atual e a summary()).
-            [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('m', DateHelper::hojeOperacional());
-            $where[] = $vigenteSql;
-            array_push($params, ...$vigenteParams);
-        } elseif ($situacao === 'desligados') {
-            // Desligamento EFETIVO (demissão anterior a hoje). Não depende da flag `ativo`.
-            [$desligadoSql, $desligadoParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlDesligado('m', DateHelper::hojeOperacional());
-            $where[] = $desligadoSql;
-            array_push($params, ...$desligadoParams);
+        // Situação (vigente/desligado): as duas dimensões nunca se sobrepõem; marcar as duas = união (OR). Valores fora da whitelist
+        // são ignorados; se só restarem inválidos o filtro cai para "sem restrição", igual ao comportamento anterior.
+        $situacoes = array_values(array_intersect(self::lista($filtros['situacao'] ?? null), ['ativos', 'desligados']));
+        if ($situacoes !== []) {
+            $partes = [];
+            if (in_array('ativos', $situacoes, true)) {
+                // Vigência contratual (predicado central, igual ao card Headcount Atual e a summary()).
+                [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('m', DateHelper::hojeOperacional());
+                $partes[] = '(' . $vigenteSql . ')';
+                array_push($params, ...$vigenteParams);
+            }
+            if (in_array('desligados', $situacoes, true)) {
+                // Desligamento EFETIVO (demissão anterior a hoje). Não depende da flag `ativo`.
+                [$desligadoSql, $desligadoParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlDesligado('m', DateHelper::hojeOperacional());
+                $partes[] = '(' . $desligadoSql . ')';
+                array_push($params, ...$desligadoParams);
+            }
+            $where[] = '(' . implode(' OR ', $partes) . ')';
         }
 
-        $sexo = (string)($filtros['sexo'] ?? '');
-        if ($sexo === 'M' || $sexo === 'F') {
-            $where[] = 'm.sexo = ?';
-            $params[] = $sexo;
-        } elseif ($sexo === 'nao_informado') {
-            $where[] = "(m.sexo IS NULL OR TRIM(m.sexo) = '')";
+        $sexos = array_values(array_intersect(self::lista($filtros['sexo'] ?? null), ['M', 'F', 'nao_informado']));
+        if ($sexos !== []) {
+            $partes = [];
+            $codigosSexo = array_values(array_intersect($sexos, ['M', 'F']));
+            if ($codigosSexo !== []) {
+                $partes[] = 'm.sexo IN (' . self::marcadores($codigosSexo) . ')';
+                array_push($params, ...$codigosSexo);
+            }
+            if (in_array('nao_informado', $sexos, true)) {
+                $partes[] = "(m.sexo IS NULL OR TRIM(m.sexo) = '')";
+            }
+            $where[] = '(' . implode(' OR ', $partes) . ')';
         }
 
         // Situação METADADOS: dimensão independente de `situacao` (ativo/desligado) — um
         // contrato pode estar desligado e nunca ter ficado ausente, ou vice-versa.
-        $situacaoMetadados = (string)($filtros['situacao_metadados'] ?? '');
-        if ($situacaoMetadados === 'sincronizado') {
-            $where[] = 'm.ausente_na_origem = 0';
-        } elseif ($situacaoMetadados === 'ausente') {
-            $where[] = 'm.ausente_na_origem = 1';
+        $situacoesMetadados = array_values(array_intersect(self::lista($filtros['situacao_metadados'] ?? null), ['sincronizado', 'ausente']));
+        if ($situacoesMetadados !== []) {
+            $partes = [];
+            if (in_array('sincronizado', $situacoesMetadados, true)) {
+                $partes[] = 'm.ausente_na_origem = 0';
+            }
+            if (in_array('ausente', $situacoesMetadados, true)) {
+                $partes[] = 'm.ausente_na_origem = 1';
+            }
+            $where[] = '(' . implode(' OR ', $partes) . ')';
         }
 
         // Filtro por EVENTO (Etapa 2 — People Analytics interativo, correção de 2026-09):

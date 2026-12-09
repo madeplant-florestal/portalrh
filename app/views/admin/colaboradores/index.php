@@ -1,20 +1,24 @@
 <?php
 require_once APP_PATH . '/views/partials/modulo-topo.php';
+require_once APP_PATH . '/views/partials/multiselect-filtro.php';
+ui_script_pagina('multiselect-filtro.js'); // JS do filtro de múltipla seleção (CSP: sem <script> inline)
 $queryBase = $base . '/admin/colaboradores';
 $q = (string)($filters['q'] ?? '');
-$empresaSel = (string)($filters['empresa'] ?? '');
-$setorSel = (string)($filters['setor'] ?? '');
-$cargoSel = (string)($filters['cargo'] ?? '');
-$situacao = (string)($filters['situacao'] ?? '');
-$sexoSel = (string)($filters['sexo'] ?? '');
-$situacaoMetadadosSel = (string)($filters['situacao_metadados'] ?? '');
+// Filtros de múltipla seleção: cada um é uma LISTA de valores (OR dentro do campo, AND entre campos; vazio = sem restrição).
+$listaFiltro = static fn(string $k): array => array_values(array_map('strval', (array)($filters[$k] ?? [])));
+$empresaSel = $listaFiltro('empresa');
+$setorSel = $listaFiltro('setor');
+$cargoSel = $listaFiltro('cargo');
+$situacao = $listaFiltro('situacao');
+$sexoSel = $listaFiltro('sexo');
+$situacaoMetadadosSel = $listaFiltro('situacao_metadados');
 $page = max(1, (int)($page ?? 1));
 $pages = max(1, (int)($pages ?? 1));
 $perPage = in_array((int)($perPage ?? 20), [20, 50, 100], true) ? (int)$perPage : 20;
 $total = (int)($total ?? count($colaboradores));
-$empresaOpcoes = $opcoesFiltro['empresas'] ?? [];
-$setorOpcoes = $opcoesFiltro['setores'] ?? [];
-$cargoOpcoes = $opcoesFiltro['cargos'] ?? [];
+$empresaOpcoes = array_map(static fn(array $i): array => [(string)($i['codigo_empresa'] ?? ''), (string)($i['empresa'] ?? $i['codigo_empresa'] ?? '')], $opcoesFiltro['empresas'] ?? []);
+$setorOpcoes = array_map(static fn($i): array => [(string)$i, (string)$i], $opcoesFiltro['setores'] ?? []);
+$cargoOpcoes = array_map(static fn($i): array => [(string)$i, (string)$i], $opcoesFiltro['cargos'] ?? []);
 $filterParams = [
   'q' => $q,
   'empresa' => $empresaSel,
@@ -120,6 +124,7 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
       <p class="mt-2 text-3xl font-bold text-primary-600"><?= (int)($summary['pessoas_distintas'] ?? 0) ?></p>
     </div>
   </div>
+  <p class="-mt-3 text-xs text-text-secondary" data-colaboradores-indicadores-nota="1">Os indicadores acima mostram toda a base que você pode consultar e <strong>não acompanham</strong> os filtros abaixo; o total da lista filtrada aparece junto à tabela.</p>
 
   <div class="rounded-ds-lg bg-white p-5 shadow-sm ring-1 ring-border">
     <form class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5" method="get" action="<?= $queryBase ?>">
@@ -128,59 +133,12 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
         <label class="mb-2 block text-sm font-medium text-text-primary">Busca</label>
         <input type="text" name="q" value="<?= Security::e($q) ?>" placeholder="Nome, cargo, empresa ou setor" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
       </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium text-text-primary">Empresa</label>
-        <select name="empresa" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todas</option>
-          <?php foreach ($empresaOpcoes as $item): ?>
-            <?php $codigo = (string)($item['codigo_empresa'] ?? ''); ?>
-            <option value="<?= Security::e($codigo) ?>" <?= $empresaSel === $codigo ? 'selected' : '' ?>><?= Security::e((string)($item['empresa'] ?? $codigo)) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium text-text-primary">Setor</label>
-        <select name="setor" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todos</option>
-          <?php foreach ($setorOpcoes as $item): ?>
-            <option value="<?= Security::e((string)$item) ?>" <?= $setorSel === (string)$item ? 'selected' : '' ?>><?= Security::e((string)$item) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium text-text-primary">Cargo</label>
-        <select name="cargo" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todos</option>
-          <?php foreach ($cargoOpcoes as $item): ?>
-            <option value="<?= Security::e((string)$item) ?>" <?= $cargoSel === (string)$item ? 'selected' : '' ?>><?= Security::e((string)$item) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium text-text-primary">Situação</label>
-        <select name="situacao" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todos</option>
-          <option value="ativos" <?= $situacao === 'ativos' ? 'selected' : '' ?>>Ativos</option>
-          <option value="desligados" <?= $situacao === 'desligados' ? 'selected' : '' ?>>Desligados</option>
-        </select>
-      </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium text-text-primary">Sexo</label>
-        <select name="sexo" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todos</option>
-          <option value="M" <?= $sexoSel === 'M' ? 'selected' : '' ?>>Masculino</option>
-          <option value="F" <?= $sexoSel === 'F' ? 'selected' : '' ?>>Feminino</option>
-          <option value="nao_informado" <?= $sexoSel === 'nao_informado' ? 'selected' : '' ?>>Não informado</option>
-        </select>
-      </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium text-text-primary">Situação METADADOS</label>
-        <select name="situacao_metadados" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100">
-          <option value="">Todos</option>
-          <option value="sincronizado" <?= $situacaoMetadadosSel === 'sincronizado' ? 'selected' : '' ?>>Sincronizado</option>
-          <option value="ausente" <?= $situacaoMetadadosSel === 'ausente' ? 'selected' : '' ?>>Ausente na origem</option>
-        </select>
-      </div>
+      <?= ui_multiselect_filtro('empresa', 'Empresa', $empresaOpcoes, $empresaSel, 'Todas') ?>
+      <?= ui_multiselect_filtro('setor', 'Setor', $setorOpcoes, $setorSel) ?>
+      <?= ui_multiselect_filtro('cargo', 'Cargo', $cargoOpcoes, $cargoSel) ?>
+      <?= ui_multiselect_filtro('situacao', 'Situação', [['ativos', 'Ativos'], ['desligados', 'Desligados']], $situacao) ?>
+      <?= ui_multiselect_filtro('sexo', 'Sexo', [['M', 'Masculino'], ['F', 'Feminino'], ['nao_informado', 'Não informado']], $sexoSel) ?>
+      <?= ui_multiselect_filtro('situacao_metadados', 'Situação METADADOS', [['sincronizado', 'Sincronizado'], ['ausente', 'Ausente na origem']], $situacaoMetadadosSel) ?>
       <div>
         <label class="mb-2 block text-sm font-medium text-text-primary">Registros por página</label>
         <select name="per_page" class="w-full rounded-ds-md border border-border px-4 py-3 text-sm outline-none transition focus:border-focus focus:ring-2 focus:ring-primary-100" data-colaboradores-per-page="1" data-autosubmit="1">

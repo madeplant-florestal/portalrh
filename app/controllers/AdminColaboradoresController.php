@@ -37,14 +37,17 @@ class AdminColaboradoresController extends Controller
         // Fonte oficial da tela: o espelho `colaboradores_metadados` (sincronizado do METADADOS).
         // A tabela hub legada `colaboradores` só é consultada via LEFT JOIN, para as ações que
         // ainda dependem de `colaboradores.id` (ver ColaboradorMetadadosConsultaRepository).
+        // Filtros de múltipla seleção (`campo[]=a&campo[]=b`; o escalar `campo=a` dos links antigos continua valendo). Dentro do campo: OR;
+        // entre campos: AND; vazio = sem restrição. O escopo de setor (`$codigosSetorPermitidos`) é aplicado depois, no repositório,
+        // e nunca depende destes valores.
         $filtros = [
-            'q' => Security::sanitizeString($_GET['q'] ?? ''),
-            'empresa' => Security::sanitizeString($_GET['empresa'] ?? ''),
-            'setor' => Security::sanitizeString($_GET['setor'] ?? ''),
-            'cargo' => Security::sanitizeString($_GET['cargo'] ?? ''),
-            'situacao' => Security::sanitizeString($_GET['situacao'] ?? ''),
-            'sexo' => Security::sanitizeString($_GET['sexo'] ?? ''),
-            'situacao_metadados' => Security::sanitizeString($_GET['situacao_metadados'] ?? ''),
+            'q' => Security::sanitizeString(is_string($_GET['q'] ?? null) ? $_GET['q'] : ''),
+            'empresa' => self::filtroLista('empresa'),
+            'setor' => self::filtroLista('setor'),
+            'cargo' => self::filtroLista('cargo'),
+            'situacao' => self::filtroLista('situacao'),
+            'sexo' => self::filtroLista('sexo'),
+            'situacao_metadados' => self::filtroLista('situacao_metadados'),
         ];
 
         $repo = new ColaboradorMetadadosConsultaRepository();
@@ -83,6 +86,17 @@ class AdminColaboradoresController extends Controller
         ], 'layouts/app-shell');
     }
 
+
+    /** @return string[] valores do filtro de lista `$chave` na query string (escalar ou array), sem tags e sem repetições. */
+    private static function filtroLista(string $chave): array
+    {
+        return ColaboradorMetadadosConsultaRepository::lista(
+            array_map(
+                static fn($v): string => Security::sanitizeString(is_scalar($v) ? (string)$v : ''),
+                (array)($_GET[$chave] ?? [])
+            )
+        );
+    }
 
     /**
      * Materializa (ou reaproveita, se já existir) a extensão local de um contrato oficial e

@@ -119,6 +119,38 @@ class AdminSupervisorController extends Controller
         ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
     }
 
+    /**
+     * DIAGNÓSTICO TEMPORÁRIO (remover após a verificação): como o servidor enxerga o IP do visitante. Somente leitura, só Supervisor Geral, JSON.
+     * Mostra apenas REMOTE_ADDR, X-Real-IP, X-Forwarded-For e o resultado de Security::clientIp(). Nada é gravado em log/banco; nenhum outro cabeçalho,
+     * cookie ou token é lido. Só REMOTE_ADDR (conexão TCP) é fonte confiável; os cabeçalhos são informativos (o cliente os controla) e NUNCA alteram o IP reconhecido.
+     */
+    public function ipDiagnostico(): void
+    {
+        Auth::requireRole(['admin']);
+        if (!Autoridade::ehSupervisorGeral(Autoridade::atorDaSessao())) {
+            http_response_code(403);
+            echo 'Acesso negado';
+            return;
+        }
+        $limpa = static fn(string $v): string => mb_substr(preg_replace('/[^\x20-\x7E]/', '?', $v) ?? '', 0, 200);
+        $remoto = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $real = isset($_SERVER['HTTP_X_REAL_IP']) ? $limpa((string)$_SERVER['HTTP_X_REAL_IP']) : null;
+        $xff = isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? $limpa((string)$_SERVER['HTTP_X_FORWARDED_FOR']) : null;
+        $calculado = Security::clientIp();
+        $proxies = Security::proxiesConfiaveis();
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode([
+            'REMOTE_ADDR' => ['valor' => $remoto, 'confianca' => 'confiável: endereço da conexão TCP recebida pelo PHP (não é falsificável pelo visitante)'],
+            'HTTP_X_REAL_IP' => ['valor' => $real, 'confianca' => 'somente informativo: cabeçalho controlado pelo cliente/intermediários; não é usado'],
+            'HTTP_X_FORWARDED_FOR' => ['valor' => $xff, 'confianca' => 'somente informativo; só seria considerado se REMOTE_ADDR estivesse em security.trusted_proxies'],
+            'security.trusted_proxies' => ['itens_configurados' => count($proxies), 'REMOTE_ADDR_esta_na_lista' => $proxies !== [] && Security::ipEmLista($remoto, $proxies)],
+            'Security::clientIp()' => $calculado,
+            'clientIp_igual_REMOTE_ADDR' => $calculado === $remoto,
+            'chave_do_limite_hash_curto' => substr(hash('sha256', $calculado), 0, 10),
+        ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    }
+
     public function ensure(): void
     {
         Auth::requireRole(['admin']);

@@ -560,19 +560,29 @@ class SolicitacaoVaga
         $ctx = (new UsuarioContextoOrganizacionalService())->contextoDoUsuario($usuarioId);
 
         $setores = [];
-        if ($ctx['setor_principal'] !== null) {
-            $setores[] = [
-                'id' => (int)$ctx['setor_principal']['setor_id'],
-                'nome' => (string)$ctx['setor_principal']['rotulo'],
-                'principal' => true,
-            ];
-        }
-        foreach ($ctx['setores_adicionais'] as $adicional) {
-            $setores[] = [
-                'id' => (int)$adicional['setor_id'],
-                'nome' => (string)$adicional['rotulo'],
-                'principal' => false,
-            ];
+        if (self::usaSetoresGerenciados($usuarioId)) {
+            foreach ((new UsuarioSetoresGerenciadosService())->setoresDoUsuario($usuarioId) as $gerenciado) {
+                $setores[] = [
+                    'id' => (int)$gerenciado['id'],
+                    'nome' => trim((string)$gerenciado['descricao_oficial']) !== '' ? (string)$gerenciado['descricao_oficial'] : (string)$gerenciado['nome'],
+                    'principal' => false,
+                ];
+            }
+        } else {
+            if ($ctx['setor_principal'] !== null) {
+                $setores[] = [
+                    'id' => (int)$ctx['setor_principal']['setor_id'],
+                    'nome' => (string)$ctx['setor_principal']['rotulo'],
+                    'principal' => true,
+                ];
+            }
+            foreach ($ctx['setores_adicionais'] as $adicional) {
+                $setores[] = [
+                    'id' => (int)$adicional['setor_id'],
+                    'nome' => (string)$adicional['rotulo'],
+                    'principal' => false,
+                ];
+            }
         }
 
         $setorIds = array_column($setores, 'id');
@@ -1183,6 +1193,18 @@ class SolicitacaoVaga
             : null;
     }
 
+    /**
+     * Fonte única de "este usuário pode pedir vaga?" para quem não é Admin/RH: Gestor = permissão `solicitacao_vaga.criar`
+     * (o flag antigo não conta, como já era no controller); demais = `usuarios.pode_solicitar_vaga`.
+     */
+    private static function autorizadoASolicitar(int $usuarioId, array $access): bool
+    {
+        if (strtolower(trim((string)$access['role'])) === 'gestor') {
+            return Authorization::usuarioTemPermissao($usuarioId, 'solicitacao_vaga.criar');
+        }
+        return (int)$access['pode_solicitar_vaga'] === 1;
+    }
+
     /** Backend: o Gestor só cria solicitação para Setor que gerencia (revalidado em todo POST; independe da tela). */
     private static function exigirSetorDoGestor(int $actorUserId, int $setorId): void
     {
@@ -1466,7 +1488,7 @@ class SolicitacaoVaga
         }
         $alvoElegivel = in_array(strtolower($alvo['role']), ['admin', 'rh'], true)
             || $alvo['is_supervisor'] === 1
-            || (int)$alvo['pode_solicitar_vaga'] === 1;
+            || self::autorizadoASolicitar($solicitanteId, $alvo);
         if (!$alvoElegivel) {
             throw new InvalidArgumentException('O usuário selecionado não está autorizado a solicitar vagas (habilite "Pode solicitar vaga" no cadastro dele antes de continuar).');
         }
@@ -1475,7 +1497,17 @@ class SolicitacaoVaga
     }
 
     /**
-     * Setor da vaga a partir do contexto organizacional do SOLICITANTE (`usuario_setores`) — nunca
+     * Solicitante com perfil Gestor pede vagas para os Setores que GERENCIA (`usuario_setores_gerenciados`) — a mesma fonte do
+     * escopo de tudo o que ele enxerga. Os demais perfis seguem o setor de atuação (`usuario_setores`).
+     */
+    private static function usaSetoresGerenciados(int $usuarioId): bool
+    {
+        $access = self::userAccessProfile($usuarioId);
+        return $access !== null && strtolower(trim((string)$access['role'])) === 'gestor';
+    }
+
+    /**
+     * Setor da vaga a partir do contexto organizacional do SOLICITANTE (`usuario_setores`; Gestor: setores gerenciados) — nunca
      * de um id arbitrário do POST. Toda linha em `usuario_setores` já é oficial por construção
      * (UsuarioContextoOrganizacionalService só grava `setor_id` com `codigo_setor` preenchido).
      *
@@ -1484,12 +1516,19 @@ class SolicitacaoVaga
      */
     private static function resolverSetorSolicitacao(int $solicitanteUsuarioId, $setorIdInformado): int
     {
-        $setoresDoSolicitante = (new UsuarioContextoOrganizacionalService())->setoresDoUsuario($solicitanteUsuarioId);
-        if ($setoresDoSolicitante === []) {
-            throw new InvalidArgumentException('O usuário solicitante ainda não possui Setor de atuação configurado. Atualize o contexto organizacional do usuário antes de criar a vaga.');
+        if (self::usaSetoresGerenciados($solicitanteUsuarioId)) {
+            $idsPermitidos = array_map(static fn (array $s): int => (int)$s['id'], (new UsuarioSetoresGerenciadosService())->setoresDoUsuario($solicitanteUsuarioId));
+            if ($idsPermitidos === []) {
+                throw new InvalidArgumentException('Configuração pendente: o Gestor solicitante não tem nenhum Setor gerenciado. Peça ao administrador para atribuir os setores no cadastro do usuário.');
+            }
+        } else {
+            $setoresDoSolicitante = (new UsuarioContextoOrganizacionalService())->setoresDoUsuario($solicitanteUsuarioId);
+            if ($setoresDoSolicitante === []) {
+                throw new InvalidArgumentException('O usuário solicitante ainda não possui Setor de atuação configurado. Atualize o contexto organizacional do usuário antes de criar a vaga.');
+            }
+            $idsPermitidos = array_map(static fn (array $s): int => (int)$s['setor_id'], $setoresDoSolicitante);
         }
 
-        $idsPermitidos = array_map(static fn (array $s): int => (int)$s['setor_id'], $setoresDoSolicitante);
         if (count($idsPermitidos) === 1) {
             return $idsPermitidos[0];
         }
@@ -1877,8 +1916,10 @@ class SolicitacaoVaga
             if ($access['ativo'] !== 1) {
                 throw new InvalidArgumentException('Usuário inativo não pode abrir Solicitação de Vaga.');
             }
-            if ($access['pode_solicitar_vaga'] !== 1) {
-                throw new InvalidArgumentException('Seu usuário não está autorizado a abrir Solicitação de Vaga. Um administrador precisa habilitar "Pode solicitar vaga" no seu cadastro de usuário.');
+            if (!self::autorizadoASolicitar($actorUserId, $access)) {
+                throw new InvalidArgumentException(strtolower($access['role']) === 'gestor'
+                    ? 'Seu usuário não está autorizado a abrir Solicitação de Vaga. Um administrador precisa permitir "Criar" em Solicitação de Vagas nas suas permissões.'
+                    : 'Seu usuário não está autorizado a abrir Solicitação de Vaga. Um administrador precisa habilitar "Pode solicitar vaga" no seu cadastro de usuário.');
             }
         }
 

@@ -175,6 +175,58 @@ final class PermissaoMatrizService
     }
 
     /**
+     * Visão de TRÊS ESTADOS (herdar / permitir / negar) da edição de um usuário não global. Para quem ainda não herda o perfil
+     * (cadastro anterior à migration 2026-12-11), o estado é convertido sem mudar o acesso: gravada = permitir; do modelo e não
+     * gravada = negar; demais = herdar.
+     *
+     * @param int[] $idsPermitidos
+     * @param int[] $idsNegados
+     * @return array{areas:array,indisponiveis:array,efetivas:int,excecoes:int}
+     */
+    public static function excecoes(string $role, array $idsPermitidos, array $idsNegados, bool $herda): array
+    {
+        $matriz = self::construir($role, $idsPermitidos, true);
+        $negados = array_flip(array_map('intval', $idsNegados));
+        $areas = [];
+        $indisponiveis = [];
+        $efetivas = 0;
+        $excecoes = 0;
+        foreach ($matriz['areas'] as $area) {
+            $modulos = [];
+            foreach ($area['linhas'] as $linha) {
+                $itens = [];
+                foreach (array_keys($matriz['colunas']) as $acao) {
+                    $c = $linha['celulas'][$acao] ?? null;
+                    if ($c === null) {
+                        continue;
+                    }
+                    if (!$c['aplicavel']) {
+                        $indisponiveis[] = ['rotulo' => $linha['rotulo'], 'nome' => $c['nome'], 'codigo' => $c['codigo'], 'motivo' => $c['motivo'], 'gravada' => $c['gravada']];
+                        continue;
+                    }
+                    $padrao = $c['recomendada'];
+                    if ($herda) {
+                        $estado = isset($negados[$c['id']]) ? 'negar' : ($c['gravada'] ? 'permitir' : 'herdar');
+                    } else {
+                        $estado = $c['gravada'] ? 'permitir' : ($padrao ? 'negar' : 'herdar');
+                    }
+                    $efetiva = $estado === 'permitir' || ($estado === 'herdar' && $padrao);
+                    $efetivas += $efetiva ? 1 : 0;
+                    $excecoes += $estado === 'herdar' ? 0 : 1;
+                    $itens[] = ['id' => $c['id'], 'codigo' => $c['codigo'], 'nome' => $c['nome'], 'padrao' => $padrao, 'estado' => $estado, 'efetiva' => $efetiva];
+                }
+                if ($itens !== []) {
+                    $modulos[] = ['modulo' => $linha['modulo'], 'rotulo' => $linha['rotulo'], 'itens' => $itens];
+                }
+            }
+            if ($modulos !== []) {
+                $areas[] = ['chave' => $area['chave'], 'rotulo' => $area['rotulo'], 'modulos' => $modulos];
+            }
+        }
+        return ['areas' => $areas, 'indisponiveis' => $indisponiveis, 'efetivas' => $efetivas, 'excecoes' => $excecoes];
+    }
+
+    /**
      * Mapa por perfil que o JavaScript usa para reaplicar modelo e limites SEM replicar regra: tudo calculado AQUI pela política.
      *   aplicaveis — ids que o perfil pode receber (checkbox habilitada);
      *   lote       — ids que "Marcar todas/grupo/linha" pode marcar (só permissões PLENAS: as de transição do viewer exigem clique

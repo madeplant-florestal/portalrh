@@ -36,7 +36,16 @@ class AdminUsuariosController extends Controller
             // Etapa 3: matriz de permissões; o perfil inicial ('viewer') já vem com o modelo recomendado pela política.
             'matriz' => PermissaoMatrizService::construir('viewer', [], false, Autoridade::rolesAtribuiveis()),
             'old' => [],
-        ], 'layouts/app-shell');
+        ] + $this->dadosCadastroGestor(), 'layouts/app-shell');
+    }
+
+    /** Opções dos campos exclusivos do Gestor no cadastro (setores oficiais e aprovadores ativos). */
+    private function dadosCadastroGestor(): array
+    {
+        return [
+            'setoresOficiais' => (new CatalogoMetadadosRepository('setores'))->listarOficiais(),
+            'aprovadorOptions' => User::candidatosAprovador(0),
+        ];
     }
 
     /**
@@ -54,8 +63,9 @@ class AdminUsuariosController extends Controller
             'gestorOptions' => (new UsuarioGestorService())->candidatos(null),
             'gestorSelecionado' => $gestorSelecionado,
             'matriz' => PermissaoMatrizService::construir($roleOld, [], false, Autoridade::rolesAtribuiveis(), $old['ids'] ?? null),
-            'old' => ['nome' => (string)($old['nome'] ?? ''), 'email' => (string)($old['email'] ?? ''), 'role' => $roleOld],
-        ], 'layouts/app-shell');
+            'old' => ['nome' => (string)($old['nome'] ?? ''), 'email' => (string)($old['email'] ?? ''), 'role' => $roleOld,
+                'ativar' => !empty($old['ativar']), 'setores' => (array)($old['setores'] ?? []), 'aprovador' => (int)($old['aprovador'] ?? 0)],
+        ] + $this->dadosCadastroGestor(), 'layouts/app-shell');
     }
 
     public function store(): void
@@ -71,7 +81,15 @@ class AdminUsuariosController extends Controller
         $senha = $_POST['senha'] ?? '';
         $role = Security::sanitizeString($_POST['role'] ?? 'viewer');
         $idsPermissoes = array_values(array_unique(array_map('intval', (array)($_POST['permissao_ids'] ?? []))));
-        $old = ['nome' => $nome, 'email' => $email, 'role' => $role, 'ids' => $idsPermissoes];
+        $ativar = !empty($_POST['ativar']);
+        // Campos exclusivos do Gestor: ignorados para os demais perfis.
+        $ehGestor = PermissaoPerfilPolicy::normalizarRole($role) === 'gestor';
+        $setoresIds = !$ehGestor ? [] : array_values(array_unique(array_filter(array_map(
+            static fn($v): int => is_scalar($v) ? (int)$v : 0,
+            (array)($_POST['setores_gerenciados'] ?? [])
+        ), static fn(int $v): bool => $v > 0)));
+        $aprovadorId = $ehGestor && ctype_digit((string)($_POST['aprovador_usuario_id'] ?? '')) ? (int)$_POST['aprovador_usuario_id'] : null;
+        $old = ['nome' => $nome, 'email' => $email, 'role' => $role, 'ids' => $idsPermissoes, 'ativar' => $ativar, 'setores' => $setoresIds, 'aprovador' => $aprovadorId];
         $supervisorEmail = Config::app()['security']['supervisor_email'] ?? '';
         // Etapa 2C.1: whitelist dinâmica (inclui 'gestor' só se o schema suportar); perfil desconhecido é recusado, não vira viewer.
         if (!in_array($role, Autoridade::rolesAtribuiveis(), true)) {
@@ -122,16 +140,46 @@ class AdminUsuariosController extends Controller
             $this->renderCreateComErro($validacao['mensagem'], $gestorId, $old);
             return;
         }
+        $setoresCatalogo = new CatalogoMetadadosRepository('setores');
+        foreach ($setoresIds as $setorId) {
+            if ($setoresCatalogo->oficialPorId($setorId) === null) {
+                $this->renderCreateComErro('Setor inválido: apenas setores do catálogo oficial são aceitos.', $gestorId, $old);
+                return;
+            }
+        }
+        if ($aprovadorId !== null) {
+            $aprovador = User::findById($aprovadorId);
+            if ($aprovador === null || empty($aprovador->email_verified_at)) {
+                $this->renderCreateComErro('O aprovador informado não é um usuário ativo.', $gestorId, $old);
+                return;
+            }
+        }
         $senhaHash = password_hash($senha, PASSWORD_BCRYPT);
         // Usuário + permissões numa transação única: qualquer falha desfaz tudo (nenhum usuário parcial, nenhuma permissão órfã).
         $pdo = Database::conn();
         $pdo->beginTransaction();
         try {
             $novoId = User::create($nome, $email, $senhaHash, $role);
-            if ($idsPermissoes !== []) {
-                $gravou = Authorization::sincronizar($novoId, $idsPermissoes);
-                if (!($gravou['ok'] ?? false)) {
-                    throw new \RuntimeException((string)($gravou['error'] ?? 'Falha ao gravar as permissões.'));
+            // Com a migration 2026-12-11 o usuário novo HERDA o modelo do perfil e a matriz vira só as exceções (permitir/negar).
+            if (Authorization::schemaSuportaHeranca()) {
+                $modelo = Authorization::idsPorCodigo(PermissaoPerfilPolicy::modeloRecomendado($role));
+                $gravou = Authorization::gravarExcecoes($novoId, array_diff($idsPermissoes, $modelo), array_diff($modelo, $idsPermissoes));
+            } else {
+                $gravou = $idsPermissoes !== [] ? Authorization::sincronizar($novoId, $idsPermissoes) : ['ok' => true];
+            }
+            if (!($gravou['ok'] ?? false)) {
+                throw new \RuntimeException((string)($gravou['error'] ?? 'Falha ao gravar as permissões.'));
+            }
+            if ($setoresIds !== []) {
+                $setores = (new UsuarioSetoresGerenciadosService())->definirSetoresGerenciados($novoId, $setoresIds, $ator !== null ? (int)$ator->id : null, Security::clientIp());
+                if (!($setores['ok'] ?? false)) {
+                    throw new \RuntimeException((string)($setores['error'] ?? 'Falha ao salvar os setores gerenciados.'));
+                }
+            }
+            if ($aprovadorId !== null) {
+                $acesso = User::setVagaAccess($novoId, false, $aprovadorId, $ator, Security::clientIp());
+                if (!($acesso['ok'] ?? false)) {
+                    throw new \RuntimeException((string)($acesso['error'] ?? 'Falha ao salvar o aprovador.'));
                 }
             }
             $pdo->commit();
@@ -145,13 +193,17 @@ class AdminUsuariosController extends Controller
         if ($idsPermissoes !== []) {
             AuditLog::log($ator?->id, $novoId, 'permissoes_update', 'cadastro: total=' . count($idsPermissoes), Security::clientIp());
         }
+        if ($ativar && !User::attemptSetActive($novoId, true, $ator, Security::clientIp())) {
+            redirect('/admin/usuarios/' . $novoId . '?erro=' . urlencode('Usuário criado, mas a conta não pôde ser ativada.'));
+        }
         if ($gestorId !== null) {
             $resultado = $gestorService->definirGestor($novoId, $gestorId, (int)($_SESSION['user_id'] ?? 0) ?: null, Security::clientIp());
             if (!($resultado['ok'] ?? false)) {
                 redirect('/admin/usuarios/' . $novoId . '?erro=' . urlencode('Usuário criado, mas o gestor imediato não foi definido: ' . (string)($resultado['error'] ?? '')));
             }
         }
-        redirect('/admin/usuarios');
+        // Gestor: vai para o detalhe, onde a checklist mostra o que ainda falta para ele trabalhar.
+        redirect($ehGestor ? '/admin/usuarios/' . $novoId . '?ok=' . urlencode('Usuário criado. Confira abaixo se o acesso do Gestor está completo.') : '/admin/usuarios');
     }
 
     /**
@@ -190,7 +242,11 @@ class AdminUsuariosController extends Controller
             echo 'Operação não permitida.';
             return;
         }
-        redirect('/admin/usuarios');
+        // Quem passa a ser Gestor recebe o modelo do perfil (as concessões individuais já gravadas são preservadas).
+        if ($role === 'gestor' && Authorization::schemaSuportaHeranca()) {
+            Authorization::gravarExcecoes((int)$id, Authorization::idsAtribuidos((int)$id), Authorization::idsNegados((int)$id));
+        }
+        redirect(($_POST['voltar'] ?? '') === 'detalhe' ? '/admin/usuarios/' . (int)$id . '?ok=' . urlencode('Perfil atualizado.') : '/admin/usuarios');
     }
 
     public function delete(string $id): void
@@ -272,7 +328,13 @@ class AdminUsuariosController extends Controller
             'podeAlterarSetoresGerenciados' => $this->isAdminOuRhAtor(),
             'setoresGerenciados' => $setoresGerenciados,
             // Etapa E (2026-12): Gestor com permissões setoriais e nenhum Setor gerenciado — aviso administrativo; nada é revogado.
-            'permissoesSemEscopo' => UsuarioSetoresGerenciadosService::permissoesSemEscopo((string)$user->role, Authorization::codigosGravados((int)$user->id), count($setoresGerenciados)),
+            'permissoesSemEscopo' => UsuarioSetoresGerenciadosService::permissoesSemEscopo((string)$user->role, Authorization::codigosAtribuidos((int)$user->id), count($setoresGerenciados)),
+            'prontidao' => PermissaoPerfilPolicy::normalizarRole($user->role) === 'gestor' ? GestorProntidaoService::avaliar($user) : [],
+            // Três estados só com a migration 2026-12-11 e para perfis sem acesso global (Admin/RH seguem com a matriz informativa).
+            'excecoes' => Authorization::schemaSuportaHeranca() && !PermissaoPerfilPolicy::perfilGlobal((string)$user->role)
+                ? PermissaoMatrizService::excecoes((string)$user->role, Authorization::idsAtribuidos((int)$user->id), Authorization::idsNegados((int)$user->id), Authorization::excecoes((int)$user->id)['herda'])
+                : null,
+            'herdaPerfil' => Authorization::excecoes((int)$user->id)['herda'],
             'matriz' => PermissaoMatrizService::construir(
                 (string)$user->role,
                 Authorization::idsAtribuidos((int)$user->id),
@@ -545,11 +607,22 @@ class AdminUsuariosController extends Controller
             return;
         }
 
+        $back = '/admin/usuarios/' . (int)$id;
+        // Troca de perfil em si mesmo segue pelo gate de /role (403); aqui só a edição de permissões da própria conta.
+        $pedeTrocaDePerfil = PermissaoPerfilPolicy::normalizarRole($_POST['role'] ?? '') !== '' && PermissaoPerfilPolicy::normalizarRole($_POST['role'] ?? '') !== PermissaoPerfilPolicy::normalizarRole($target->role);
+        if ($actor !== null && (int)$actor->id === (int)$target->id && !$pedeTrocaDePerfil) {
+            AuditLog::log($actor->id, (int)$id, 'blocked_permissoes_update', 'Tentativa de alterar as próprias permissões', Security::clientIp());
+            redirect($back . '?erro=' . urlencode('Não é possível alterar as próprias permissões.'));
+        }
+        if (isset($_POST['permissao_estado']) || !empty($_POST['restaurar'])) {
+            $this->salvarExcecoes($target, $actor, $back);
+            return;
+        }
+
         $idsRecebidos = array_map(
             static fn ($v): int => (int)$v,
             (array)($_POST['permissao_ids'] ?? [])
         );
-        $back = '/admin/usuarios/' . (int)$id;
 
         // Etapa 3: a matriz pode trazer o PERFIL junto (troca de perfil + permissões numa única gravação). Perfil ausente ou igual ao atual =
         // só permissões (contrato anterior). Perfil diferente exige a MESMA autoridade de /role (whitelist, sem autoalteração, sem
@@ -585,7 +658,7 @@ class AdminUsuariosController extends Controller
             if ($mudaRole && !User::attemptRoleUpdate((int)$id, $roleRecebida, $actor, Security::clientIp())) {
                 throw new \RuntimeException('Não foi possível alterar o perfil.');
             }
-            $result = Authorization::sincronizar((int)$id, $idsRecebidos);
+            $result = Authorization::gravarSelecao((int)$id, $roleEfetivo, $idsRecebidos);
             if (!($result['ok'] ?? false)) {
                 throw new \RuntimeException((string)($result['error'] ?? 'Falha ao salvar as permissões de acesso.'));
             }
@@ -598,6 +671,46 @@ class AdminUsuariosController extends Controller
         }
         AuditLog::log($actor?->id, (int)$id, 'permissoes_update', 'total=' . (int)($result['total'] ?? 0) . ($mudaRole ? ' perfil=' . $roleAtual . '->' . $roleRecebida : ''), Security::clientIp());
         redirect($back . '?ok=' . urlencode($mudaRole ? 'Perfil e permissões de acesso atualizados.' : 'Permissões de acesso atualizadas.'));
+    }
+
+    /**
+     * Três estados (`permissao_estado[id]` = herdar|permitir|negar) ou "restaurar o padrão do perfil" (`restaurar=1`). Chamado só
+     * por updatePermissoes(), que já exigiu admin, CSRF, autoridade sobre o alvo e alvo diferente do ator.
+     */
+    private function salvarExcecoes(User $target, ?User $actor, string $back): void
+    {
+        $id = (int)$target->id;
+        $restaurar = !empty($_POST['restaurar']);
+        if (!$restaurar && PermissaoPerfilPolicy::perfilGlobal((string)$target->role)) {
+            redirect($back . '?erro=' . urlencode('Admin e RH têm acesso global pelo perfil: não há exceções individuais.'));
+        }
+        $permitir = [];
+        $negar = [];
+        foreach ($restaurar ? [] : (array)($_POST['permissao_estado'] ?? []) as $permissaoId => $estado) {
+            if (!in_array($estado, ['herdar', 'permitir', 'negar'], true)) {
+                redirect($back . '?erro=' . urlencode('Estado de permissão inválido.'));
+            }
+            if ($estado === 'permitir') {
+                $permitir[] = (int)$permissaoId;
+            } elseif ($estado === 'negar') {
+                $negar[] = (int)$permissaoId;
+            }
+        }
+        $validacao = PermissaoPerfilPolicy::validarSelecao((string)$target->role, $permitir, Authorization::idsAtribuidos($id));
+        if (!$validacao['ok']) {
+            AuditLog::log($actor?->id, $id, 'blocked_permissoes_update', 'Seleção recusada: ' . implode(', ', array_merge($validacao['incompativeis'], $validacao['inativas'])), Security::clientIp());
+            redirect($back . '?erro=' . urlencode($validacao['mensagem']));
+        }
+        $antes = Authorization::codigosAtribuidos($id);
+        $result = Authorization::gravarExcecoes($id, $permitir, $negar);
+        if (!($result['ok'] ?? false)) {
+            redirect($back . '?erro=' . urlencode((string)($result['error'] ?? 'Falha ao salvar as permissões de acesso.')));
+        }
+        $depois = Authorization::codigosAtribuidos($id);
+        $lista = static fn(array $c): string => $c === [] ? '(nenhuma)' : implode(', ', $c);
+        AuditLog::log($actor?->id, $id, 'permissoes_update', ($restaurar ? 'padrão do perfil restaurado' : 'permitidas=' . (int)$result['permitidas'] . ' negadas=' . (int)$result['negadas'])
+            . ' | adicionadas: ' . $lista(array_values(array_diff($depois, $antes))) . ' | retiradas: ' . $lista(array_values(array_diff($antes, $depois))), Security::clientIp());
+        redirect($back . '?ok=' . urlencode($restaurar ? 'Permissões restauradas para o padrão do perfil.' : 'Permissões de acesso atualizadas.'));
     }
 
     /**

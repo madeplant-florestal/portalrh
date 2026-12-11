@@ -32,6 +32,8 @@ class AdminVagasController extends Controller
             'vagaCriada' => $vagaCriada,
             'vagas' => $vagas,
             'somenteLeitura' => $setorial,
+            // Gestor sem Setor gerenciado: a lista vem vazia (escopo vazio nunca é global) — a tela explica o motivo.
+            'semSetorGerenciado' => $setorial && $acesso['escopo']->codigos() === [],
             'flashSuccess' => Security::sanitizeString($_GET['ok'] ?? ''),
             'flashError' => Security::sanitizeString($_GET['erro'] ?? ''),
         ], 'layouts/app-shell');

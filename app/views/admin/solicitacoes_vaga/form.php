@@ -198,7 +198,7 @@ $payload = [
           <div>
             <label class="block text-sm font-medium text-text-primary">Área / Departamento (Setor) *</label>
             <div class="<?= $setoresSolicitante === [] ? '' : 'hidden' ?> mt-1 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger" data-solicitacao-setor-bloqueio="1">
-              O usuário solicitante ainda não possui Setor de atuação configurado.
+              O usuário solicitante ainda não possui Setor configurado (Gestor: Setores gerenciados; demais perfis: Setor de atuação).
               <?php if ($podeEscolherSolicitante): ?>
                 <a href="<?= $base ?>/admin/usuarios/<?= (int)($solicitanteContexto['usuario_id'] ?? 0) ?>" class="font-medium underline" target="_blank" rel="noopener">Atualizar contexto organizacional do usuário</a>.
               <?php endif; ?>

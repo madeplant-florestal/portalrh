@@ -24,6 +24,21 @@ $podeAlterarPerfil = !empty($podeAlterarPerfil);
   <?php if (!empty($flashSuccess)): ?>
     <div class="mt-4 rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success"><?= Security::e($flashSuccess) ?></div>
   <?php endif; ?>
+  <?php $prontidao = $prontidao ?? []; $pendencias = array_filter($prontidao, static fn(array $i): bool => !$i['ok']); ?>
+  <?php if ($prontidao !== []): ?>
+    <section class="mt-4 rounded-lg border px-4 py-3 text-sm <?= $pendencias === [] ? 'border-success/30 bg-success/10' : 'border-warning/30 bg-warning/10' ?>" data-prontidao-gestor="<?= $pendencias === [] ? 'completo' : 'pendente' ?>">
+      <h3 class="font-semibold text-text-primary"><?= $pendencias === [] ? 'Acesso do Gestor completo' : 'Configuração do Gestor pendente' ?></h3>
+      <ul class="mt-2 space-y-1">
+        <?php foreach ($prontidao as $item): ?>
+          <li data-prontidao="<?= Security::e($item['chave']) ?>" data-ok="<?= $item['ok'] ? '1' : '0' ?>">
+            <span aria-hidden="true" class="<?= $item['ok'] ? 'text-success' : 'text-warning' ?>"><?= $item['ok'] ? '✓' : '✗' ?></span>
+            <span class="text-text-primary"><?= Security::e($item['titulo']) ?></span><span class="sr-only"><?= $item['ok'] ? ' (ok)' : ' (pendente)' ?></span>
+            <?php if (!$item['ok']): ?><span class="text-text-secondary">— <?= Security::e($item['ajuda']) ?></span><?php endif; ?>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+    </section>
+  <?php endif; ?>
   <?php $permissoesSemEscopo = $permissoesSemEscopo ?? []; ?>
   <?php if ($permissoesSemEscopo !== []): /* Etapa E: diagnóstico só — nenhuma permissão é revogada/alterada automaticamente */ ?>
     <div class="mt-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-text-primary" role="status" data-escopo-incompleto>
@@ -68,7 +83,8 @@ $podeAlterarPerfil = !empty($podeAlterarPerfil);
              controller), o que também impede autoelevação. -->
         <form action="<?= $base ?>/admin/usuarios/<?= (int)$user->id ?>/role" method="post" class="mt-1 flex items-center gap-2">
           <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
-          <select name="role" class="rounded border border-border px-2 py-1 text-sm">
+          <input type="hidden" name="voltar" value="detalhe">
+          <select name="role" aria-label="Perfil do usuário" class="rounded border border-border px-2 py-1 text-sm">
             <?php foreach (($rolesAtribuiveis ?? ['admin' => 'Admin', 'rh' => 'RH', 'viewer' => 'Viewer']) as $valorPerfil => $rotuloPerfil): ?>
               <option value="<?= $valorPerfil ?>" <?= $user->role === $valorPerfil ? 'selected' : '' ?>><?= $rotuloPerfil ?></option>
             <?php endforeach; ?>
@@ -172,6 +188,9 @@ $podeAlterarPerfil = !empty($podeAlterarPerfil);
         <input type="checkbox" name="pode_solicitar_vaga" value="1" <?= $podeSolicitarVaga ? 'checked' : '' ?> class="h-4 w-4 rounded border-border">
         <span class="font-medium text-text-primary">Pode solicitar vaga</span>
       </label>
+      <?php if (strtolower((string)$user->role) === 'gestor'): ?>
+        <p class="text-xs text-text-secondary">Para o perfil Gestor vale a permissão <strong>Solicitação de Vagas — Criar</strong>; esta caixa não é necessária. O aprovador abaixo é.</p>
+      <?php endif; ?>
 
       <div>
         <label class="block text-sm font-medium text-text-primary">Aprovador / líder imediato</label>
@@ -380,7 +399,35 @@ $podeAlterarPerfil = !empty($podeAlterarPerfil);
   </div>
 
   <!-- Permissões de acesso: seção independente, FORA do grid de duas colunas, em largura total (a matriz horizontal precisa dela). -->
-  <?php if ($isAdminAtor): ?>
+  <?php if ($isAdminAtor && ($excecoes ?? null) !== null): ?>
+  <?php require_once APP_PATH . '/views/partials/permissoes-excecoes.php'; ui_script_pagina('usuarios-permissoes.js'); ?>
+  <section class="mt-6 w-full rounded-ds-md border border-border bg-surface-secondary p-5" data-usuario-permissoes-largura-total="1">
+    <h3 class="text-lg font-semibold text-text-primary">Permissões de acesso</h3>
+    <p class="mt-1 text-sm text-text-secondary">
+      O usuário herda o padrão do perfil. Use <em>Permitir</em> ou <em>Negar</em> só para as exceções. Nenhuma permissão amplia os
+      setores: o que o usuário alcança segue sempre os <strong>Setores gerenciados</strong>.
+    </p>
+    <?php if (empty($herdaPerfil)): ?>
+      <p class="mt-3 rounded border border-border bg-surface px-3 py-2 text-xs text-text-secondary" data-excecoes-legado="1">
+        Usuário cadastrado antes da herança: os estados abaixo reproduzem o acesso atual. "Restaurar padrão do perfil" aplica o padrão completo.
+      </p>
+    <?php endif; ?>
+    <?php if ((int)$user->id === (int)($_SESSION['user_id'] ?? 0)): ?>
+      <p class="mt-3 text-sm text-text-secondary">Não é possível alterar as próprias permissões.</p>
+    <?php else: ?>
+    <form action="<?= $base ?>/admin/usuarios/<?= (int)$user->id ?>/permissoes" method="post" class="mt-4 space-y-4">
+      <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
+      <?= ui_permissoes_excecoes($excecoes) ?>
+      <button class="<?= ui_btn('primario') ?>">Salvar permissões</button>
+    </form>
+    <form action="<?= $base ?>/admin/usuarios/<?= (int)$user->id ?>/permissoes" method="post" class="mt-3" data-confirm-message="Descartar todas as exceções e aplicar o padrão do perfil?">
+      <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
+      <input type="hidden" name="restaurar" value="1">
+      <button class="<?= ui_btn('secundario') ?>">Restaurar padrão do perfil</button>
+    </form>
+    <?php endif; ?>
+  </section>
+  <?php elseif ($isAdminAtor): ?>
   <?php
     require_once APP_PATH . '/views/partials/matriz-permissoes.php';
     ui_script_pagina('matriz-permissoes.js');

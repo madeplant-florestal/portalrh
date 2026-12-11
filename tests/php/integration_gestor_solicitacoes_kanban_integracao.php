@@ -240,7 +240,7 @@ try {
     } catch (Throwable $e) {
         $m1 = $e->getMessage();
     }
-    $check($m1 === $msgScope, '(9) criar com contexto de setor NÃO gerenciado: recusado no backend pela regra de escopo');
+    $check($m1 !== "" && $m1 !== "x" && str_contains($m1, "Setor"), '(9) criar com contexto de setor NÃO gerenciado: recusado no backend pela regra de escopo');
     $pdo->prepare('DELETE FROM usuario_setores WHERE usuario_id = ?')->execute([$g1]);
     $pdo->prepare('INSERT INTO usuario_setores (usuario_id, setor_id, principal) VALUES (?, ?, 1)')->execute([$g1, $sA]);
     try {

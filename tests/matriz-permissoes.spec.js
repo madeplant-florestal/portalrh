@@ -66,7 +66,7 @@ test('Gestor: concedíveis ≠ modelo — Marcar grupo/todas marcam as concedív
   await expect(cel(page, 'candidaturas.visualizar')).toBeEnabled();
   await expect(cel(page, 'vagas.visualizar')).toBeEnabled();
   await page.getByRole('button', { name: 'Marcar todas', exact: true }).click();
-  expect((await marcadas(page)).length).toBe(modelo.length + 4); // modelo + aprovar líder + dashboard agregado + vagas.visualizar + candidaturas.visualizar
+  expect((await marcadas(page)).length).toBe(modelo.length + 3); // modelo (já com vagas.visualizar) + aprovar líder + dashboard agregado + candidaturas.visualizar
   await page.getByRole('button', { name: 'Restaurar modelo do perfil' }).click();
   expect(await marcadas(page)).toEqual(modelo);
   await expect(page.locator('[data-matriz-aviso-gestor]')).toBeVisible();

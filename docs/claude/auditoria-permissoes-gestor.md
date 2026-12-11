@@ -117,3 +117,19 @@ dashboards; `dashboard.visualizar` não libera dados nominais.
 
 Testes: `tests/php/integration_etapa_e_escopo_gestor.php` (autorização/escopo/auditoria) e
 `tests/people-analytics-colunas.spec.js` (interface de colunas) — separados de propósito.
+
+## 8. P0 (2026-12-11) — Cadastro de Gestor completo e permissões em três estados
+
+**Causa comprovada (reprodução local):** Gestor cadastrado pela tela (a) não conseguia entrar (conta nascia sem `email_verified_at`); (b) não recebia `vagas.visualizar` (estava fora do modelo); (c) a Solicitação de Vaga usava o *setor de atuação* (`usuario_setores`) e o flag legado `pode_solicitar_vaga`, ignorando os **Setores gerenciados**; (d) os Setores gerenciados só podiam ser definidos depois do cadastro; (e) as permissões só tinham "conceder" — sem herdar/negar.
+
+**Regras novas (infraestrutura reaproveitada: `PermissaoPerfilPolicy` + `Authorization` + `usuario_setores_gerenciados`):**
+- Cadastro do Gestor já leva Setores gerenciados, aprovador e "Liberar o acesso imediatamente"; checklist de prontidão no detalhe (`GestorProntidaoService`).
+- Modelo do Gestor passa a **16** permissões (`vagas.visualizar` entra; `candidaturas.visualizar` segue fora).
+- Solicitação de Vaga do Gestor: setores = **Setores gerenciados**; autorização = permissão `solicitacao_vaga.criar` (não depende mais de `pode_solicitar_vaga`). Sem setores → "Configuração pendente" (nunca acesso global). Aprovador continua obrigatório; Gestor não aprova a própria solicitação.
+- Três estados por permissão (Herdar / Permitir / Negar) — tabela `usuario_permissoes_negadas` + `usuarios.permissoes_herdadas`. Negar vence. Permissão acima do teto do perfil é recusada no backend; nenhuma permissão amplia o escopo de setores. Sem autoedição; só Admin; auditoria `permissoes_update` com o que foi adicionado/retirado.
+- Usuários existentes **não mudam** com a migration (`permissoes_herdadas = 0`, acesso efetivo idêntico); "Restaurar padrão do perfil" os converte ao modelo herdado.
+- Admin/RH têm acesso global por perfil: não há negação individual para eles.
+
+**Migration:** `2026-12-11-permissoes-heranca-excecoes.sql` (+ rollback), aditiva. Sem ela, as correções de Vagas/cadastro funcionam, mas a tela de três estados e a herança ficam indisponíveis (código tolerante).
+
+**Testes:** `integration_gestor_cadastro_completo.php` (ponta a ponta pelos controllers) e `tests/matriz-permissoes-real.spec.js` (três estados, cadastro de Gestor).

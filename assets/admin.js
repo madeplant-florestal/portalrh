@@ -1224,7 +1224,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (estado.bloqueado) {
         event.preventDefault();
         event.stopPropagation();
-        window.alert('O usuário solicitante ainda não possui Setor de atuação configurado. Atualize o contexto organizacional do usuário antes de enviar.');
+        window.alert('O usuário solicitante ainda não possui Setor configurado. Peça ao administrador para ajustar o cadastro do usuário antes de enviar.');
         return;
       }
       if (cargosAtuais.length === 0) {

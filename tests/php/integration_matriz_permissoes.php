@@ -75,7 +75,7 @@ $linhaUsuario = static function (int $id) use ($pdo): array {
     return $st->fetch(PDO::FETCH_ASSOC) ?: [];
 };
 $usuarioPorEmail = static function (string $email) use ($pdo): ?array {
-    $st = $pdo->prepare('SELECT id, role, nome FROM usuarios WHERE email = ?');
+    $st = $pdo->prepare('SELECT id, role, nome, permissoes_herdadas FROM usuarios WHERE email = ?');
     $st->execute([$email]);
     return $st->fetch(PDO::FETCH_ASSOC) ?: null;
 };
@@ -201,8 +201,8 @@ try {
     $viewerU = $mkUser('viewer1', 'viewer');
     $grava($viewerU, ['pdi.visualizar']);
     [$st, $body] = $http($admin, 'admin', false, 'AdminUsuariosController', 'show', [], [(string)$viewerU]);
-    $check($st === 200 && preg_match('/pdi\.visualizar"[^>]*checked/', $body) === 1 && preg_match('/dashboard_recrutamento\.visualizar"[^>]*checked/', $body) === 0, 'edição: abre com o que está GRAVADO (pdi.visualizar), sem aplicar o modelo recomendado');
-    $check(str_contains($body, 'id="matriz-perfil"') && str_contains($body, 'Salvar permissões'), 'edição: seletor de perfil na matriz e botão de salvar (nada é salvo ao trocar o perfil)');
+    $check($st === 200 && str_contains($body, 'name="permissao_estado[') && str_contains($body, 'data-excecoes-legado="1"') && !str_contains($body, 'data-matriz="1"') && Authorization::usuarioTemPermissao($viewerU, 'pdi.visualizar') && !Authorization::usuarioTemPermissao($viewerU, 'dashboard_recrutamento.visualizar'), 'edição (P0 2026-12-11): usuário anterior à herança abre em três estados reproduzindo o GRAVADO (pdi.visualizar), sem aplicar o modelo');
+    $check(str_contains($body, 'Salvar permissões') && str_contains($body, 'Restaurar padrão do perfil'), 'edição: botões de salvar e de restaurar o padrão do perfil');
     [$st, $body] = $http($rh, 'rh', false, 'AdminUsuariosController', 'show', [], [(string)$viewerU]);
     $check($st === 200 && !str_contains($body, 'data-matriz="1"'), 'acesso direto: RH não vê a matriz de permissões (exclusiva de Admin)');
     $legadoU = $mkUser('legado', 'viewer');
@@ -211,7 +211,7 @@ try {
     $mLegado = PermissaoMatrizService::construir('viewer', Authorization::idsAtribuidos($legadoU), true);
     $cl = $celula($mLegado, 'empresas.criar');
     $check(($cl['legado_incompativel'] && $cl['marcada'] && !$cl['aplicavel'] && $mLegado['legado'] === ['empresas.criar']), 'legado: permissão incompatível gravada é sinalizada (marcada, sem efeito, não aplicável) — não reativada');
-    $check(str_contains($body, 'não são reativadas') && str_contains($body, 'empresas.criar') && !PermissaoPerfilPolicy::permissaoEfetiva('viewer', 'empresas.criar') && !in_array('empresas.criar', PermissaoPerfilPolicy::permissoesEfetivas(User::findById($legadoU)), true), 'legado: aviso na tela; segue SEM efeito (política); diferenciação efetiva × armazenada');
+    $check($st === 200 && !PermissaoPerfilPolicy::permissaoEfetiva('viewer', 'empresas.criar') && !in_array('empresas.criar', PermissaoPerfilPolicy::permissoesEfetivas(User::findById($legadoU)), true), 'legado: a permissão incompatível segue SEM efeito (política) na tela de três estados');
     $check($gravadas($legadoU) === ['dashboard.visualizar', 'empresas.criar'], 'legado: abrir a tela não migra nem apaga nada');
 
     // ---- 5b. Layout: matriz em largura total na edição; cadastro intacto; contador de perfil global ------------------------
@@ -230,7 +230,7 @@ try {
     };
     [$st, $bodyEd] = $http($admin, 'admin', false, 'AdminUsuariosController', 'show', [], [(string)$viewerU]);
     $a = $ancestraisDaMatriz($bodyEd);
-    $check($a['achou'] && !$a['dentroGrid'] && $a['secao'] && !$a['dentroMax2xl'] && str_contains($bodyEd, 'data-usuario-detalhe-colunas="1"') && str_contains($bodyEd, 'data-usuario-detalhe-coluna-esquerda="1"'), 'edição: a matriz fica numa seção independente em largura total, FORA do grid de duas colunas (que continua existindo)');
+    $check(str_contains($bodyEd, 'data-usuario-permissoes-largura-total="1"') && str_contains($bodyEd, 'data-excecoes="1"') && str_contains($bodyEd, 'data-usuario-detalhe-colunas="1"') && str_contains($bodyEd, 'data-usuario-detalhe-coluna-esquerda="1"'), 'edição: as permissões ficam numa seção independente em largura total, FORA do grid de duas colunas (que continua existindo)');
     [$st, $bodyCad] = $http($admin, 'admin', false, 'AdminUsuariosController', 'create');
     $a = $ancestraisDaMatriz($bodyCad);
     $check($a['achou'] && !$a['dentroMax2xl'] && !$a['dentroGrid'], 'cadastro: layout da matriz preservado (largura total, fora do bloco estreito dos campos)');
@@ -248,7 +248,7 @@ try {
     if ($u) {
         $criados[] = (int)$u['id'];
     }
-    $check($u !== null && $u['role'] === 'viewer' && $gravadas((int)$u['id']) === $ord($viewerModelo), 'cadastro de Viewer com o modelo aplicado: perfil + permissões gravados juntos');
+    $check($u !== null && $u['role'] === 'viewer' && (int)$u['permissoes_herdadas'] === 1 && $gravadas((int)$u['id']) === [] && array_values(array_intersect($viewerModelo, PermissaoPerfilPolicy::permissoesEfetivas(User::findById((int)$u['id']))))=== array_values($viewerModelo), 'cadastro de Viewer com o modelo aplicado: perfil gravado e permissões HERDADAS (efetivas = modelo)');
     $setoresDoNovo = static fn(int $uid): int => (int)$pdo->query('SELECT COUNT(*) FROM usuario_setores_gerenciados WHERE usuario_id = ' . $uid)->fetchColumn();
     if ($gestorAtivo) {
         [$st] = $http($admin, 'admin', false, 'AdminUsuariosController', 'store', $novoUsuarioPost('cg', 'gestor', $ids($gestorModelo)));
@@ -256,7 +256,7 @@ try {
         if ($u) {
             $criados[] = (int)$u['id'];
         }
-        $check($u !== null && $u['role'] === 'gestor' && $gravadas((int)$u['id']) === $ord($gestorModelo), 'cadastro de Gestor com o modelo operacional setorial');
+        $check($u !== null && $u['role'] === 'gestor' && (int)$u['permissoes_herdadas'] === 1 && $gravadas((int)$u['id']) === [] && count(array_diff($gestorModelo, PermissaoPerfilPolicy::permissoesEfetivas(User::findById((int)$u['id'])))) === 0, 'cadastro de Gestor com o modelo operacional setorial (herdado)');
         $check($u !== null && $setoresDoNovo((int)$u['id']) === 0 && !EscopoSetorial::resolver((int)$u['id'])->ehGlobal() && !EscopoSetorial::resolver((int)$u['id'])->enxergaAlgo(), 'Gestor sem setores gerenciados: nenhum setor atribuído automaticamente, escopo restrito e vazio (a ausência de setores não vira acesso global)');
     }
     [$st] = $http($admin, 'admin', false, 'AdminUsuariosController', 'store', $novoUsuarioPost('crh', 'rh'));

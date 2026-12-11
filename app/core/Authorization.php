@@ -22,6 +22,9 @@ class Authorization
 {
     /** Cache por processo (1 request) — evita reconsultar o banco a cada verificação. */
     private static array $permissoesPorUsuario = [];
+    /** @var array<int,array{herda:bool,negadas:string[]}> */
+    private static array $excecoesPorUsuario = [];
+    private static ?bool $schemaHeranca = null;
 
     public static function requirePermissao(string $codigo): void
     {
@@ -109,11 +112,151 @@ class Authorization
         }
         // Etapa 2B: a permissão GRAVADA só concede acesso se for efetiva para o PERFIL (PermissaoPerfilPolicy). Uma permissão legada
         // incompatível (ex.: candidaturas.* em viewer) continua armazenada, mas não concede nada. Perfil desconhecido: nega.
-        if (!PermissaoPerfilPolicy::permissaoEfetiva(self::roleDoUsuario($usuarioId), $codigo)) {
+        $role = self::roleDoUsuario($usuarioId);
+        if (!PermissaoPerfilPolicy::permissaoEfetiva($role, $codigo)) {
             return false;
         }
-        $concedidas = self::permissoesConcedidas($usuarioId);
-        return in_array($codigo, $concedidas, true);
+        return in_array($codigo, self::codigosAtribuidos($usuarioId, $role), true);
+    }
+
+    /**
+     * O que o usuário TEM atribuído, já com a herança resolvida (ainda sem o teto do perfil, que é de PermissaoPerfilPolicy):
+     * (modelo do perfil, se o usuário herda) + permitidas individualmente − negadas individualmente. A negação sempre vence.
+     * Sem a migration 2026-12-11 (ou para usuário anterior a ela), é exatamente o que está em `usuario_permissoes`.
+     *
+     * @return string[]
+     */
+    public static function codigosAtribuidos(int $usuarioId, ?string $role = null): array
+    {
+        $role ??= self::roleDoUsuario($usuarioId);
+        $codigos = self::permissoesConcedidas($usuarioId);
+        $exc = self::excecoes($usuarioId);
+        if ($exc['herda']) {
+            $codigos = array_merge($codigos, PermissaoPerfilPolicy::modeloRecomendado($role));
+        }
+        return array_values(array_diff(array_unique($codigos), $exc['negadas']));
+    }
+
+    /** A migration 2026-12-11 (herança + negação individual) está aplicada? Sem ela, o Portal segue só com concessões. */
+    public static function schemaSuportaHeranca(): bool
+    {
+        if (self::$schemaHeranca === null) {
+            try {
+                $pdo = Database::conn();
+                $pdo->query('SELECT permissoes_herdadas FROM usuarios LIMIT 0');
+                $pdo->query('SELECT usuario_id FROM usuario_permissoes_negadas LIMIT 0');
+                self::$schemaHeranca = true;
+            } catch (Throwable) {
+                self::$schemaHeranca = false;
+            }
+        }
+        return self::$schemaHeranca;
+    }
+
+    /** @return array{herda:bool,negadas:string[]} */
+    public static function excecoes(int $usuarioId): array
+    {
+        if (!self::schemaSuportaHeranca()) {
+            return ['herda' => false, 'negadas' => []];
+        }
+        if (!isset(self::$excecoesPorUsuario[$usuarioId])) {
+            $pdo = Database::conn();
+            $st = $pdo->prepare('SELECT permissoes_herdadas FROM usuarios WHERE id = ?');
+            $st->execute([$usuarioId]);
+            $herda = (int)$st->fetchColumn() === 1;
+            $st = $pdo->prepare('SELECT p.codigo FROM usuario_permissoes_negadas n INNER JOIN permissoes p ON p.id = n.permissao_id WHERE n.usuario_id = ?');
+            $st->execute([$usuarioId]);
+            self::$excecoesPorUsuario[$usuarioId] = ['herda' => $herda, 'negadas' => array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN))];
+        }
+        return self::$excecoesPorUsuario[$usuarioId];
+    }
+
+    /** @return int[] */
+    public static function idsNegados(int $usuarioId): array
+    {
+        if (!self::schemaSuportaHeranca()) {
+            return [];
+        }
+        $st = Database::conn()->prepare('SELECT permissao_id FROM usuario_permissoes_negadas WHERE usuario_id = ?');
+        $st->execute([$usuarioId]);
+        return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Grava as exceções individuais e marca o usuário como herdeiro do perfil. Substitui os dois conjuntos (permitidas e negadas)
+     * numa transação (ou participa da do chamador). `[]`/`[]` = restaurar o padrão do perfil.
+     *
+     * @param int[] $idsPermitir
+     * @param int[] $idsNegar
+     * @return array{ok:bool,error?:string,permitidas?:int,negadas?:int}
+     */
+    public static function gravarExcecoes(int $usuarioId, array $idsPermitir, array $idsNegar): array
+    {
+        if (!self::schemaSuportaHeranca()) {
+            return ['ok' => false, 'error' => 'Herança e negação individual ainda não estão disponíveis neste ambiente (migration pendente).'];
+        }
+        $ativas = self::idsPermissoesAtivas();
+        $limpar = static fn(array $ids): array => array_values(array_unique(array_intersect(array_map('intval', $ids), $ativas)));
+        $negar = $limpar($idsNegar);
+        $permitir = array_values(array_diff($limpar($idsPermitir), $negar));
+
+        $pdo = Database::conn();
+        $propria = !$pdo->inTransaction();
+        if ($propria) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $r = self::sincronizar($usuarioId, $permitir);
+            if (!($r['ok'] ?? false)) {
+                throw new RuntimeException((string)($r['error'] ?? 'Falha ao salvar as permissões.'));
+            }
+            $pdo->prepare('DELETE FROM usuario_permissoes_negadas WHERE usuario_id = ?')->execute([$usuarioId]);
+            $ins = $pdo->prepare('INSERT INTO usuario_permissoes_negadas (usuario_id, permissao_id) VALUES (?, ?)');
+            foreach ($negar as $id) {
+                $ins->execute([$usuarioId, $id]);
+            }
+            $pdo->prepare('UPDATE usuarios SET permissoes_herdadas = 1 WHERE id = ?')->execute([$usuarioId]);
+            if ($propria) {
+                $pdo->commit();
+            }
+        } catch (Throwable) {
+            if ($propria && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => 'Falha ao salvar as permissões do usuário.'];
+        } finally {
+            unset(self::$permissoesPorUsuario[$usuarioId], self::$excecoesPorUsuario[$usuarioId]);
+        }
+        return ['ok' => true, 'permitidas' => count($permitir), 'negadas' => count($negar)];
+    }
+
+    /**
+     * Grava o CONJUNTO DESEJADO de permissões (matriz de checkboxes). Para quem herda o perfil, converte em exceções
+     * (marcada fora do modelo = permitir; do modelo e desmarcada = negar); para os demais, grava a lista como sempre.
+     *
+     * @param int[] $idsDesejados
+     * @return array{ok:bool,error?:string,total?:int}
+     */
+    public static function gravarSelecao(int $usuarioId, string $role, array $idsDesejados): array
+    {
+        if (!self::excecoes($usuarioId)['herda']) {
+            return self::sincronizar($usuarioId, $idsDesejados);
+        }
+        $modelo = self::idsPorCodigo(PermissaoPerfilPolicy::modeloRecomendado($role));
+        $desejados = array_map('intval', $idsDesejados);
+        $r = self::gravarExcecoes($usuarioId, array_diff($desejados, $modelo), array_diff($modelo, $desejados));
+        return $r['ok'] ? ['ok' => true, 'total' => count($desejados)] : $r;
+    }
+
+    /** @param string[] $codigos @return int[] */
+    public static function idsPorCodigo(array $codigos): array
+    {
+        if ($codigos === []) {
+            return [];
+        }
+        $st = Database::conn()->prepare('SELECT id FROM permissoes WHERE ativo = 1 AND codigo IN (' . implode(',', array_fill(0, count($codigos), '?')) . ')');
+        $st->execute(array_values($codigos));
+        return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
     }
 
     private static function usuarioEhAdmin(int $usuarioId): bool
@@ -239,7 +382,7 @@ class Authorization
             return ['ok' => false, 'error' => 'Falha ao salvar as permissões do usuário.'];
         }
 
-        unset(self::$permissoesPorUsuario[$usuarioId]);
+        unset(self::$permissoesPorUsuario[$usuarioId], self::$excecoesPorUsuario[$usuarioId]);
         return ['ok' => true, 'total' => count($idsFiltrados)];
     }
 

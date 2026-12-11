@@ -80,8 +80,10 @@ final class PermissaoPerfilPolicy
      * Modelo RECOMENDADO do Gestor (Etapa 3): as permissões OPERACIONAIS setoriais de GESTOR_PERMITIDAS. Ficam FORA do modelo (continuam
      * permitidas, mas só por concessão explícita) a aprovação de líder e o dashboard agregado de Integração da 2C.2C: a primeira
      * depende de designação formal e a segunda expõe indicador consolidado — não devem nascer marcadas.
+     * 2026-12-11: `vagas.visualizar` (somente leitura, só vagas publicadas dos Setores Gerenciados) passou a fazer parte do modelo —
+     * o Gestor novo precisa enxergar as vagas dos próprios setores sem concessão manual. `candidaturas.visualizar` continua fora.
      */
-    private const GESTOR_FORA_DO_MODELO = ['solicitacao_vaga.aprovar_lider', 'dashboard_integracao_agregado.visualizar', 'vagas.visualizar', 'candidaturas.visualizar'];
+    private const GESTOR_FORA_DO_MODELO = ['solicitacao_vaga.aprovar_lider', 'dashboard_integracao_agregado.visualizar', 'candidaturas.visualizar'];
 
     // ---- GESTOR: permissões NÃO concedíveis (Etapa 3.1) — categoria + motivo, ancorados na auditoria de 2026-11 ------------------------
     public const BLOQUEIO_SEM_CONSUMIDOR = 'sem_consumidor';
@@ -399,7 +401,7 @@ final class PermissaoPerfilPolicy
             return array_values(array_map(static fn(array $p): string => (string)$p['codigo'], self::catalogo(true)));
         }
         return array_values(array_filter(
-            Authorization::codigosGravados($id),
+            Authorization::codigosAtribuidos($id, $role),
             static fn(string $codigo): bool => self::permissaoEfetiva($role, $codigo)
         ));
     }

@@ -80,11 +80,11 @@ if (!str_contains($fonte('app/core/Authorization.php'), 'PermissaoPerfilPolicy::
 }
 $ctrl = $fonte('app/controllers/AdminUsuariosController.php');
 $i = strpos($ctrl, 'function updatePermissoes');
-$corpo = $i === false ? '' : substr($ctrl, $i, 3000);
+$corpo = $i === false ? '' : substr($ctrl, $i, 6000);
 $pv = strpos($corpo, 'PermissaoPerfilPolicy::validarSelecao');
-$ps = strpos($corpo, 'Authorization::sincronizar');
+$ps = strpos($corpo, 'Authorization::gravarSelecao');
 if ($pv === false || $ps === false || $pv > $ps) {
-    $falhas[] = 'updatePermissoes deve validar a seleção (PermissaoPerfilPolicy::validarSelecao) ANTES de Authorization::sincronizar';
+    $falhas[] = 'updatePermissoes deve validar a seleção (PermissaoPerfilPolicy::validarSelecao) ANTES de Authorization::gravarSelecao (que delega a sincronizar)';
 }
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($raiz . '/app', FilesystemIterator::SKIP_DOTS));
 foreach ($it as $arq) {

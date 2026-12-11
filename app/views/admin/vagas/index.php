@@ -27,6 +27,13 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
     "Nova vaga" é cadastro manual de exceção (admin/RH).
   </p>
   <?php endif; ?>
+  <?php if (!empty($semSetorGerenciado)): ?>
+    <div class="mt-3 rounded border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-text-primary" role="status" data-vagas-sem-setor="1">
+      <strong>Configuração pendente.</strong> Seu usuário ainda não tem Setores gerenciados, por isso nenhuma vaga aparece. Peça ao administrador do Portal para atribuir os seus setores.
+    </div>
+  <?php elseif (!empty($somenteLeitura) && $vagas === []): ?>
+    <p class="mt-3 text-sm text-text-secondary" data-vagas-vazio="1">Nenhuma vaga publicada nos setores que você gerencia. Para pedir uma, use <a class="font-semibold text-primary-700 underline" href="<?= $base ?>/admin/solicitacoes-vaga">Solicitações de Vaga</a>.</p>
+  <?php endif; ?>
   <div class="responsive-table-wrap mt-4">
     <table class="hidden min-w-full text-sm md:table">
     <thead>

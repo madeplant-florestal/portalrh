@@ -141,47 +141,40 @@ test('cadastro: Admin/RH têm controles inativos; trocar para Viewer com seleç�
   await expect(cel(page, 'dashboard.visualizar')).toBeChecked();
 });
 
-test('edição de Viewer: abre com o gravado; legado incompatível não é reativado; controles atuam; nada é salvo', async ({ page }) => {
+// P0 (2026-12-11): usuários Viewer/Gestor passam a ser editados em TRÊS ESTADOS (herdar/permitir/negar); a matriz segue no cadastro e para Admin/RH.
+const estado = (page, codigo) => page.locator(`[data-excecao="${codigo}"] select`);
+const efetiva = (page, codigo) => page.locator(`[data-excecao="${codigo}"] [data-efetiva]`);
+
+test('edição de Viewer: três estados reproduzem o gravado; badge efetivo reage; nada é salvo', async ({ page }) => {
   await entrar(page);
   await page.goto(`/admin/usuarios/${dados.viewer}`);
-  await jsCarregadoEExecutou(page, '2 selecionadas');
-  expect(await marcadas(page)).toEqual(['empresas.criar', 'pdi.visualizar']);
-  await expect(page.locator('[data-matriz-aviso-legado]')).toBeVisible();
-  await page.getByRole('button', { name: 'Desmarcar todas' }).click();
-  expect(await marcadas(page)).toEqual([]);
-  await page.getByRole('button', { name: 'Marcar todas', exact: true }).click();
-  expect(await marcadas(page)).not.toContain('empresas.criar');
-  expect((await marcadas(page)).length).toBe(5);
-  await area(page, 'indicadores').getByRole('button', { name: 'Limpar grupo' }).click();
-  await area(page, 'indicadores').getByRole('button', { name: 'Marcar grupo' }).click();
-  expect((await marcadas(page)).length).toBe(5);
-  await page.getByRole('button', { name: 'Restaurar modelo do perfil' }).click();
-  expect(await marcadas(page)).toEqual(['dashboard_recrutamento.visualizar']);
-  expect(await enviados(page)).toEqual(await idsMarcados(page));
-  // nada foi salvo: recarregar traz o gravado de novo
-  await page.reload();
-  expect(await marcadas(page)).toEqual(['empresas.criar', 'pdi.visualizar']);
+  await expect(page.locator('[data-excecoes="1"]')).toBeVisible();
+  await expect(page.locator('[data-excecoes-legado="1"]')).toBeVisible();
+  await expect(estado(page, 'pdi.visualizar')).toHaveValue('permitir');
+  await expect(efetiva(page, 'pdi.visualizar')).toHaveAttribute('data-efetiva', '1');
+  await expect(estado(page, 'dashboard_recrutamento.visualizar')).toHaveValue('negar');
+  await estado(page, 'dashboard_recrutamento.visualizar').selectOption('herdar');
+  await expect(efetiva(page, 'dashboard_recrutamento.visualizar')).toHaveAttribute('data-efetiva', '1');
+  await estado(page, 'pdi.visualizar').selectOption('negar');
+  await expect(efetiva(page, 'pdi.visualizar')).toHaveAttribute('data-efetiva', '0');
+  await expect(page.locator('[data-excecoes-indisponiveis="1"]')).toBeVisible(); // bloqueadas pelo perfil explicam o motivo
+  await expect(page.getByRole('button', { name: 'Restaurar padrão do perfil' })).toBeVisible();
+  await page.reload(); // nada foi salvo
+  await expect(estado(page, 'pdi.visualizar')).toHaveValue('permitir');
 });
 
-test('edição de Gestor: abre com o gravado; Marcar grupo/linha/todas e Restaurar modelo; troca de perfil confirma', async ({ page }) => {
+test('edição de Gestor: setores, checklist e exceções; permissões fora do teto do perfil não aparecem como concedíveis', async ({ page }) => {
   await entrar(page);
   await page.goto(`/admin/usuarios/${dados.gestor}`);
-  expect(await marcadas(page)).toEqual(['colaboradores.visualizar']);
-  await area(page, 'avaliacoes').getByRole('button', { name: 'Marcar grupo' }).click();
-  expect((await marcadas(page)).length).toBe(10);
-  await page.locator('[data-matriz-linha="pdi"]').locator('[data-matriz-acao="alternar-linha"]').click(); // todas marcadas -> desmarca a linha
-  expect(await marcadas(page)).not.toContain('pdi.gerenciar');
-  await page.locator('[data-matriz-linha="pdi"]').locator('[data-matriz-acao="alternar-linha"]').click();
-  expect(await marcadas(page)).toContain('pdi.gerenciar');
-  await page.getByRole('button', { name: 'Marcar todas', exact: true }).click();
-  await expect(cel(page, 'empresas.criar')).toBeDisabled();
-  await page.getByRole('button', { name: 'Restaurar modelo do perfil' }).click();
-  expect((await marcadas(page)).length).toBeGreaterThan(10);
-  let confirmou = false;
-  page.once('dialog', async (d) => { confirmou = true; await d.dismiss(); });
-  await page.selectOption('#matriz-perfil', 'viewer');
-  expect(confirmou).toBe(true);
-  await expect(page.locator('#matriz-perfil')).toHaveValue('gestor');
+  await expect(page.locator('[data-prontidao-gestor]')).toBeVisible();
+  await expect(page.locator('[data-excecoes="1"]')).toBeVisible();
+  await expect(estado(page, 'colaboradores.visualizar')).toHaveValue('permitir');
+  await expect(estado(page, 'vagas.criar')).toHaveCount(0); // bloqueada: sem escopo setorial no backend
+  await expect(estado(page, 'solicitacao_vaga.aprovar_lider')).toHaveValue('herdar'); // concedível, fora do padrão
+  await estado(page, 'solicitacao_vaga.aprovar_lider').selectOption('permitir');
+  await expect(efetiva(page, 'solicitacao_vaga.aprovar_lider')).toHaveAttribute('data-efetiva', '1');
+  await page.reload();
+  await expect(estado(page, 'solicitacao_vaga.aprovar_lider')).toHaveValue('herdar'); // nada salvo sem clicar em salvar
 });
 
 test('edição de Admin e de RH: atribuições gravadas aparecem como tal e o lote é inoperante', async ({ page }) => {
@@ -211,17 +204,19 @@ test('Viewer (Etapa 3.1): sem novas permissões operacionais — grupo/linha ope
   expect((await marcadas(page)).length).toBe(5);
 });
 
-test('Gestor: concede combinação individual fora do modelo; bloqueadas explicam o motivo; nada é salvo até clicar em salvar', async ({ page }) => {
-  await entrar(page);
-  await page.goto(`/admin/usuarios/${dados.gestor}`);
-  expect(await marcadas(page)).toEqual(['colaboradores.visualizar']);
-  await cel(page, 'solicitacao_vaga.aprovar_lider').check();
-  await cel(page, 'dashboard_integracao_agregado.visualizar').check();
-  await expect(cel(page, 'vagas.criar')).toBeDisabled();
-  await expect(cel(page, 'candidaturas.editar').locator('xpath=ancestor::label')).toHaveAttribute('title', /Não concedível ao perfil/);
-  expect((await enviados(page)).length).toBe(3);
-  await page.reload();
-  expect(await marcadas(page)).toEqual(['colaboradores.visualizar']); // nada salvo sem a ação explícita
+test('cadastro de Gestor: setores, aprovador e liberação imediata só aparecem para o perfil Gestor', async ({ page }) => {
+  const erros = await entrar(page);
+  await page.goto('/admin/usuarios/novo');
+  const bloco = page.locator('[data-somente-perfil="gestor"]');
+  await expect(bloco.first()).toBeHidden();
+  await page.selectOption('#role', 'gestor');
+  await expect(bloco.first()).toBeVisible();
+  await expect(page.locator('input[name="setores_gerenciados[]"]').first()).toBeAttached();
+  await expect(page.locator('select[name="aprovador_usuario_id"]')).toBeVisible();
+  await expect(page.locator('input[name="ativar"]')).toBeChecked();
+  await page.selectOption('#role', 'viewer');
+  await expect(bloco.first()).toBeHidden();
+  expect(erros).toEqual([]);
 });
 
 test('perfil global na edição: Marcar todas, Marcar grupo e linha ficam desabilitados (nada de clique sem efeito)', async ({ page }) => {

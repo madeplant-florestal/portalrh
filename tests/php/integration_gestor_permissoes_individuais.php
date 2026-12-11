@@ -99,7 +99,7 @@ try {
     $c2 = $cel($m, 'solicitacao_vaga.aprovar_lider');
     $check($c1 !== null && !$c1['aplicavel'] && !$c1['marcada'] && str_contains((string)$c1['motivo'], 'Candidaturas') && $c2 !== null && $c2['aplicavel'] && !$c2['marcada'] && $c2['motivo'] === null, 'matriz do Gestor: bloqueada vem desabilitada COM motivo; concedível fora do modelo vem habilitada e desmarcada');
     $cv1 = $cel($m, 'vagas.visualizar'); $cv2 = $cel($m, 'candidaturas.visualizar');
-    $check($cv1 !== null && $cv1['aplicavel'] && !$cv1['marcada'] && $cv2 !== null && $cv2['aplicavel'] && !$cv2['marcada'], 'matriz: vagas.visualizar e candidaturas.visualizar habilitadas porém DESMARCADAS (fora do modelo recomendado; concessão sempre individual)');
+    $check($cv1 !== null && $cv1['aplicavel'] && $cv2 !== null && $cv2['aplicavel'] && !$cv2['marcada'], 'matriz: vagas.visualizar e candidaturas.visualizar habilitadas; candidaturas.visualizar DESMARCADA (fora do modelo; concessão sempre individual)');
     $js = json_encode($m['perfis']['gestor']['motivos']);
     $check(count($m['perfis']['gestor']['motivos']) === count($bloqueadas) && !str_contains($js, 'null'), 'a matriz entrega ao JS o motivo de cada bloqueada (tooltip acompanha a troca de perfil)');
 

@@ -443,12 +443,15 @@ class User
     public static function candidatosSolicitante(): array
     {
         $stmt = Database::conn()->query(
-            "SELECT id, nome, email, role FROM usuarios
+            "SELECT id, nome, email, role, pode_solicitar_vaga FROM usuarios
              WHERE email_verified_at IS NOT NULL
-               AND (pode_solicitar_vaga = 1 OR role IN ('admin', 'rh'))
+               AND (pode_solicitar_vaga = 1 OR role IN ('admin', 'rh', 'gestor'))
              ORDER BY nome ASC"
         );
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // Gestor é elegível pela permissão individual (não pelo flag legado) — mesma regra do backend da solicitação.
+        return array_values(array_filter($stmt->fetchAll(PDO::FETCH_ASSOC), static fn (array $u): bool => strtolower((string)$u['role']) === 'gestor'
+            ? Authorization::usuarioTemPermissao((int)$u['id'], 'solicitacao_vaga.criar')
+            : true));
     }
 
     /**

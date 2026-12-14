@@ -1,5 +1,6 @@
 <?php
 require_once APP_PATH . '/views/partials/modulo-topo.php';
+require_once APP_PATH . '/views/partials/cargo-setor-vinculos.php';
 $isEditing = !empty($item['id']);
 $title = $isEditing ? 'Editar Cargo' : 'Novo Cargo';
 $nameValue = (string)($item['nome'] ?? '');
@@ -60,32 +61,10 @@ $activeValue = (int)($item['ativo'] ?? 1) === 1;
           <div class="flex items-center justify-between gap-3">
             <div>
               <h2 class="text-lg font-semibold text-text-primary">Setores vinculados</h2>
-              <p class="text-sm text-text-secondary">Remova vínculos individualmente sem alterar o cadastro principal.</p>
+              <p class="text-sm text-text-secondary">Só vínculos oficiais do METADADOS ou autorizados pelo RH aparecem na Solicitação de Vaga.</p>
             </div>
-            <span class="rounded-full bg-surface-secondary px-3 py-1 text-xs font-semibold text-text-secondary"><?= count($linkedSetores) ?> vínculo(s)</span>
           </div>
-
-          <div class="mt-4 space-y-3">
-            <?php foreach ($linkedSetores as $setor): ?>
-              <div class="flex flex-col gap-3 rounded-ds-md border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div class="font-semibold text-text-primary"><?= Security::e($setor['nome']) ?></div>
-                  <div class="text-xs text-text-secondary">Slug: <?= Security::e($setor['slug']) ?></div>
-                </div>
-                <form method="post" action="<?= $base ?>/admin/cargos/<?= (int)$item['id'] ?>/setores/<?= (int)$setor['id'] ?>/desvincular" data-confirm-message="Remover este vínculo?">
-                  <input type="hidden" name="csrf" value="<?= Security::e($csrf ?? Security::csrfToken()) ?>">
-                  <button type="submit" class="inline-flex items-center justify-center rounded-ds-md border border-danger/30 bg-surface px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/10">
-                    Remover vínculo
-                  </button>
-                </form>
-              </div>
-            <?php endforeach; ?>
-            <?php if (empty($linkedSetores)): ?>
-              <div class="rounded-ds-md border border-dashed border-border bg-background px-4 py-5 text-sm text-text-secondary">
-                Nenhum setor vinculado a este cargo até o momento.
-              </div>
-            <?php endif; ?>
-          </div>
+          <?= ui_vinculos_cargo_setor($linkedSetores, $base . '/admin/cargos/' . (int)$item['id'] . '/setores', 'setor_ids', (string)($csrf ?? Security::csrfToken()), (int)($item['ativo'] ?? 0) === 1, trim((string)($item['codigo_cargo'] ?? '')) !== '') ?>
         </div>
 
         <div class="rounded-ds-lg bg-surface p-6 shadow-sm ring-1 ring-border">
@@ -108,6 +87,7 @@ $activeValue = (int)($item['ativo'] ?? 1) === 1;
             </button>
           </form>
         </div>
+        <?= ui_historico_cargo_setor($historicoVinculos ?? [], 'setor_nome') ?>
       </div>
     <?php endif; ?>
   </div>

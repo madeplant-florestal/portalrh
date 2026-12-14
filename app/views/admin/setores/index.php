@@ -162,7 +162,7 @@ $dangerButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-ds
                   <?= $isActive ? 'Ativo' : 'Inativo' ?>
                 </span>
               </td>
-              <td class="p-3 text-text-secondary"><?= (int)($item['cargos_vinculados'] ?? 0) ?></td>
+              <td class="p-3 text-text-secondary"><?= (int)($item['cargos_vinculados'] ?? 0) ?><?php if (!empty($item['vinculos_pendentes'])): ?> <span class="text-xs font-semibold text-warning">· <?= (int)$item['vinculos_pendentes'] ?> a revisar</span><?php endif; ?></td>
               <td class="p-3 text-text-secondary"><?= (int)($item['colaboradores_vinculados'] ?? 0) ?></td>
               <td class="p-3">
                 <div class="flex justify-end gap-2">
@@ -199,7 +199,7 @@ $dangerButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-ds
           <div class="text-base font-semibold text-text-primary"><?= Security::e($item['nome']) ?></div>
           <div class="mt-1 text-sm text-text-secondary">Empresa: <?= !empty($item['empresa_nome']) ? Security::e($item['empresa_nome']) : 'Sem empresa' ?></div>
           <div class="mt-1 text-sm text-text-secondary">Slug: <?= Security::e($item['slug']) ?></div>
-          <div class="mt-1 text-sm text-text-secondary">Cargos: <?= (int)($item['cargos_vinculados'] ?? 0) ?></div>
+          <div class="mt-1 text-sm text-text-secondary">Cargos: <?= (int)($item['cargos_vinculados'] ?? 0) ?><?php if (!empty($item['vinculos_pendentes'])): ?> · <span class="font-semibold text-warning"><?= (int)$item['vinculos_pendentes'] ?> a revisar</span><?php endif; ?></div>
           <div class="mt-1 text-sm text-text-secondary">Colaboradores: <?= (int)($item['colaboradores_vinculados'] ?? 0) ?></div>
           <div class="mt-3">
             <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold <?= $isActive ? 'bg-success/10 text-success' : 'bg-border text-text-secondary' ?>">

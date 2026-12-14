@@ -19,7 +19,7 @@ class AdminCargoSetoresController extends Controller
         }
 
         try {
-            $count = $this->service->vincularSetoresAoCargo($cargoId, (array)($_POST['setor_ids'] ?? []));
+            $count = $this->service->vincularSetoresAoCargo($cargoId, (array)($_POST['setor_ids'] ?? []), $this->atorId(), Security::clientIp());
             redirect('/admin/cargos/editar/' . $cargoId . '?ok=' . urlencode($count . ' setor(es) vinculado(s) com sucesso.'));
         } catch (Throwable $e) {
             redirect('/admin/cargos/editar/' . $cargoId . '?erro=' . urlencode($e->getMessage()));
@@ -37,8 +37,8 @@ class AdminCargoSetoresController extends Controller
         }
 
         try {
-            $this->service->desvincularCargoSetor($cargoId, $setorId);
-            redirect('/admin/cargos/editar/' . $cargoId . '?ok=' . urlencode('Vínculo removido com sucesso.'));
+            $this->service->desvincularCargoSetor($cargoId, $setorId, $this->atorId(), $this->justificativa(), Security::clientIp());
+            redirect('/admin/cargos/editar/' . $cargoId . '?ok=' . urlencode('Autorização retirada. O vínculo fica registrado no histórico.'));
         } catch (Throwable $e) {
             redirect('/admin/cargos/editar/' . $cargoId . '?erro=' . urlencode($e->getMessage()));
         }
@@ -54,7 +54,7 @@ class AdminCargoSetoresController extends Controller
         }
 
         try {
-            $count = $this->service->vincularCargosAoSetor($setorId, (array)($_POST['cargo_ids'] ?? []));
+            $count = $this->service->vincularCargosAoSetor($setorId, (array)($_POST['cargo_ids'] ?? []), $this->atorId(), Security::clientIp());
             redirect('/admin/setores/editar/' . $setorId . '?ok=' . urlencode($count . ' cargo(s) vinculado(s) com sucesso.'));
         } catch (Throwable $e) {
             redirect('/admin/setores/editar/' . $setorId . '?erro=' . urlencode($e->getMessage()));
@@ -72,11 +72,21 @@ class AdminCargoSetoresController extends Controller
         }
 
         try {
-            $this->service->desvincularCargoSetor($cargoId, $setorId);
-            redirect('/admin/setores/editar/' . $setorId . '?ok=' . urlencode('Vínculo removido com sucesso.'));
+            $this->service->desvincularCargoSetor($cargoId, $setorId, $this->atorId(), $this->justificativa(), Security::clientIp());
+            redirect('/admin/setores/editar/' . $setorId . '?ok=' . urlencode('Autorização retirada. O vínculo fica registrado no histórico.'));
         } catch (Throwable $e) {
             redirect('/admin/setores/editar/' . $setorId . '?erro=' . urlencode($e->getMessage()));
         }
+    }
+
+    private function atorId(): ?int
+    {
+        return (int)($_SESSION['user_id'] ?? 0) ?: null;
+    }
+
+    private function justificativa(): string
+    {
+        return Security::sanitizeString($_POST['justificativa'] ?? '');
     }
 
     private function isValidCsrf(): bool

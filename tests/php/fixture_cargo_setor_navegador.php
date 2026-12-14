@@ -18,6 +18,9 @@ if ($acao === 'limpar') {
     $pdo->prepare('DELETE FROM auditoria_usuarios WHERE target_usuario_id IN (SELECT id FROM usuarios WHERE email LIKE ?)')->execute([$mk . '.%']);
     $pdo->prepare('UPDATE usuarios SET aprovador_usuario_id = NULL WHERE email LIKE ?')->execute([$mk . '.%']);
     $pdo->prepare('DELETE FROM usuarios WHERE email LIKE ?')->execute([$mk . '.%']);
+    if (CargoSetorRepository::autorizacaoDisponivel()) {
+        $pdo->prepare('DELETE FROM cargo_setores_historico WHERE setor_id IN (SELECT id FROM setores WHERE slug LIKE ?)')->execute([$mk . '-%']);
+    }
     $pdo->prepare('DELETE FROM cargos WHERE slug LIKE ?')->execute([$mk . '-%']);
     $pdo->prepare('DELETE FROM setores WHERE slug LIKE ?')->execute([$mk . '-%']);
     exit(0);
@@ -43,6 +46,9 @@ $servico = new CargoSetorService();
 $servico->vincularSetoresAoCargo($supervisor, [$a, $b]);
 $servico->vincularSetoresAoCargo($soProspecta, [$b]);
 
+$pendente = $cargo('ASSISTENTE CONTABIL', 3);
+$pdo->prepare('INSERT INTO cargo_setores (cargo_id, setor_id) VALUES (?, ?)')->execute([$pendente, $a]); // como as cargas antigas: pendente
+
 $senha = 'Senha-Forte-123!';
 $novo = static function (string $tag, string $role) use ($mk, $senha): int {
     $id = User::create("ZZCSN {$tag}", "{$mk}.{$tag}@teste.local", password_hash($senha, PASSWORD_BCRYPT), $role);
@@ -55,4 +61,4 @@ $pdo->prepare('UPDATE usuarios SET permissoes_herdadas = 1, aprovador_usuario_id
 foreach ([$a, $b] as $s) {
     $pdo->prepare('INSERT INTO usuario_setores_gerenciados (usuario_id, setor_id) VALUES (?, ?)')->execute([$gestor, $s]);
 }
-echo json_encode(['email' => "{$mk}.gestor@teste.local", 'senha' => $senha, 'setorA' => $a, 'setorB' => $b, 'supervisor' => $supervisor, 'soProspecta' => $soProspecta]) . "\n";
+echo json_encode(['email' => "{$mk}.gestor@teste.local", 'senha' => $senha, 'setorA' => $a, 'setorB' => $b, 'supervisor' => $supervisor, 'soProspecta' => $soProspecta, 'pendente' => $pendente, 'rhEmail' => "{$mk}.rh@teste.local"]) . "\n";

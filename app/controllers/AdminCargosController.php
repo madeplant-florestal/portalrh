@@ -78,6 +78,7 @@ class AdminCargosController extends AdminCatalogosController
             'flashError' => Security::sanitizeString($_GET['erro'] ?? ''),
             'flashSuccess' => Security::sanitizeString($_GET['ok'] ?? ''),
             'linkedSetores' => $relationData['linkedSetores'],
+            'historicoVinculos' => $relationData['historicoVinculos'],
             'availableSetores' => $relationData['availableSetores'],
             'formAction' => '/admin/cargos/editar/' . $cargoId,
         ]);
@@ -118,6 +119,7 @@ class AdminCargosController extends AdminCatalogosController
                 'flashError' => '',
                 'flashSuccess' => '',
                 'linkedSetores' => $relationData['linkedSetores'],
+                'historicoVinculos' => $relationData['historicoVinculos'],
                 'availableSetores' => $relationData['availableSetores'],
                 'formAction' => '/admin/cargos/editar/' . $cargoId,
             ]);
@@ -142,6 +144,7 @@ class AdminCargosController extends AdminCatalogosController
             'flashSuccess' => $data['flashSuccess'] ?? '',
             'csrf' => Security::csrfToken(),
             'linkedSetores' => $data['linkedSetores'] ?? [],
+            'historicoVinculos' => $data['historicoVinculos'] ?? [],
             'availableSetores' => $data['availableSetores'] ?? [],
         ], 'layouts/app-shell');
     }

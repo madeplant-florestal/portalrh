@@ -8,26 +8,22 @@ class CargoSetorService
         $this->repository = $repository ?? new CargoSetorRepository();
     }
 
-    public function vincularCargoSetor(int $cargoId, int $setorId): void
+    /** Vincular é uma decisão administrativa explícita: cria o par já aprovado, ou aprova o que estava pendente/rejeitado/revogado. */
+    public function vincularCargoSetor(int $cargoId, int $setorId, ?int $usuarioId = null, ?string $ip = null): void
     {
-        $pdo = $this->repository->connection();
-        $pdo->beginTransaction();
-
-        try {
-            $this->vincularCargoSetorInterno($cargoId, $setorId);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        $this->emTransacao(function () use ($cargoId, $setorId, $usuarioId, $ip): void {
+            if (!$this->autorizar($cargoId, $setorId, $usuarioId, $ip)) {
+                throw new RuntimeException('Este cargo já está vinculado ao setor selecionado.');
             }
-            throw $e;
-        }
+        });
     }
 
-    public function desvincularCargoSetor(int $cargoId, int $setorId): bool
+    /** Retira a autorização sem apagar o par: aprovado vira `revogado`; pendente vira `rejeitado`. */
+    public function desvincularCargoSetor(int $cargoId, int $setorId, ?int $usuarioId = null, ?string $justificativa = null, ?string $ip = null): bool
     {
         $this->assertPositiveId($cargoId, 'Cargo inválido para o vínculo.');
         $this->assertPositiveId($setorId, 'Setor inválido para o vínculo.');
+        $this->assertDisponivel();
 
         if (!$this->repository->cargoExists($cargoId)) {
             throw new InvalidArgumentException('Cargo não encontrado para o vínculo informado.');
@@ -35,24 +31,22 @@ class CargoSetorService
         if (!$this->repository->setorExists($setorId)) {
             throw new InvalidArgumentException('Setor não encontrado para o vínculo informado.');
         }
-        if (!$this->repository->relationshipExists($cargoId, $setorId)) {
-            throw new RuntimeException('O relacionamento informado não existe.');
-        }
+        $justificativa = trim((string)$justificativa) === '' ? null : mb_substr(trim((string)$justificativa), 0, 255);
 
-        $pdo = $this->repository->connection();
-        $pdo->beginTransaction();
-
-        try {
-            $removed = $this->repository->deleteLink($cargoId, $setorId);
-            $pdo->commit();
-
-            return $removed;
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        return $this->emTransacao(function () use ($cargoId, $setorId, $usuarioId, $justificativa, $ip): bool {
+            $atual = $this->repository->statusDoVinculo($cargoId, $setorId);
+            $novo = [
+                CargoSetorRepository::APROVADO => CargoSetorRepository::REVOGADO,
+                CargoSetorRepository::PENDENTE => CargoSetorRepository::REJEITADO,
+            ][$atual ?? ''] ?? null;
+            if ($novo === null) {
+                throw new RuntimeException('O relacionamento informado não existe ou já não está ativo.');
             }
-            throw $e;
-        }
+            $this->repository->alterarStatus($cargoId, $setorId, $novo, $usuarioId);
+            $acao = $novo === CargoSetorRepository::REVOGADO ? 'revogar' : 'rejeitar';
+            $this->repository->registrarHistorico($cargoId, $setorId, $acao, $atual, $novo, $usuarioId, $justificativa, $ip);
+            return true;
+        });
     }
 
     public function listarSetoresPorCargo(int $cargoId): array
@@ -75,7 +69,7 @@ class CargoSetorService
         return $this->repository->listarCargosPorSetor($setorId);
     }
 
-    public function vincularSetoresAoCargo(int $cargoId, array $setorIds): int
+    public function vincularSetoresAoCargo(int $cargoId, array $setorIds, ?int $usuarioId = null, ?string $ip = null): int
     {
         $this->assertPositiveId($cargoId, 'Cargo inválido para vinculação.');
         if (!$this->repository->cargoExists($cargoId)) {
@@ -87,34 +81,19 @@ class CargoSetorService
             throw new InvalidArgumentException('Selecione ao menos um setor para vincular.');
         }
 
-        $pdo = $this->repository->connection();
-        $pdo->beginTransaction();
-
-        try {
-            $created = 0;
+        return $this->emTransacao(function () use ($cargoId, $setorIds, $usuarioId, $ip): int {
+            $alterados = 0;
             foreach ($setorIds as $setorId) {
-                if ($this->repository->relationshipExists($cargoId, $setorId)) {
-                    continue;
-                }
-                $this->vincularCargoSetorInterno($cargoId, $setorId);
-                $created++;
+                $alterados += (int)$this->autorizar($cargoId, $setorId, $usuarioId, $ip);
             }
-
-            if ($created === 0) {
+            if ($alterados === 0) {
                 throw new RuntimeException('Todos os setores selecionados já estavam vinculados a este cargo.');
             }
-
-            $pdo->commit();
-            return $created;
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
+            return $alterados;
+        });
     }
 
-    public function vincularCargosAoSetor(int $setorId, array $cargoIds): int
+    public function vincularCargosAoSetor(int $setorId, array $cargoIds, ?int $usuarioId = null, ?string $ip = null): int
     {
         $this->assertPositiveId($setorId, 'Setor inválido para vinculação.');
         if (!$this->repository->setorExists($setorId)) {
@@ -126,31 +105,16 @@ class CargoSetorService
             throw new InvalidArgumentException('Selecione ao menos um cargo para vincular.');
         }
 
-        $pdo = $this->repository->connection();
-        $pdo->beginTransaction();
-
-        try {
-            $created = 0;
+        return $this->emTransacao(function () use ($setorId, $cargoIds, $usuarioId, $ip): int {
+            $alterados = 0;
             foreach ($cargoIds as $cargoId) {
-                if ($this->repository->relationshipExists($cargoId, $setorId)) {
-                    continue;
-                }
-                $this->vincularCargoSetorInterno($cargoId, $setorId);
-                $created++;
+                $alterados += (int)$this->autorizar($cargoId, $setorId, $usuarioId, $ip);
             }
-
-            if ($created === 0) {
+            if ($alterados === 0) {
                 throw new RuntimeException('Todos os cargos selecionados já estavam vinculados a este setor.');
             }
-
-            $pdo->commit();
-            return $created;
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
+            return $alterados;
+        });
     }
 
     public function dadosTelaCargo(int $cargoId): array
@@ -166,6 +130,7 @@ class CargoSetorService
             'cargo' => $cargo,
             'linkedSetores' => $this->repository->listarSetoresPorCargo($cargoId),
             'availableSetores' => $this->repository->listarSetoresDisponiveisParaCargo($cargoId),
+            'historicoVinculos' => $this->repository->listarHistorico($cargoId, null),
         ];
     }
 
@@ -182,13 +147,16 @@ class CargoSetorService
             'setor' => $setor,
             'linkedCargos' => $this->repository->listarCargosPorSetor($setorId),
             'availableCargos' => $this->repository->listarCargosDisponiveisParaSetor($setorId),
+            'historicoVinculos' => $this->repository->listarHistorico(null, $setorId),
         ];
     }
 
-    private function vincularCargoSetorInterno(int $cargoId, int $setorId): void
+    /** @return bool false quando o par já estava aprovado (nada a fazer). */
+    private function autorizar(int $cargoId, int $setorId, ?int $usuarioId, ?string $ip): bool
     {
         $this->assertPositiveId($cargoId, 'Cargo inválido para o vínculo.');
         $this->assertPositiveId($setorId, 'Setor inválido para o vínculo.');
+        $this->assertDisponivel();
 
         if (!$this->repository->cargoExists($cargoId)) {
             throw new InvalidArgumentException('Cargo não encontrado para o vínculo informado.');
@@ -196,11 +164,43 @@ class CargoSetorService
         if (!$this->repository->setorExists($setorId)) {
             throw new InvalidArgumentException('Setor não encontrado para o vínculo informado.');
         }
-        if ($this->repository->relationshipExists($cargoId, $setorId)) {
-            throw new RuntimeException('Este cargo já está vinculado ao setor selecionado.');
-        }
 
-        $this->repository->insertLink($cargoId, $setorId);
+        $atual = $this->repository->statusDoVinculo($cargoId, $setorId);
+        if ($atual === CargoSetorRepository::APROVADO) {
+            return false;
+        }
+        if ($atual === null) {
+            $this->repository->inserirAprovado($cargoId, $setorId, $usuarioId);
+        } else {
+            $this->repository->alterarStatus($cargoId, $setorId, CargoSetorRepository::APROVADO, $usuarioId);
+        }
+        $this->repository->registrarHistorico($cargoId, $setorId, $atual === null ? 'vincular' : 'aprovar', $atual, CargoSetorRepository::APROVADO, $usuarioId, null, $ip);
+
+        return true;
+    }
+
+    private function emTransacao(callable $acao): mixed
+    {
+        $pdo = $this->repository->connection();
+        $pdo->beginTransaction();
+
+        try {
+            $resultado = $acao();
+            $pdo->commit();
+            return $resultado;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private function assertDisponivel(): void
+    {
+        if (!CargoSetorRepository::autorizacaoDisponivel($this->repository->connection())) {
+            throw new RuntimeException('Aplique a migration 2026-12-14-cargo-setores-autorizacao antes de alterar vínculos.');
+        }
     }
 
     private function normalizeIds(array $ids): array

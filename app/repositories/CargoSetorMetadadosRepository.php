@@ -1,12 +1,11 @@
 <?php
 
 /**
- * Matriz Cargo x Setor usada pela Solicitação de Vaga. Um vínculo vale se existir em QUALQUER das duas origens (correção P0 2026-12-14):
- *   - `cargo_setores_metadados`: espelho técnico do METADADOS (hoje derivado do histórico de RHCONTRATOS), sem CRUD no Portal;
- *   - `cargo_setores`: vínculos mantidos pelo RH/Admin nas telas de Cargos e de Setores — só para Cargos OFICIAIS
- *     (com `codigo_cargo`), para não reintroduzir os cargos legados duplicados.
- * Nada é copiado entre as tabelas: a união é feita na consulta. Antes desta correção só a primeira era lida, e o vínculo feito
- * na tela não aparecia na solicitação. As escritas desta classe continuam restritas a `cargo_setores_metadados`.
+ * Matriz Cargo x Setor usada pela Solicitação de Vaga — ÚNICO lugar da regra de elegibilidade (`sqlElegivel`). O Cargo ativo vale se:
+ *   - o par está em `cargo_setores_metadados` (espelho do METADADOS, derivado do histórico de RHCONTRATOS, sem CRUD no Portal); ou
+ *   - o par foi APROVADO pelo RH/Admin em `cargo_setores` e o Cargo é oficial (tem `codigo_cargo`).
+ * Vínculo `pendente` (legado/planilha/rotina), `rejeitado` ou `revogado` não libera nada. As escritas desta classe continuam
+ * restritas a `cargo_setores_metadados`.
  *
  * Mesma geração de CatalogoMetadadosRepository: construtor `?PDO`, 100% prepared statements.
  */
@@ -20,29 +19,63 @@ class CargoSetorMetadadosRepository
     }
 
     /**
-     * Cargos ativos vinculados a um Setor (METADADOS ou cadastro de Cargos). Lista vazia = nenhum Cargo
-     * associado àquele Setor (a UI/backend devem tratar isso como bloqueio, nunca
-     * como "mostrar todos os Cargos").
+     * Condição SQL "o Cargo `$cargo` pode ser solicitado no Setor `$setor`" (sem o filtro de cargo ativo). Os dois argumentos são
+     * identificadores SQL literais do código chamador (alias de `cargos` e `?` ou coluna) — nunca entrada externa. Com `?`, o número de
+     * parâmetros é substr_count($sql, '?').
+     */
+    public function sqlElegivel(string $cargo, string $setor): string
+    {
+        $sql = "EXISTS (SELECT 1 FROM cargo_setores_metadados csm WHERE csm.cargo_id = {$cargo}.id AND csm.setor_id = {$setor})";
+        if (CargoSetorRepository::autorizacaoDisponivel($this->pdo)) {
+            $sql .= " OR ({$cargo}.codigo_cargo IS NOT NULL AND {$cargo}.codigo_cargo <> ''
+                          AND EXISTS (SELECT 1 FROM cargo_setores cs WHERE cs.cargo_id = {$cargo}.id AND cs.setor_id = {$setor}
+                                      AND cs.status = 'aprovado'))";
+        }
+        return "({$sql})";
+    }
+
+    /**
+     * Setores, dentre os informados, que NÃO têm matriz oficial do METADADOS — neles Admin/RH mantêm o fallback administrativo
+     * (qualquer Cargo oficial), mesmo que já exista vínculo complementar aprovado.
+     *
+     * @param int[] $setorIds
+     * @return int[]
+     */
+    public function setoresSemMatrizOficial(array $setorIds): array
+    {
+        $setorIds = array_values(array_unique(array_map('intval', $setorIds)));
+        if ($setorIds === []) {
+            return [];
+        }
+        $marcas = implode(',', array_fill(0, count($setorIds), '?'));
+        $stmt = $this->pdo->prepare(
+            "SELECT DISTINCT m.setor_id FROM cargo_setores_metadados m INNER JOIN cargos c ON c.id = m.cargo_id AND c.ativo = 1
+             WHERE m.setor_id IN ({$marcas})"
+        );
+        $stmt->execute($setorIds);
+
+        return array_values(array_diff($setorIds, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
+    }
+
+    /**
+     * Cargos ativos elegíveis para um Setor. Lista vazia = nenhum Cargo liberado para o Setor (a UI/backend devem tratar isso como
+     * bloqueio, nunca como "mostrar todos os Cargos").
      *
      * @return array<int, array{id:int, nome:string, salario_min:float, salario_max:float, requires_machine_description:bool}>
      */
     public function cargosPorSetor(int $setorId): array
     {
+        $elegivel = $this->sqlElegivel('c', '?');
         $stmt = $this->pdo->prepare(
             "SELECT c.id, c.nome, c.descricao_oficial,
                     COALESCE(fs.salario_min, 0) AS salario_min,
                     COALESCE(fs.salario_max, 0) AS salario_max
              FROM cargos c
              LEFT JOIN cargo_faixas_salariais fs ON fs.cargo_id = c.id AND fs.ativo = 1
-             WHERE c.ativo = 1
-               AND (
-                    EXISTS (SELECT 1 FROM cargo_setores_metadados csm WHERE csm.cargo_id = c.id AND csm.setor_id = ?)
-                    OR (c.codigo_cargo IS NOT NULL AND c.codigo_cargo <> ''
-                        AND EXISTS (SELECT 1 FROM cargo_setores cs WHERE cs.cargo_id = c.id AND cs.setor_id = ?))
-               )
+             WHERE c.ativo = 1 AND {$elegivel}
              ORDER BY COALESCE(NULLIF(c.descricao_oficial, ''), c.nome) ASC"
         );
-        $stmt->execute([$setorId, $setorId]);
+        $stmt->execute(array_fill(0, substr_count($elegivel, '?'), $setorId));
 
         return array_map(static function (array $row): array {
             $rotulo = trim((string)($row['descricao_oficial'] ?? '')) !== ''

@@ -11,14 +11,20 @@ let dados;
 test.beforeAll(() => { dados = JSON.parse(fixture('criar').trim().split(String.fromCharCode(10)).pop()); });
 test.afterAll(() => { fixture('limpar'); });
 
-test('Gestor com dois setores: cada setor oferece os cargos vinculados no cadastro', async ({ page }) => {
-  const erros = [];
-  page.on('pageerror', (e) => erros.push(e.message));
+const entrar = async (page, email) => {
+  await page.context().clearCookies();
   await page.goto('/admin/login', { waitUntil: 'domcontentloaded' });
-  await page.locator('input[name=email]').fill(dados.email);
+  await page.locator('input[name=email]').fill(email);
   await page.locator('input[name=password]').fill(dados.senha);
   await page.locator('button[type=submit]').click();
   await page.waitForURL((u) => !u.pathname.includes('/admin/login'), { timeout: 30000 });
+};
+
+test('Gestor vê só vínculos autorizados e passa a ver o pendente depois que o RH aprova', async ({ page }) => {
+  const erros = [];
+  page.on('pageerror', (e) => erros.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await entrar(page, dados.email);
   await page.goto('/admin/solicitacoes-vaga/nova');
 
   const setor = page.locator('select[name="setor_id"]');
@@ -31,5 +37,19 @@ test('Gestor com dois setores: cada setor oferece os cargos vinculados no cadast
   await expect(page.locator('select[name="cargo_id"]')).toHaveValue(String(dados.supervisor));
   await setor.selectOption(String(dados.setorB));
   await expect.poll(cargos).toEqual(ordenados(dados.supervisor, dados.soProspecta));
+
+  await entrar(page, dados.rhEmail);
+  await page.goto(`/admin/setores/editar/${dados.setorA}`);
+  const linha = page.locator(`[data-vinculo="${dados.pendente}"]`);
+  await expect(linha).toContainText('Pendente de revisão');
+  await linha.locator('input[type=checkbox]').check();
+  await page.getByRole('button', { name: 'Aprovar selecionados' }).click();
+  await expect(linha).toContainText('Autorizado pelo RH');
+  if (process.env.CAPTURA) await page.screenshot({ path: process.env.CAPTURA, fullPage: true });
+
+  await entrar(page, dados.email);
+  await page.goto('/admin/solicitacoes-vaga/nova');
+  await setor.selectOption(String(dados.setorA));
+  await expect.poll(cargos).toEqual(ordenados(dados.supervisor, dados.pendente));
   expect(erros).toEqual([]);
 });

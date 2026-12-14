@@ -10,6 +10,27 @@ Esta feature implementa a governança administrativa da pivot `cargo_setores` co
 - telas administrativas em `Cargos` e `Setores`
 - migration, seed idempotente e rollback
 
+## Autorização dos vínculos (2026-12-14) — prevalece sobre o restante deste documento
+
+`cargo_setores` não guarda só "quem está ligado a quem": cada par tem `status` (`pendente`, `aprovado`, `rejeitado`, `revogado`),
+`origem` (`legado`, `manual`) e a decisão (quem, quando), com histórico em `cargo_setores_historico`.
+
+- Só `aprovado` (ou o vínculo oficial do METADADOS) aparece na Solicitação de Vaga.
+- Tudo que existia antes, e todo `INSERT` sem status (cargas antigas, seeds), fica `pendente`/`legado`.
+- A rotina que copiava `colaboradores` para `cargo_setores` foi removida.
+- "Desvincular" não apaga: aprovado vira `revogado`, pendente vira `rejeitado`.
+- Vínculo oficial do METADADOS não é removível pelo Portal.
+
+### Implantação
+1. Aplicar `database/migrations/2026-12-14-cargo-setores-autorizacao.sql` **antes** de publicar o código.
+2. Publicar o código.
+3. Logo em seguida, o RH revisa os pendentes: até a aprovação, eles deixam de contar como matriz.
+
+### Revisão pelo RH
+`Cadastros > Setores`: a coluna Cargos mostra "N a revisar". Em `Editar`, marque os vínculos corretos e use **Aprovar selecionados**;
+use **Rejeitar** (com justificativa opcional) nos incorretos. A aprovação vale para o par Cargo × Setor, não para cada solicitação.
+Conferência: `database/diagnosticos/2026-12-14-auditoria-cargo-setor-solicitacao.sql` (somente leitura).
+
 ## Arquitetura
 
 - `app/repositories/CargoSetorRepository.php`

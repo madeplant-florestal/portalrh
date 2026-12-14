@@ -102,7 +102,8 @@ $aviso = $aviso ?? '';
 // Custo iniciais dependem deste mesmo Setor.
 $setorInicialId = $defaultSetorId ?: (count($setoresSolicitante) === 1 ? (int)$setoresSolicitante[0]['id'] : 0);
 $cargosDoSetorInicial = $solicitanteContexto['cargos_por_setor'][$setorInicialId] ?? [];
-$usaFallbackCargoInicial = $setorInicialId > 0 && $cargosDoSetorInicial === [] && $podeFallbackCargoAdministrativo;
+$usaFallbackCargoInicial = $setorInicialId > 0 && $podeFallbackCargoAdministrativo
+    && ($cargosDoSetorInicial === [] || in_array($setorInicialId, $solicitanteContexto['setores_sem_matriz_oficial'] ?? [], true));
 $cargosInicial = $usaFallbackCargoInicial ? $cargosFallbackAdministrativo : $cargosDoSetorInicial;
 
 $benefitCatalog = [];

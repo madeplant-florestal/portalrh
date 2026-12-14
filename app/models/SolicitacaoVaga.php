@@ -612,6 +612,7 @@ class SolicitacaoVaga
             'cargo_rotulo' => $ctx['cargo_rotulo'],
             'setores' => $setores,
             'cargos_por_setor' => $cargosPorSetor,
+            'setores_sem_matriz_oficial' => (new CargoSetorMetadadosRepository())->setoresSemMatrizOficial($setorIds),
             'centros_custo_by_setor' => $centrosPorSetor,
             'bloqueado_sem_setor' => $setores === [],
             'aprovador_nome' => $aprovadorNome,
@@ -1558,11 +1559,16 @@ class SolicitacaoVaga
      * oficial do catálogo (`codigo_cargo IS NOT NULL`, ativo) só para aquela solicitação; usuário
      * comum continua bloqueado com a mensagem de matriz incompleta. Nunca cria vínculo em
      * `cargo_setores_metadados` a partir da seleção manual do fallback.
+     *
+     * Regra vigente (P0 2026-12-14): a elegibilidade é a de CargoSetorMetadadosRepository::sqlElegivel(); Admin/RH mantêm o fallback
+     * em todo Setor sem matriz oficial do METADADOS, mesmo que já exista vínculo complementar aprovado.
      */
     private static function resolverCargoDaVaga(int $setorId, $cargoIdInformado, bool $atorPodeFallbackAdministrativo): int
     {
-        $cargosDoSetor = (new CargoSetorMetadadosRepository())->cargosPorSetor($setorId);
-        if ($cargosDoSetor !== []) {
+        $matriz = new CargoSetorMetadadosRepository();
+        $cargosDoSetor = $matriz->cargosPorSetor($setorId);
+        $usaFallback = $atorPodeFallbackAdministrativo && $matriz->setoresSemMatrizOficial([$setorId]) !== [];
+        if (!$usaFallback && $cargosDoSetor !== []) {
             $idsPermitidos = array_column($cargosDoSetor, 'id');
             $informado = self::nullableInt($cargoIdInformado);
             if ($informado === null || !in_array($informado, $idsPermitidos, true)) {
@@ -1617,13 +1623,6 @@ class SolicitacaoVaga
 
     private static function seedReferenceData(PDO $pdo): void
     {
-        $pdo->exec(
-            "INSERT IGNORE INTO cargo_setores (cargo_id, setor_id)
-             SELECT DISTINCT cargo_id, setor_id
-             FROM colaboradores
-             WHERE cargo_id IS NOT NULL AND setor_id IS NOT NULL"
-        );
-
         $totalCentros = (int)$pdo->query("SELECT COUNT(*) FROM centros_custo")->fetchColumn();
         if ($totalCentros === 0) {
             $setores = $pdo->query("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);

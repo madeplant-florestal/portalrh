@@ -65,7 +65,7 @@ class SetorRepository
         }
 
         // Cargos e Colaboradores vêm exclusivamente das fontes oficiais do METADADOS:
-        //   - cargo_setores_metadados (nunca cargo_setores, legado);
+        //   - Cargos: mesma regra da Solicitação de Vaga (METADADOS + complementares aprovados; pendente/legado não conta);
         //   - colaboradores_metadados, casado por codigo_setor (código opaco, comparação exata),
         //     contando PESSOAS distintas com contrato ativo (nunca contratos, nunca
         //     colaboradores.setor_id). Setor sem codigo_setor oficial nunca casa com nada — não
@@ -76,14 +76,18 @@ class SetorRepository
         // utf8mb4_general_ci — sem isso o JOIN falha com "Illegal mix of collations" no MariaDB.
         // Exclusão analítica GLOBAL: contrato excluído nunca conta como colaborador vinculado ao setor.
         $excluidosCm = ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id');
+        $elegivel = (new CargoSetorMetadadosRepository($this->pdo))->sqlElegivel('c', 's.id');
+        $pendentes = CargoSetorRepository::autorizacaoDisponivel($this->pdo)
+            ? "(SELECT COUNT(*) FROM cargo_setores cp WHERE cp.setor_id = s.id AND cp.status = 'pendente')"
+            : '0';
         $sql = "SELECT s.id, s.nome, s.slug, s.ativo, s.created_at, s.empresa_id,
                        e.nome AS empresa_nome,
                        e.ativo AS empresa_ativa,
-                       COUNT(DISTINCT csm.cargo_id) AS cargos_vinculados,
-                       COUNT(DISTINCT cm.codigo_pessoa) AS colaboradores_vinculados
+                       (SELECT COUNT(*) FROM cargos c WHERE c.ativo = 1 AND {$elegivel}) AS cargos_vinculados,
+                       COUNT(DISTINCT cm.codigo_pessoa) AS colaboradores_vinculados,
+                       {$pendentes} AS vinculos_pendentes
                 FROM setores s
                 LEFT JOIN empresas e ON e.id = s.empresa_id
-                LEFT JOIN cargo_setores_metadados csm ON csm.setor_id = s.id
                 LEFT JOIN colaboradores_metadados cm
                   ON cm.codigo_setor COLLATE utf8mb4_general_ci = s.codigo_setor COLLATE utf8mb4_general_ci
                  AND cm.ativo = 1
@@ -113,18 +117,20 @@ class SetorRepository
     {
         [$whereSql, $params] = $this->buildFilterSql($filters);
 
-        // Mesma fonte oficial de paginateAdmin() — ver comentário lá para o porquê de
-        // cargo_setores_metadados/colaboradores_metadados (nunca cargo_setores/colaboradores) e
-        // do COLLATE explícito no JOIN por codigo_setor.
+        // Mesmas fontes de paginateAdmin() — ver comentário lá para a regra de Cargos, o uso de
+        // colaboradores_metadados (nunca colaboradores) e o COLLATE explícito no JOIN por codigo_setor.
         // Exclusão analítica GLOBAL: contrato excluído nunca conta como colaborador vinculado ao setor.
         $excluidosCm = ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id');
+        $elegivel = (new CargoSetorMetadadosRepository($this->pdo))->sqlElegivel('c', 's.id');
+        $pendentes = CargoSetorRepository::autorizacaoDisponivel($this->pdo)
+            ? "(SELECT COUNT(*) FROM cargo_setores cp WHERE cp.setor_id = s.id AND cp.status = 'pendente')"
+            : '0';
         $sql = "SELECT s.id, s.nome, s.slug, s.ativo, s.created_at, s.empresa_id,
                        e.nome AS empresa_nome,
-                       COUNT(DISTINCT csm.cargo_id) AS cargos_vinculados,
+                       (SELECT COUNT(*) FROM cargos c WHERE c.ativo = 1 AND {$elegivel}) AS cargos_vinculados,
                        COUNT(DISTINCT cm.codigo_pessoa) AS colaboradores_vinculados
                 FROM setores s
                 LEFT JOIN empresas e ON e.id = s.empresa_id
-                LEFT JOIN cargo_setores_metadados csm ON csm.setor_id = s.id
                 LEFT JOIN colaboradores_metadados cm
                   ON cm.codigo_setor COLLATE utf8mb4_general_ci = s.codigo_setor COLLATE utf8mb4_general_ci
                  AND cm.ativo = 1

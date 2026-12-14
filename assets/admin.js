@@ -34,9 +34,11 @@ const resolveCargosParaSetor = (cargosPorSetor, setorId) => {
 // RHQUADROLOTCARGO vazia). Setor sem NENHUMA relação -> Admin/RH/supervisor master ATOR pode
 // escolher qualquer Cargo oficial do catálogo (nunca cria vínculo); usuário comum continua
 // bloqueado (podeFallback=false ou catálogo de fallback vazio).
-const resolveCargosComFallback = (cargosPorSetor, setorId, podeFallback, cargosFallback) => {
+const resolveCargosComFallback = (cargosPorSetor, setorId, podeFallback, cargosFallback, setoresSemMatriz) => {
   const doSetor = resolveCargosParaSetor(cargosPorSetor, setorId);
-  if (doSetor.length > 0) {
+  // Setor sem matriz oficial do METADADOS: quem tem fallback continua vendo o catálogo, mesmo com vínculo complementar aprovado.
+  const semMatriz = Array.isArray(setoresSemMatriz) && setoresSemMatriz.map(String).includes(String(setorId));
+  if (doSetor.length > 0 && !(podeFallback && semMatriz)) {
     return { cargos: doSetor, usaFallback: false };
   }
   const fallback = Array.isArray(cargosFallback) ? cargosFallback : [];
@@ -1049,7 +1051,7 @@ if (typeof module !== 'undefined' && module.exports) {
     // Admin/RH/supervisor master ATOR (nunca cria vínculo); usuário comum continua bloqueado.
     const renderCargoOptions = (setorId) => {
       if (!cargoSelect) return;
-      const resolvido = resolveCargosComFallback(contexto.cargos_por_setor, setorId, podeFallbackCargoAdministrativo, cargosFallbackAdministrativo);
+      const resolvido = resolveCargosComFallback(contexto.cargos_por_setor, setorId, podeFallbackCargoAdministrativo, cargosFallbackAdministrativo, contexto.setores_sem_matriz_oficial);
       cargosAtuais = resolvido.cargos;
       if (cargosAtuais.length === 0) {
         cargoSelect.innerHTML = '<option value="">Selecione</option>';

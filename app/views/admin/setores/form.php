@@ -1,5 +1,6 @@
 <?php
 require_once APP_PATH . '/views/partials/modulo-topo.php';
+require_once APP_PATH . '/views/partials/cargo-setor-vinculos.php';
 $isEditing = !empty($item['id']);
 $title = $isEditing ? 'Editar Setor' : 'Novo Setor';
 $nameValue = (string)($item['nome'] ?? '');
@@ -82,36 +83,17 @@ $currentEmpresaInativa = $isEditing
           <div class="flex items-center justify-between gap-3">
             <div>
               <h2 class="text-lg font-semibold text-text-primary">Cargos vinculados</h2>
-              <p class="text-sm text-text-secondary">Remova vínculos individualmente sem alterar o cadastro principal.</p>
+              <p class="text-sm text-text-secondary">Só vínculos oficiais do METADADOS ou autorizados pelo RH aparecem na Solicitação de Vaga.</p>
             </div>
-            <span class="rounded-full bg-surface-secondary px-3 py-1 text-xs font-semibold text-text-secondary"><?= count($linkedCargos) ?> vínculo(s)</span>
           </div>
-
-          <div class="mt-4 space-y-3">
-            <?php foreach ($linkedCargos as $cargo): ?>
-              <div class="flex flex-col gap-3 rounded-ds-md border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div class="font-semibold text-text-primary"><?= Security::e($cargo['nome']) ?></div>
-                  <div class="text-xs text-text-secondary">Slug: <?= Security::e($cargo['slug']) ?></div>
-                </div>
-                <form method="post" action="<?= $base ?>/admin/setores/<?= (int)$item['id'] ?>/cargos/<?= (int)$cargo['id'] ?>/desvincular" data-confirm-message="Remover este vínculo?">
-                  <input type="hidden" name="csrf" value="<?= Security::e($csrf ?? Security::csrfToken()) ?>">
-                  <button type="submit" class="inline-flex items-center justify-center rounded-ds-md border border-danger/30 bg-surface px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/10">
-                    Remover vínculo
-                  </button>
-                </form>
-              </div>
-            <?php endforeach; ?>
-            <?php if (empty($linkedCargos)): ?>
-              <div class="rounded-ds-md border border-dashed border-border bg-background px-4 py-5 text-sm text-text-secondary">
-                Nenhum cargo vinculado a este setor até o momento.
-              </div>
-            <?php endif; ?>
-          </div>
+          <?= ui_vinculos_cargo_setor($linkedCargos, $base . '/admin/setores/' . (int)$item['id'] . '/cargos', 'cargo_ids', (string)($csrf ?? Security::csrfToken())) ?>
         </div>
 
         <div class="rounded-ds-lg bg-surface p-6 shadow-sm ring-1 ring-border">
           <h2 class="text-lg font-semibold text-text-primary">Associar cargos</h2>
+          <?php if (array_key_exists('codigo_setor', $item) && trim((string)$item['codigo_setor']) === ''): ?>
+            <p class="mt-2 text-sm text-warning">Este setor não tem código oficial do METADADOS. Confirme que é o setor correto antes de autorizar cargos.</p>
+          <?php endif; ?>
           <p class="mt-1 text-sm text-text-secondary">Selecione um ou mais cargos disponíveis para este setor.</p>
 
           <form method="post" action="<?= $base ?>/admin/setores/<?= (int)$item['id'] ?>/cargos/vincular" class="mt-4 space-y-4">
@@ -130,6 +112,7 @@ $currentEmpresaInativa = $isEditing
             </button>
           </form>
         </div>
+        <?= ui_historico_cargo_setor($historicoVinculos ?? [], 'cargo_nome') ?>
       </div>
     <?php endif; ?>
   </div>

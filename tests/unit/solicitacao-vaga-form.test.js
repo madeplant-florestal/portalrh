@@ -171,6 +171,18 @@ assert.deepEqual(
   'troca de Setor (2): Setor com matriz -> matriz prevalece, cargo anterior (fallback) não vaza'
 );
 
+// Vínculo complementar aprovado em Setor sem matriz oficial: Admin/RH mantêm o catálogo; quem não tem fallback vê só o autorizado.
+assert.deepEqual(
+  resolveCargosComFallback(cargosPorSetor, '4', true, cargosFallback, [4]),
+  { cargos: cargosFallback, usaFallback: true },
+  'setor sem matriz oficial: Admin/RH continuam com o catálogo'
+);
+assert.deepEqual(
+  resolveCargosComFallback(cargosPorSetor, '4', false, cargosFallback, [4]),
+  { cargos: cargosPorSetor['4'], usaFallback: false },
+  'setor sem matriz oficial: Gestor vê só o autorizado'
+);
+
 // ---------------------------------------------------------------------------
 // Correção DEFINITIVA (2026-09-14): as tentativas anteriores de reconciliar duas fontes de estado
 // (contexto embutido no payload inicial x valor do <select>) via `DOMContentLoaded`, `pageshow` e

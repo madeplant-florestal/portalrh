@@ -73,15 +73,18 @@ try {
     if (!$service->desvincularCargoSetor($cargoId, $setorId)) {
         throw new RuntimeException('A exclusão do vínculo retornou falso inesperadamente.');
     }
-    $createdLink = null;
 
-    if ($repository->relationshipExists($cargoId, $setorId)) {
-        throw new RuntimeException('O vínculo deveria ter sido removido ao final do teste.');
+    $status = $pdo->prepare('SELECT status FROM cargo_setores WHERE cargo_id = ? AND setor_id = ?');
+    $status->execute([$cargoId, $setorId]);
+    if ($status->fetchColumn() !== 'revogado') {
+        throw new RuntimeException('O vínculo deveria permanecer registrado como revogado.');
     }
+    $createdLink = [$cargoId, $setorId];
 
     echo "CARGO_SETOR_FLOW_OK\n";
 } finally {
     if ($createdLink) {
         $pdo->prepare('DELETE FROM cargo_setores WHERE cargo_id = ? AND setor_id = ?')->execute($createdLink);
+        $pdo->prepare('DELETE FROM cargo_setores_historico WHERE cargo_id = ? AND setor_id = ?')->execute($createdLink);
     }
 }

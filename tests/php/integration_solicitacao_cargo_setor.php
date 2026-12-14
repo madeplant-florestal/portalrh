@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Integração — P0 (2026-12-14): cargo vinculado ao Setor no cadastro de Cargos não aparecia na Solicitação de Vaga.
- * O vínculo é criado pelo MESMO serviço da tela (CargoSetorService) e conferido nos endpoints reais. Fixtures ZZCS, limpos no fim.
+ * Integração — P0 (2026-12-14): matriz Cargo x Setor. Só libera solicitação o vínculo oficial (METADADOS) ou o complementar APROVADO pelo
+ * RH/Admin; legado, rejeitado e revogado não. Vínculos criados pelo MESMO serviço da tela e conferidos nos endpoints reais. Fixtures ZZCS.
  */
 
 require __DIR__ . '/../../app/core/bootstrap.php';
@@ -10,8 +10,8 @@ require __DIR__ . '/../../app/core/bootstrap.php';
 SchemaManager::ensure();
 SolicitacaoVaga::ensureSchema();
 $pdo = Database::conn();
-if (!Autoridade::gestorDisponivel() || !Authorization::schemaSuportaHeranca()) {
-    echo "SKIP integration_solicitacao_cargo_setor (perfil gestor ou migration 2026-12-11 indisponível)\n";
+if (!Autoridade::gestorDisponivel() || !Authorization::schemaSuportaHeranca() || !CargoSetorRepository::autorizacaoDisponivel()) {
+    echo "SKIP integration_solicitacao_cargo_setor (perfil gestor ou migrations 2026-12-11/2026-12-14 indisponíveis)\n";
     exit(0);
 }
 $falhas = [];
@@ -153,9 +153,93 @@ try {
         $check($s === 200, "{$role}: formulário abre");
     }
 
-    echo "3. Desvincular no cadastro reflete na hora\n";
-    $servico->desvincularCargoSetor($supervisor, $manutencao);
-    $check(!in_array($supervisor, $ids($g1, $manutencao), true), 'cargo desvinculado sai da lista');
+    echo "3. Vínculos legados (planilha/rotina antiga) não liberam nada\n";
+    $contabilidade = $setor('CONTABILIDADE');
+    $contador = $cargo('CONTADOR');
+    $motorista = $cargo('MOTORISTA DE CARRETA');
+    $soldador = $cargo('SOLDADOR');
+    $legadoInsert = $pdo->prepare('INSERT IGNORE INTO cargo_setores (cargo_id, setor_id) VALUES (?, ?)'); // exatamente como as cargas antigas
+    foreach ([$contador, $motorista, $soldador] as $c) {
+        $legadoInsert->execute([$c, $contabilidade]);
+    }
+    $gc = $gestorDe('gc', [$contabilidade]);
+    $gn = $gestorDe('gn', []);
+    $statusDe = static function (int $c, int $s) use ($pdo): ?string {
+        $st = $pdo->prepare('SELECT status FROM cargo_setores WHERE cargo_id = ? AND setor_id = ?');
+        $st->execute([$c, $s]);
+        $v = $st->fetchColumn();
+        return $v === false ? null : (string)$v;
+    };
+    $prontoComCargos = static fn(int $u): bool => array_column(GestorProntidaoService::avaliar(User::findById($u)), 'ok', 'chave')['cargos'];
+    $check($statusDe($motorista, $contabilidade) === 'pendente', 'INSERT sem decisão fica pendente');
+    $check($ids($gc, $contabilidade) === [], 'CASO CONTABILIDADE: nenhum cargo legado é oferecido');
+    $check(!$prontoComCargos($gc), 'checklist de prontidão não conta vínculo pendente');
+    $http($gc, 'gestor', 'AdminSolicitacoesVagaController', 'store', $payload($contabilidade, $motorista));
+    $check($total($gc) === 0, 'POST com cargo de vínculo pendente é recusado');
+    $servico->vincularCargosAoSetor($contabilidade, [$contador], $rh);
+    $check($ids($gc, $contabilidade) === [$contador], 'aprovar um vínculo libera só ele');
+    $check($prontoComCargos($gc), 'checklist passa a contar o vínculo aprovado');
+    $check($ids($gn, $contabilidade) === [] && !$prontoComCargos($gn), 'Gestor sem setor gerenciado não recebe cargos');
+
+    echo "4. Rejeição, revogação e reimportação\n";
+    $servico->desvincularCargoSetor($motorista, $contabilidade, $rh, 'vínculo da planilha antiga');
+    $servico->desvincularCargoSetor($supervisor, $manutencao, $rh);
+    $check($statusDe($motorista, $contabilidade) === 'rejeitado' && $statusDe($supervisor, $manutencao) === 'revogado', 'pendente vira rejeitado; aprovado vira revogado; a linha permanece');
+    $check(!in_array($supervisor, $ids($g1, $manutencao), true) && !in_array($motorista, $ids($gc, $contabilidade), true), 'rejeitado e revogado não são oferecidos');
+    $antes = $total($g1);
+    $http($g1, 'gestor', 'AdminSolicitacoesVagaController', 'store', $payload($manutencao, $supervisor));
+    $check($total($g1) === $antes, 'POST com vínculo revogado é recusado');
+    // reimportação: repete as cargas antigas e a rotina de schema, com um colaborador legado no par
+    $legadoInsert->execute([$motorista, $contabilidade]);
+    $legadoInsert->execute([$supervisor, $manutencao]);
+    $pdo->prepare("INSERT INTO colaboradores (nome, slug, setor_id, cargo_id, ativo) VALUES (?, ?, ?, ?, 1)")->execute(["ZZCS COLAB {$mk}", "{$mk}-colab", $alheio, $simples]);
+    $criados['colaboradores'][] = (int)$pdo->lastInsertId();
+    SolicitacaoVaga::ensureSchema();
+    $check($statusDe($motorista, $contabilidade) === 'rejeitado' && $statusDe($supervisor, $manutencao) === 'revogado', 'reimportar não reativa decisão do RH');
+    $check($statusDe($simples, $alheio) === null, 'a rotina de colaboradores legados não cria mais vínculo');
+    $servico->vincularCargoSetor($supervisor, $manutencao, $rh);
+    $check(in_array($supervisor, $ids($g1, $manutencao), true), 'RH pode reaprovar');
+    $st = $pdo->prepare('SELECT acao, status_anterior, status_novo, usuario_id, justificativa FROM cargo_setores_historico WHERE cargo_id = ? AND setor_id = ? ORDER BY id');
+    $st->execute([$motorista, $contabilidade]);
+    $h = $st->fetchAll(PDO::FETCH_ASSOC);
+    $check(count($h) === 1 && $h[0]['acao'] === 'rejeitar' && $h[0]['status_anterior'] === 'pendente' && (int)$h[0]['usuario_id'] === $rh && $h[0]['justificativa'] === 'vínculo da planilha antiga', 'histórico: ação, estados, responsável e justificativa');
+
+    echo "5. Admin/RH e telas administrativas\n";
+    $semOficial = (new CargoSetorMetadadosRepository())->setoresSemMatrizOficial([$contabilidade, $prospecta]);
+    $check($semOficial === [$contabilidade], 'setor só com vínculo complementar conta como sem matriz oficial');
+    $http($admin, 'admin', 'AdminSolicitacoesVagaController', 'store', $payload($contabilidade, $soldador) + ['solicitante_usuario_id' => (string)$gc]);
+    $check($total($gc) === 1, 'Admin mantém o fallback (cargo oficial qualquer) em setor sem matriz do METADADOS');
+    $http($admin, 'admin', 'AdminSolicitacoesVagaController', 'store', $payload($prospecta, $soldador) + ['solicitante_usuario_id' => (string)$g2]);
+    $check($total($g2) === 1, 'em setor com matriz oficial, Admin continua restrito a ela');
+    $antes = $total($gc);
+    $http($gc, 'gestor', 'AdminSolicitacoesVagaController', 'store', $payload($contabilidade, $soldador));
+    $check($total($gc) === $antes, 'o fallback não vale para o Gestor');
+    [$s, $html] = $http($rh, 'rh', 'AdminSetoresController', 'edit', [], [(string)$contabilidade]);
+    $check($s === 200 && str_contains($html, 'Pendente de revisão') && str_contains($html, 'Rejeitado') && str_contains($html, 'Autorizado pelo RH') && str_contains($html, '1 liberado(s) na solicitação · 1 pendente(s)'), 'tela do Setor mostra situação e total liberado pela mesma regra');
+    $check(str_contains($html, "/admin/setores/{$contabilidade}/cargos/vincular") && str_contains($html, "/admin/setores/{$contabilidade}/cargos/{$contador}/desvincular") && str_contains($html, 'name="cargo_ids[]"'), 'ações e campos dos vínculos preservados (agora no partial)');
+    [$s, $html] = $http($rh, 'rh', 'AdminCargosController', 'edit', [], [(string)$supervisor]);
+    $check($s === 200 && str_contains($html, 'Autorizado pelo RH') && str_contains($html, 'Histórico de decisões'), 'tela do Cargo mostra situação e histórico');
+    $lista = (new SetorRepository())->paginateAdmin(['q' => $mk], 1, 50)['items'];
+    $porId = array_column($lista, null, 'id');
+    $check((int)($porId[$contabilidade]['cargos_vinculados'] ?? -1) === 1 && (int)($porId[$contabilidade]['vinculos_pendentes'] ?? -1) === 1, 'lista de Setores: contador pela mesma regra e pendências a revisar');
+    $decidir = static function (int $u, string $role, array $post) use ($http, $contabilidade): void {
+        $http($u, $role, 'AdminCargoSetoresController', 'storeBySetor', $post, [(string)$contabilidade]);
+    };
+    $decidir($gc, 'gestor', ['cargo_ids' => [$soldador]]);
+    $check($statusDe($soldador, $contabilidade) === 'pendente', 'Gestor não aprova vínculo (mesmo com CSRF válido)');
+    $decidir($rh, 'rh', ['cargo_ids' => [$soldador], 'csrf' => 'invalido']);
+    $check($statusDe($soldador, $contabilidade) === 'pendente', 'CSRF inválido não aprova');
+    $decidir($rh, 'rh', ['cargo_ids' => [$soldador]]);
+    $check($statusDe($soldador, $contabilidade) === 'aprovado', 'RH aprova pela tela');
+
+    echo "6. Aprovação da solicitação\n";
+    $st = $pdo->prepare('SELECT id FROM solicitacoes_vaga WHERE solicitante_usuario_id = ? ORDER BY id LIMIT 1');
+    $st->execute([$g1]);
+    $solId = (int)$st->fetchColumn();
+    $http($rh, 'rh', 'AdminSolicitacoesVagaController', 'approveLeader', ['decision' => 'aprovado'], [(string)$solId]);
+    $st = $pdo->prepare('SELECT status_fluxo FROM solicitacoes_vaga WHERE id = ?');
+    $st->execute([$solId]);
+    $check($st->fetchColumn() === 'pendente_rh', 'líder aprova e a solicitação segue para o RH');
 
     if ($falhas !== []) {
         throw new RuntimeException(count($falhas) . ' verificação(ões) falharam.');
@@ -176,6 +260,12 @@ try {
         }
         $pdo->prepare('DELETE FROM auditoria_usuarios WHERE target_usuario_id = ? OR actor_usuario_id = ?')->execute([$u, $u]);
         $pdo->prepare('UPDATE usuarios SET aprovador_usuario_id = NULL WHERE aprovador_usuario_id = ?')->execute([$u]);
+    }
+    foreach ($criados['colaboradores'] ?? [] as $id) {
+        $pdo->prepare('DELETE FROM colaboradores WHERE id = ?')->execute([$id]);
+    }
+    foreach ($criados['setores'] as $id) {
+        $pdo->prepare('DELETE FROM cargo_setores_historico WHERE setor_id = ?')->execute([$id]);
     }
     foreach (['usuarios', 'cargos', 'setores'] as $t) {
         foreach ($criados[$t] as $id) {

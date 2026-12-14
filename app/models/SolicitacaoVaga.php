@@ -1257,9 +1257,9 @@ class SolicitacaoVaga
         $setorId = self::resolverSetorSolicitacao($solicitanteUsuarioId, $input['setor_id'] ?? null);
         self::exigirSetorDoGestor($actorUserId, $setorId);
 
-        // Cargo da vaga: matriz OFICIAL Cargo x Setor (`cargo_setores_metadados`, espelho técnico
-        // do METADADOS) — "Setor selecionado -> lista/valida SOMENTE os Cargos oficialmente
-        // vinculados àquele Setor". Nunca consulta a tabela legada `cargo_setores`. O Cargo do
+        // Cargo da vaga: matriz Cargo x Setor (METADADOS + vínculos do cadastro de Cargos, ver
+        // CargoSetorMetadadosRepository) — "Setor selecionado -> lista/valida SOMENTE os Cargos
+        // vinculados àquele Setor". O Cargo do
         // solicitante (contexto organizacional dele) é só informativo — nunca define o Cargo da
         // vaga. Fallback administrativo (§3 da correção 2026-09-14): quando o Setor ainda não tem
         // NENHUMA relação na matriz (METADADOS incompleto, ex.: MANUTENÇÃO), Admin/RH/supervisor
@@ -1542,9 +1542,9 @@ class SolicitacaoVaga
 
 
     /**
-     * Cargo da vaga a partir da matriz OFICIAL Cargo x Setor (`cargo_setores_metadados`, espelho
-     * técnico do METADADOS — nunca a tabela legada `cargo_setores`). "Setor selecionado -> lista
-     * SOMENTE os Cargos oficialmente vinculados àquele Setor."
+     * Cargo da vaga a partir da matriz Cargo x Setor (METADADOS + cadastro de Cargos, ver
+     * CargoSetorMetadadosRepository). "Setor selecionado -> lista SOMENTE os Cargos vinculados
+     * àquele Setor."
      *
      * Fallback administrativo (correção 2026-09-14, §3): ausência de relação na matriz não
      * significa incompatibilidade — só que o METADADOS/a sincronização do Portal ainda não tem a

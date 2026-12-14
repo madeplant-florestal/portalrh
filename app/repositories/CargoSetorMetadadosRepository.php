@@ -1,17 +1,12 @@
 <?php
 
 /**
- * Matriz OFICIAL Cargo x Setor da Solicitação de Vaga — espelho técnico do METADADOS
- * (`cargo_setores_metadados`), não um cadastro manual do Portal. Sem CRUD: RH/Admin não editam
- * esta relação pelo Portal — se faltar vínculo, a correção é na fonte oficial (METADADOS).
- *
- * Fonte, por prioridade (nunca misturadas — ver migration 2026-09-14-cargo-setores-metadados.sql):
- *   1. RHQUADROLOTCARGO (METADADOS), quando estiver populada;
- *   2. combinações distintas do histórico completo de RHCONTRATOS, enquanto RHQUADROLOTCARGO
- *      estiver vazia (carga inicial desta sprint).
- *
- * Deliberadamente independente da tabela LEGADA `cargo_setores` (importação manual anterior à
- * integração oficial) — esta classe nunca lê nem escreve nela.
+ * Matriz Cargo x Setor usada pela Solicitação de Vaga. Um vínculo vale se existir em QUALQUER das duas origens (correção P0 2026-12-14):
+ *   - `cargo_setores_metadados`: espelho técnico do METADADOS (hoje derivado do histórico de RHCONTRATOS), sem CRUD no Portal;
+ *   - `cargo_setores`: vínculos mantidos pelo RH/Admin nas telas de Cargos e de Setores — só para Cargos OFICIAIS
+ *     (com `codigo_cargo`), para não reintroduzir os cargos legados duplicados.
+ * Nada é copiado entre as tabelas: a união é feita na consulta. Antes desta correção só a primeira era lida, e o vínculo feito
+ * na tela não aparecia na solicitação. As escritas desta classe continuam restritas a `cargo_setores_metadados`.
  *
  * Mesma geração de CatalogoMetadadosRepository: construtor `?PDO`, 100% prepared statements.
  */
@@ -25,8 +20,8 @@ class CargoSetorMetadadosRepository
     }
 
     /**
-     * Cargos oficiais ativos vinculados a um Setor na matriz. Lista vazia = nenhum Cargo oficial
-     * associado àquele Setor no METADADOS (a UI/backend devem tratar isso como bloqueio, nunca
+     * Cargos ativos vinculados a um Setor (METADADOS ou cadastro de Cargos). Lista vazia = nenhum Cargo
+     * associado àquele Setor (a UI/backend devem tratar isso como bloqueio, nunca
      * como "mostrar todos os Cargos").
      *
      * @return array<int, array{id:int, nome:string, salario_min:float, salario_max:float, requires_machine_description:bool}>
@@ -37,13 +32,17 @@ class CargoSetorMetadadosRepository
             "SELECT c.id, c.nome, c.descricao_oficial,
                     COALESCE(fs.salario_min, 0) AS salario_min,
                     COALESCE(fs.salario_max, 0) AS salario_max
-             FROM cargo_setores_metadados csm
-             INNER JOIN cargos c ON c.id = csm.cargo_id
+             FROM cargos c
              LEFT JOIN cargo_faixas_salariais fs ON fs.cargo_id = c.id AND fs.ativo = 1
-             WHERE csm.setor_id = ? AND c.ativo = 1
+             WHERE c.ativo = 1
+               AND (
+                    EXISTS (SELECT 1 FROM cargo_setores_metadados csm WHERE csm.cargo_id = c.id AND csm.setor_id = ?)
+                    OR (c.codigo_cargo IS NOT NULL AND c.codigo_cargo <> ''
+                        AND EXISTS (SELECT 1 FROM cargo_setores cs WHERE cs.cargo_id = c.id AND cs.setor_id = ?))
+               )
              ORDER BY COALESCE(NULLIF(c.descricao_oficial, ''), c.nome) ASC"
         );
-        $stmt->execute([$setorId]);
+        $stmt->execute([$setorId, $setorId]);
 
         return array_map(static function (array $row): array {
             $rotulo = trim((string)($row['descricao_oficial'] ?? '')) !== ''
@@ -75,7 +74,7 @@ class CargoSetorMetadadosRepository
         return $mapa;
     }
 
-    /** Validação de backend: o par (Cargo, Setor) existe na matriz oficial? */
+    /** O par (Cargo, Setor) já está no espelho do METADADOS? Usado pela materialização — não considera o cadastro manual. */
     public function existeVinculo(int $cargoId, int $setorId): bool
     {
         $stmt = $this->pdo->prepare(

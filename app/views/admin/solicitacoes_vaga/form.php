@@ -9,10 +9,9 @@ $beneficiosByCargo = $dependencies['beneficios_by_cargo'] ?? [];
 $jornadasTrabalho = $dependencies['jornadas_trabalho'] ?? [];
 $schoolOptions = $dependencies['escolaridades'] ?? [];
 
-// Matriz oficial Cargo x Setor (`cargo_setores_metadados`, espelho técnico do METADADOS):
-// "Setor selecionado -> lista SOMENTE os Cargos oficialmente vinculados àquele Setor." Setor vem
-// do CONTEXTO DO SOLICITANTE (usuario_setores), nunca de uma lista global. A tabela legada
-// `cargo_setores` NÃO participa deste fluxo.
+// Matriz Cargo x Setor (espelho do METADADOS + vínculos do cadastro de Cargos — ver CargoSetorMetadadosRepository):
+// "Setor selecionado -> lista SOMENTE os Cargos vinculados àquele Setor." Os Setores vêm do CONTEXTO DO SOLICITANTE
+// (Gestor: Setores gerenciados; demais: Setor de atuação), nunca de uma lista global.
 $podeEscolherSolicitante = !empty($dependencies['pode_escolher_solicitante']);
 $elegiveisSolicitantes = $dependencies['elegiveis_solicitantes'] ?? [];
 $solicitanteContexto = $dependencies['solicitante_contexto'] ?? [
@@ -236,7 +235,7 @@ $payload = [
                 <option value="<?= (int)$cargo['id'] ?>" <?= (int)($form['cargo_id'] ?? 0) === (int)$cargo['id'] ? 'selected' : '' ?>><?= Security::e($cargo['nome']) ?></option>
               <?php endforeach; ?>
             </select>
-            <p class="mt-1 text-xs text-text-secondary">Somente Cargos oficialmente vinculados ao Setor selecionado (matriz do METADADOS). O Cargo do solicitante é só contexto — não define o Cargo da vaga.</p>
+            <p class="mt-1 text-xs text-text-secondary">Somente Cargos vinculados ao Setor selecionado (matriz Cargo × Setor). O Cargo do solicitante é só contexto — não define o Cargo da vaga.</p>
             <p id="solicitacao-cargo-faixa" class="mt-1 text-xs text-text-secondary" data-solicitacao-faixa-label="1" aria-live="polite"></p>
           </div>
           <?php if (!$isShow): ?>

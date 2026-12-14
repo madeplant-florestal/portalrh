@@ -23,7 +23,8 @@
  * tratava Cargo como catálogo GLOBAL independente do Setor; essa regra foi REVERTIDA. A regra
  * vigente é "Setor selecionado -> lista/valida SOMENTE os Cargos oficialmente vinculados àquele
  * Setor na matriz `cargo_setores_metadados`" (espelho técnico do METADADOS, nunca a tabela legada
- * `cargo_setores`). Os itens abaixo travam essa regra explicitamente:
+ * `cargo_setores`). Desde a P0 2026-12-14 o cadastro de Cargos (`cargo_setores`) TAMBÉM vale para Cargos oficiais — ver
+ * integration_solicitacao_cargo_setor.php. Os itens abaixo travam essa regra explicitamente:
  *   M1 a matriz não tem NENHUMA linha herdada da tabela legada cargo_setores (fontes independentes)
  *   M2 cada Setor lista exatamente os Cargos vinculados a ele na matriz — nem mais, nem menos
  *   M3 um Cargo vinculado a outro Setor é rejeitado pelo backend (cross-Setor)

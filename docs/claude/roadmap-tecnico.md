@@ -147,6 +147,10 @@ em vez de `usuario_colaboradores`/`cargo_setores`:
   `validateForSubmission()`; `SolicitacaoVaga::cargoBelongsToSetor()`/`setorHasAvailableCargos()`
   foram apagados). A tabela/feature `cargo_setores` continua existindo para outros usos
   (`AdminCargoSetoresController`), só deixou de ser consultada aqui.
+  **Regra vigente (P0 2026-12-14, substitui o item acima):** os Cargos da Solicitação dependem do Setor e vêm da união de
+  `cargo_setores_metadados` (espelho do METADADOS) com `cargo_setores` (cadastro de Cargos/Setores do Portal, só Cargo ativo
+  com `codigo_cargo`), em `CargoSetorMetadadosRepository::cargosPorSetor()`. Motivo: o vínculo feito pelo RH na tela não aparecia
+  na solicitação. Nada é copiado entre as tabelas. Auditoria: `database/diagnosticos/2026-12-14-auditoria-cargo-setor-solicitacao.sql`.
 - **Centro de Custo**: `solicitacoes_vaga.centro_custo_id` ficou `NULL`-ável (migration
   `2026-09-11-solicitacoes-vaga-centro-custo-opcional.sql`, dev only). Depende só do Setor
   resolvido (`resolverCentroCusto()`): Setor sem Centro de Custo cadastrado → `NULL` aceito sem

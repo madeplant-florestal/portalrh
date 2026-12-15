@@ -48,8 +48,9 @@ $secaoDivisor = static function (string $rotulo) use ($pa): string {
         . '</div>';
 };
 
-$estadoVazio = static function (string $mensagem, string $icone = 'users'): string {
-    return '<div class="mt-3 flex flex-col items-center justify-center gap-2 rounded-ds-md border border-dashed border-border bg-background py-7 text-center">'
+$estadoVazio = static function (string $mensagem, string $icone = 'users', bool $preencher = false): string {
+    // $preencher: dentro de um card flex-col, ocupa a altura restante e centraliza o conteúdo na vertical.
+    return '<div class="mt-3 flex flex-col items-center justify-center gap-2 rounded-ds-md border border-dashed border-border bg-background py-7 text-center' . ($preencher ? ' flex-1' : '') . '">'
         . '<svg class="h-7 w-7 text-text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor">' . dashboard_icon($icone) . '</svg>'
         . '<p class="max-w-[220px] text-[12px] text-text-secondary">' . Security::e($mensagem) . '</p>'
         . '</div>';
@@ -346,135 +347,13 @@ $estadoLinksAba = array_filter([
     $rotuloCompetencia = $competenciaTurnover ?? 'período';
   ?>
 
-  <!-- B — Gráficos principais -->
-  <section class="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting lg:col-span-2">
-      <h2 class="text-ds-h3 text-text-primary">Evolução Mensal do Turnover</h2>
-      <p class="text-[11px] text-text-secondary">Período selecionado × comparativo, por mês</p>
-      <div class="mt-2">
-        <?= dashboard_chart_legend([
-            ['label' => 'Período selecionado', 'color' => $pa['brand500']],
-            ['label' => 'Comparativo', 'color' => $pa['brand200']],
-        ]) ?>
-      </div>
-      <div class="mt-1">
-        <?= dashboard_multi_line_chart($labelsEvolucao, [
-            ['label' => 'Período selecionado', 'color' => $pa['brand500'], 'values' => $taxaAtual, 'extra' => $extraAtual],
-            ['label' => 'Comparativo', 'color' => $pa['brand200'], 'values' => $taxaComp, 'extra' => $extraComp],
-        ], '%', 1, 'Evolução mensal do turnover, período selecionado comparado ao comparativo') ?>
-      </div>
-    </article>
-
-    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-composicao>
-      <h2 class="text-ds-h3 text-text-primary">Composição dos Desligamentos</h2>
-      <p class="text-[11px] text-text-secondary">
-        <?= $competenciaTurnover !== null ? 'Competência ' . Security::e($competenciaTurnover) . ' (a mesma do Turnover Geral)' : 'Período selecionado (o mesmo do Turnover Geral)' ?>
-        · <?= $fmtN($totalDeslCompetencia) ?> desligamento(s) · <?= $fmtN($turnoverCard['ativos_periodo']) ?> colaboradores <?= $mesMaisRecente ? 'no mês' : 'no período' ?>
-      </p>
-      <?php if ($totalDeslCompetencia === 0): ?>
-        <?= $estadoVazio('Sem desligamentos em ' . $rotuloCompetencia . '.', 'exit') ?>
-      <?php else: ?>
-        <?php
-          $segmentosRosca = [];
-          if ($tv['eventos'] > 0) { $segmentosRosca[] = ['label' => 'Voluntário', 'value' => $tv['participacao_desligamentos'], 'color' => $pa['brand500']]; }
-          if ($ti['eventos'] > 0) { $segmentosRosca[] = ['label' => 'Involuntário', 'value' => $ti['participacao_desligamentos'], 'color' => $pa['brand200']]; }
-          if ($to['eventos'] > 0) { $segmentosRosca[] = ['label' => 'Outros', 'value' => $to['participacao_desligamentos'], 'color' => $pa['inkSoft']]; }
-        ?>
-        <div class="mt-3 flex flex-1 flex-wrap items-center justify-center gap-5">
-          <div class="pa-rosca"><?= dashboard_donut($segmentosRosca, 104, 15) ?></div>
-          <ul class="space-y-2 text-sm text-text-primary">
-            <li class="flex items-center gap-2"><span class="inline-block h-2.5 w-2.5 flex-shrink-0 rounded-full" style="background:<?= Security::e($pa['brand500']) ?>"></span><span><strong><?= number_format($tv['participacao_desligamentos'], 0, ',', '.') ?>%</strong> · <?= (int)$tv['eventos'] ?> Voluntário</span></li>
-            <li class="flex items-center gap-2"><span class="inline-block h-2.5 w-2.5 flex-shrink-0 rounded-full" style="background:<?= Security::e($pa['brand200']) ?>"></span><span><strong><?= number_format($ti['participacao_desligamentos'], 0, ',', '.') ?>%</strong> · <?= (int)$ti['eventos'] ?> Involuntário</span></li>
-            <?php if ($to['eventos'] > 0): ?>
-              <li class="flex items-center gap-2"><span class="inline-block h-2.5 w-2.5 flex-shrink-0 rounded-full" style="background:<?= Security::e($pa['inkSoft']) ?>"></span><span><strong><?= number_format($to['participacao_desligamentos'], 0, ',', '.') ?>%</strong> · <?= (int)$to['eventos'] ?> Outros</span></li>
-            <?php endif; ?>
-          </ul>
-        </div>
-      <?php endif; ?>
-    </article>
-
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting lg:col-span-2">
-      <h2 class="text-ds-h3 text-text-primary">Admissões × Desligamentos</h2>
-      <p class="text-[11px] text-text-secondary">Contratos por mês, no período selecionado<?= isset($abas['colaboradores']) ? ' · clique numa barra para ver a listagem daquele mês' : '' ?></p>
-      <div class="mt-2">
-        <?= dashboard_chart_legend([
-            ['label' => 'Admissões', 'color' => $pa['brand500']],
-            ['label' => 'Desligamentos', 'color' => $pa['brand200']],
-        ]) ?>
-      </div>
-      <div class="mt-1">
-        <?= dashboard_grouped_columns(array_column($serieAtual, 'label'), [
-            ['label' => 'Admissões', 'color' => $pa['brand500'], 'values' => array_column($serieAtual, 'admissoes')],
-            ['label' => 'Desligamentos', 'color' => $pa['brand200'], 'values' => array_column($serieAtual, 'desligamentos')],
-        ], 'Admissões e desligamentos por mês no período selecionado', ['clique_serie' => $cliqueSerieAdmDesl]) ?>
-      </div>
-    </article>
-
-    <?php
-      // C — Pontos de atenção: no máximo 4, SÓ com valores que o painel já entrega (nenhuma consulta, nenhum cálculo de
-      // negócio, nenhuma meta/tendência/juízo). Item sem dado suficiente é omitido.
-      $pontosAtencao = [];
-      $setoresIdentificados = array_values(array_filter($painel['turnover']['por_setor'], static fn(array $s): bool => $s['codigo'] !== ''));
-      if ($setoresIdentificados !== [] && (float)$setoresIdentificados[0]['taxa'] > 0) { // lista já vem ordenada pela taxa
-          $topo = $setoresIdentificados[0];
-          $empatados = count(array_filter($setoresIdentificados, static fn(array $s): bool => (float)$s['taxa'] === (float)$topo['taxa'])) - 1;
-          $pontosAtencao[] = [
-              'titulo' => $topo['label'] . ': maior turnover entre os setores identificados',
-              'texto' => $fmtPct1($topo['taxa']) . ' · ' . $fmtN($topo['desligamentos']) . ' desligamento(s) de ' . $fmtN($topo['ativos_periodo']) . ' colaboradores no período'
-                  . ($empatados > 0 ? ' · mesma taxa em mais ' . $empatados . ' setor(es)' : ''),
-              'aba' => 'turnover',
-          ];
-      }
-      foreach ($painel['turnover']['por_setor'] as $s) {
-          if ($s['codigo'] === '' && (int)$s['ativos_periodo'] > 0) {
-              $pontosAtencao[] = [
-                  'titulo' => $fmtN($s['ativos_periodo']) . ' colaboradores no período sem setor informado',
-                  'texto' => 'Aparecem como "Setor não informado" nos indicadores por setor · turnover do grupo: ' . $fmtPct1($s['taxa']),
-                  'aba' => 'turnover',
-              ];
-          }
-      }
-      $edPonto = $painel['entrevista_desligamento']['executivo'];
-      if ((int)$edPonto['geradas'] > 0) {
-          $pontosAtencao[] = [
-              'titulo' => $fmtN($edPonto['respondidas']) . ' de ' . $fmtN($edPonto['geradas']) . ' entrevistas de desligamento respondidas',
-              'texto' => $edPonto['taxa_resposta'] === null ? 'Taxa de resposta sem base' : 'Taxa de resposta: ' . number_format($edPonto['taxa_resposta'], 1, ',', '.') . '% · consolidado de todas as unidades',
-              'aba' => 'turnover',
-          ];
-      }
-      $recPonto = $painel['recrutamento'];
-      if ($recPonto['disponivel'] && $recPonto['tempo_contratacao']['media_dias'] !== null) {
-          $pontosAtencao[] = [
-              'titulo' => 'Tempo médio de contratação: ' . number_format($recPonto['tempo_contratacao']['media_dias'], 1, ',', '.') . ' dias',
-              'texto' => 'Média das contratações concluídas no período (' . $fmtN($recPonto['tempo_contratacao']['amostra']) . ' contratação(ões)) · sem comparativo disponível',
-              'aba' => 'recrutamento',
-          ];
-      }
-      $pontosAtencao = array_slice($pontosAtencao, 0, 4);
-    ?>
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-pontos-atencao>
-      <h2 class="text-ds-h3 text-text-primary">Pontos de Atenção</h2>
-      <p class="text-[11px] text-text-secondary">Destaques dos números deste painel · sem metas ou avaliações</p>
-      <?php if ($pontosAtencao === []): ?>
-        <?= $estadoVazio('Nenhum destaque disponível para os filtros selecionados.', 'alert') ?>
-      <?php else: ?>
-        <ul class="mt-3 space-y-2.5">
-          <?php foreach ($pontosAtencao as $ponto): ?>
-            <?php $hrefPonto = $linkAba($ponto['aba']); ?>
-            <li class="pa-ponto">
-              <?php if ($hrefPonto !== null): ?><a href="<?= Security::e($hrefPonto) ?>" data-pa-ir-aba="<?= Security::e($ponto['aba']) ?>" class="pa-ponto-link"><?php endif; ?>
-                <p class="text-[13px] font-semibold text-text-primary"><?= Security::e($ponto['titulo']) ?></p>
-                <p class="text-[11px] text-text-secondary"><?= Security::e($ponto['texto']) ?></p>
-              <?php if ($hrefPonto !== null): ?></a><?php endif; ?>
-            </li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-    </article>
-  </section>
-
   <?php
-    // C — Atalhos: um indicador JÁ existente por aba, sem repetir os KPIs nem os pontos de atenção.
+    // Média aritmética dos pontos JÁ exibidos na série do período (nenhum cálculo novo no service) — alimenta a linha
+    // pontilhada e o item da legenda.
+    $valoresTaxaAtual = array_values(array_filter($taxaAtual, static fn($v): bool => $v !== null));
+    $mediaTaxaAtual = $valoresTaxaAtual === [] ? null : array_sum($valoresTaxaAtual) / count($valoresTaxaAtual);
+
+    // Atalhos: um indicador JÁ existente por aba. Só aparece quem tem acesso à aba correspondente ($linkAba devolve null sem acesso).
     $recAtalho = $painel['recrutamento'];
     $adAtalho = $painel['avaliacoes_desenvolvimento'];
     $ioAtalho = $painel['integracao_onboarding'];
@@ -488,18 +367,106 @@ $estadoLinksAba = array_filter([
          'valor' => $ioAtalho['nps']['valor'] === null ? 'Sem base' : 'NPS ' . (($ioAtalho['nps']['valor'] > 0 ? '+' : '') . number_format($ioAtalho['nps']['valor'], 1, ',', '.')),
          'apoio' => $fmtN($ioAtalho['amostra']) . ' pesquisa(s) respondida(s) no período'],
     ];
+    $atalhos = array_values(array_filter($atalhos, static fn(array $a): bool => $linkAba($a['aba']) !== null));
   ?>
-  <section class="grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Atalhos para as demais abas">
-    <?php foreach ($atalhos as $atalho): ?>
-      <a href="<?= Security::e((string)$linkAba($atalho['aba'])) ?>" data-pa-ir-aba="<?= Security::e($atalho['aba']) ?>" class="pa-atalho">
-        <span class="min-w-0">
-          <span class="block text-[11px] font-semibold uppercase tracking-wide text-text-secondary"><?= Security::e($atalho['titulo']) ?></span>
-          <span class="block text-xl font-bold text-text-primary"><?= Security::e($atalho['valor']) ?></span>
-          <span class="block text-[11px] text-text-secondary"><?= Security::e($atalho['apoio']) ?></span>
-        </span>
-        <span class="pa-atalho-ir">Ver detalhes <span aria-hidden="true">→</span></span>
-      </a>
-    <?php endforeach; ?>
+
+  <!-- B — Gráficos principais -->
+  <section class="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
+    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting lg:col-span-2">
+      <h2 class="text-ds-h3 text-text-primary">Evolução Mensal do Turnover</h2>
+      <p class="text-[11px] text-text-secondary">Período selecionado × comparativo, por mês</p>
+      <div class="mt-2">
+        <?= dashboard_chart_legend(array_merge([
+            ['label' => 'Período selecionado', 'color' => $pa['brand500']],
+            ['label' => 'Comparativo', 'color' => '#9C9E92', 'estilo' => 'traco'],
+        ], $mediaTaxaAtual === null ? [] : [
+            ['label' => 'Média do período (' . $fmtPct1($mediaTaxaAtual) . ')', 'color' => $pa['brand300'], 'estilo' => 'pontilhado'],
+        ])) ?>
+      </div>
+      <div class="mt-1">
+        <?= dashboard_multi_line_chart($labelsEvolucao, [
+            ['label' => 'Período selecionado', 'color' => $pa['brand500'], 'values' => $taxaAtual, 'extra' => $extraAtual, 'rotulos' => 'extremos'],
+            ['label' => 'Comparativo', 'color' => '#9C9E92', 'values' => $taxaComp, 'extra' => $extraComp, 'estilo' => 'tracejado', 'rotulos' => 'nenhum'],
+        ], '%', 1, 'Evolução mensal do turnover, período selecionado comparado ao comparativo', [
+            'fluido' => true, 'altura' => 260, 'eixo' => 'redondo', 'media' => $mediaTaxaAtual,
+        ]) ?>
+      </div>
+    </article>
+
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-composicao>
+      <h2 class="text-ds-h3 text-text-primary">Composição dos Desligamentos</h2>
+      <p class="text-[11px] text-text-secondary">
+        <?= $competenciaTurnover !== null ? 'Competência ' . Security::e($competenciaTurnover) . ' (a mesma do Turnover Geral)' : 'Período selecionado (o mesmo do Turnover Geral)' ?>
+      </p>
+      <?php if ($totalDeslCompetencia === 0): ?>
+        <?= $estadoVazio('Sem desligamentos em ' . $rotuloCompetencia . '.', 'exit', true) ?>
+      <?php else: ?>
+        <?php
+          // Cores: Involuntário terracota, Voluntário verde da marca, Outros cinza neutro (só com eventos).
+          $categoriasRosca = [
+              ['label' => 'Involuntário', 'dados' => $ti, 'color' => '#B07A4A'],
+              ['label' => 'Voluntário', 'dados' => $tv, 'color' => $pa['brand500']],
+              ['label' => 'Outros', 'dados' => $to, 'color' => '#9C9E92'],
+          ];
+          $segmentosRosca = [];
+          foreach ($categoriasRosca as $categoria) {
+              if ($categoria['dados']['eventos'] > 0) {
+                  $segmentosRosca[] = ['label' => $categoria['label'], 'value' => $categoria['dados']['participacao_desligamentos'], 'color' => $categoria['color'], 'eventos' => (int)$categoria['dados']['eventos']];
+              }
+          }
+        ?>
+        <div class="pa-composicao">
+          <ul class="pa-rosca-legenda" aria-label="Legenda da composição">
+            <?php foreach ($segmentosRosca as $segmento): ?>
+              <li><span class="inline-block h-2.5 w-2.5 flex-shrink-0 rounded-full" style="background:<?= Security::e($segmento['color']) ?>"></span><?= Security::e($segmento['label']) ?> <strong><?= $segmento['eventos'] ?> · <?= number_format($segmento['value'], 0, ',', '.') ?>%</strong></li>
+            <?php endforeach; ?>
+          </ul>
+          <div class="pa-rosca-grande">
+            <?= dashboard_donut($segmentosRosca, 220, 26) ?>
+            <div class="pa-rosca-centro"><b><?= $fmtN($totalDeslCompetencia) ?></b><span>desligamentos</span></div>
+          </div>
+          <dl class="pa-rosca-rodape">
+            <div><dt>Colaboradores <?= $mesMaisRecente ? 'no mês' : 'no período' ?></dt><dd><?= $fmtN($turnoverCard['ativos_periodo']) ?></dd></div>
+            <div class="text-right"><dt>Turnover <?= Security::e($competenciaTurnover ?? 'do período') ?></dt><dd><?= Security::e($fmtPct1($turnoverCard['percentual'])) ?></dd></div>
+          </dl>
+        </div>
+      <?php endif; ?>
+    </article>
+
+    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting <?= $atalhos === [] ? 'lg:col-span-3' : 'lg:col-span-2' ?>">
+      <h2 class="text-ds-h3 text-text-primary">Admissões × Desligamentos</h2>
+      <p class="text-[11px] text-text-secondary">Contratos por mês, no período selecionado<?= isset($abas['colaboradores']) ? ' · clique numa barra para ver a listagem daquele mês' : '' ?></p>
+      <div class="mt-2">
+        <?= dashboard_chart_legend([
+            ['label' => 'Admissões', 'color' => $pa['brand500']],
+            ['label' => 'Desligamentos', 'color' => '#B07A4A'],
+            ['label' => '+n / −n = saldo do mês', 'color' => $pa['inkSoft'], 'estilo' => 'texto'],
+        ]) ?>
+      </div>
+      <div class="mt-1">
+        <?= dashboard_grouped_columns(array_column($serieAtual, 'label'), [
+            ['label' => 'Admissões', 'color' => $pa['brand500'], 'values' => array_column($serieAtual, 'admissoes')],
+            ['label' => 'Desligamentos', 'color' => '#B07A4A', 'values' => array_column($serieAtual, 'desligamentos')],
+        ], 'Admissões e desligamentos por mês no período selecionado', [
+            'clique_serie' => $cliqueSerieAdmDesl, 'fluido' => true, 'altura' => 240, 'eixo' => 'redondo', 'saldo' => true,
+        ]) ?>
+      </div>
+    </article>
+
+    <?php if ($atalhos !== []): ?>
+      <section class="pa-atalhos-pilha" aria-label="Atalhos para as demais abas">
+        <?php foreach ($atalhos as $atalho): ?>
+          <a href="<?= Security::e((string)$linkAba($atalho['aba'])) ?>" data-pa-ir-aba="<?= Security::e($atalho['aba']) ?>" class="pa-atalho">
+            <span class="min-w-0">
+              <span class="block text-[11px] font-semibold uppercase tracking-wide text-text-secondary"><?= Security::e($atalho['titulo']) ?></span>
+              <span class="block text-2xl font-bold text-text-primary"><?= Security::e($atalho['valor']) ?></span>
+              <span class="block text-[11px] text-text-secondary"><?= Security::e($atalho['apoio']) ?></span>
+            </span>
+            <span class="pa-atalho-ir">Ver detalhes <span aria-hidden="true">→</span></span>
+          </a>
+        <?php endforeach; ?>
+      </section>
+    <?php endif; ?>
   </section>
   </div>
 
@@ -1339,27 +1306,31 @@ $estadoLinksAba = array_filter([
         <?php if ($npsValor === null): ?>
           <?= $estadoVazio('Sem respostas de NPS no período/filtros selecionados.', 'smile') ?>
         <?php else: ?>
-          <div class="mt-3 flex flex-1 flex-wrap items-center justify-center gap-5">
-            <div class="pa-rosca">
-              <?= dashboard_donut([
-                  ['label' => 'Promotores', 'value' => $io['nps']['promotores'], 'color' => $pa['success']],
-                  ['label' => 'Neutros', 'value' => $io['nps']['neutros'], 'color' => $pa['warning']],
-                  ['label' => 'Detratores', 'value' => $io['nps']['detratores'], 'color' => $pa['danger']],
-              ], 104, 15, ' resposta(s)', 0) ?>
+          <?php
+            $totalNps = (int)$io['nps']['promotores'] + (int)$io['nps']['neutros'] + (int)$io['nps']['detratores'];
+            $categoriasNps = [
+                ['label' => 'Promotores (9–10)', 'rotulo' => 'Promotores', 'n' => (int)$io['nps']['promotores'], 'color' => $pa['brand500']],
+                ['label' => 'Neutros (7–8)', 'rotulo' => 'Neutros', 'n' => (int)$io['nps']['neutros'], 'color' => '#9C9E92'],
+                ['label' => 'Detratores (0–6)', 'rotulo' => 'Detratores', 'n' => (int)$io['nps']['detratores'], 'color' => '#B07A4A'],
+            ];
+          ?>
+          <div class="pa-composicao">
+            <ul class="pa-rosca-legenda" aria-label="Legenda do NPS">
+              <?php foreach ($categoriasNps as $categoria): ?>
+                <li><span class="inline-block h-2.5 w-2.5 flex-shrink-0 rounded-full" style="background:<?= Security::e($categoria['color']) ?>"></span><?= Security::e($categoria['label']) ?> <strong><?= $categoria['n'] ?> · <?= $totalNps > 0 ? number_format($categoria['n'] / $totalNps * 100, 0, ',', '.') : '0' ?>%</strong></li>
+              <?php endforeach; ?>
+            </ul>
+            <div class="pa-rosca-grande">
+              <?= dashboard_donut(array_map(static fn(array $c): array => ['label' => $c['rotulo'], 'value' => $c['n'], 'color' => $c['color']], $categoriasNps), 220, 26, ' resposta(s)', 0) ?>
+              <div class="pa-rosca-centro"><b><?= Security::e($fmtNps($npsValor)) ?></b><span>NPS</span></div>
             </div>
-            <div>
-              <p class="pa-kpi-valor"><?= Security::e($fmtNps($npsValor)) ?></p>
+            <p class="pa-rosca-rodape justify-center text-center">
               <?php if ($io['nps']['variacao_pontos'] !== null): ?>
-                <p class="text-[11px] text-text-secondary"><?= ($io['nps']['variacao_pontos'] >= 0 ? '+' : '') . number_format($io['nps']['variacao_pontos'], 1, ',', '.') ?> pontos vs. comparativo (<?= Security::e($fmtNps($io['nps']['comparativo'])) ?>)</p>
+                <?= ($io['nps']['variacao_pontos'] >= 0 ? '+' : '') . number_format($io['nps']['variacao_pontos'], 1, ',', '.') ?> pontos vs. comparativo (<?= Security::e($fmtNps($io['nps']['comparativo'])) ?>)
               <?php else: ?>
-                <p class="text-[11px] text-text-secondary">sem comparativo disponível</p>
+                sem comparativo disponível
               <?php endif; ?>
-              <ul class="mt-2 space-y-1 text-[12px] text-text-primary">
-                <li class="flex items-center gap-2"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:<?= Security::e($pa['success']) ?>"></span>Promotores (9–10): <strong><?= $fmtN($io['nps']['promotores']) ?></strong></li>
-                <li class="flex items-center gap-2"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:<?= Security::e($pa['warning']) ?>"></span>Neutros (7–8): <strong><?= $fmtN($io['nps']['neutros']) ?></strong></li>
-                <li class="flex items-center gap-2"><span class="inline-block h-2.5 w-2.5 rounded-full" style="background:<?= Security::e($pa['danger']) ?>"></span>Detratores (0–6): <strong><?= $fmtN($io['nps']['detratores']) ?></strong></li>
-              </ul>
-            </div>
+            </p>
           </div>
         <?php endif; ?>
       </article>

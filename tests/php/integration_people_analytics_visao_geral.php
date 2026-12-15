@@ -7,9 +7,9 @@
  *      links para as abas só quando a aba existe (viewer nunca recebe link para Colaboradores);
  *   B. composição dos desligamentos com a MESMA competência do card de turnover; o bloco grande antigo saiu sem perder
  *      dado (desligamentos e colaboradores do mês continuam visíveis); estado vazio;
- *   C. Pontos de Atenção: no máximo 4, "Setor não informado" nunca classificado como setor, nada inventado (sem
- *      comparativo de tempo de contratação, item sem dado é omitido);
- *   D. atalhos: 3 links com os filtros; Desenvolvimento usa "PDIs ativos" (nunca a cobertura como % do quadro);
+ *   C. o card Pontos de Atenção saiu (RH, 2026-12): nada dele resta na tela;
+ *   D. atalhos empilhados ao lado de Admissões × Desligamentos: 3 links com os filtros, só para abas com acesso (sem nenhum, o gráfico
+ *      ocupa a largura toda); Desenvolvimento usa "PDIs ativos" (nunca a cobertura como % do quadro);
  *   E. Integração: 4 indicadores, NPS com rosca compacta, legendas em CONTAGEM (nunca %), cores do Design System,
  *      escala fixa −100..+100, estados vazios;
  *   F. "Como calculamos" único, recolhível, fora das abas; JS dos atalhos.
@@ -102,38 +102,28 @@ $check($kv->item(0)->nodeName === 'div' && $kv->item(3)->nodeName === 'div' && !
 
 // ---- B. composição -----------------------------------------------------------------------------------------------
 $compNode = $x->query("//article[@data-pa-composicao]")->item(0);
-$check($compNode !== null && str_contains($txt($compNode), $n0($card['desligamentos']) . ' desligamento(s) · ' . $n0($card['ativos_periodo']) . ' colaboradores ' . ($comp !== null ? 'no mês' : 'no período'))
-    && ($comp === null || str_contains($txt($compNode), 'Competência ' . $comp . ' (a mesma do Turnover Geral)')), '(B) composição: mesma competência do Turnover Geral, com desligamentos e colaboradores do card antigo');
+$check($compNode !== null && ($comp === null || str_contains($txt($compNode), 'Competência ' . $comp . ' (a mesma do Turnover Geral)'))
+    && ((int)$card['desligamentos'] === 0 || (str_contains($txt($compNode), $n0($card['desligamentos']) . ' desligamentos')
+        && str_contains($txt($compNode), 'Colaboradores ' . ($comp !== null ? 'no mês' : 'no período') . ' ' . $n0($card['ativos_periodo']))
+        && str_contains($txt($compNode), 'Turnover ' . ($comp ?? 'do período') . ' ' . number_format((float)$card['percentual'], 1, ',', '.') . '%'))),
+    '(B) composição: mesma competência do Turnover Geral; total no centro e rodapé com colaboradores e turnover do card');
 $check(!str_contains($h, 'Desligados ÷ colaboradores do mês') && !str_contains($h, 'text-[56px]'), '(B) o bloco grande que repetia o KPI saiu (o número fica no KPI)');
 $cheio = $painel;
 $cheio['turnover']['card']['desligamentos'] = 10;
 $cheio['turnover']['card']['composicao'] = ['voluntario' => ['eventos' => 6, 'participacao_desligamentos' => 60.0], 'involuntario' => ['eventos' => 3, 'participacao_desligamentos' => 30.0], 'outros' => ['eventos' => 1, 'participacao_desligamentos' => 10.0]];
 $hc = $renderizar($cheio);
-$check(preg_match('#<div class="pa-rosca"><svg[^>]*class="dashboard-donut#', $hc) === 1 && str_contains($hc, '<strong>60%</strong> · 6 Voluntário') && str_contains($hc, '<strong>30%</strong> · 3 Involuntário') && str_contains($hc, '<strong>10%</strong> · 1 Outros'), '(B) com desligamentos: rosca compacta (.pa-rosca) e legenda com participação e eventos');
+$check(preg_match('#<div class="pa-rosca-grande">\s*<svg viewBox="0 0 220 220"[^>]*class="dashboard-donut#', $hc) === 1 && str_contains($hc, 'Voluntário <strong>6 · 60%</strong>') && str_contains($hc, 'Involuntário <strong>3 · 30%</strong>') && str_contains($hc, 'Outros <strong>1 · 10%</strong>')
+    && str_contains($hc, 'stroke="#B07A4A"') && str_contains($hc, 'stroke="#3B4822"') && str_contains($hc, 'stroke="#9C9E92"') && !str_contains($hc, '<ul class="space-y-2 text-sm'),
+    '(B) com desligamentos: rosca de 220 px com legenda acima (quantidade · percentual), Involuntário terracota, Voluntário verde, Outros cinza; lista lateral antiga removida');
+$semOutros = $cheio;
+$semOutros['turnover']['card']['composicao']['outros'] = ['eventos' => 0, 'participacao_desligamentos' => 0.0];
+$check(!str_contains($renderizar($semOutros), 'Outros <strong>'), '(B) "Outros" só aparece quando há eventos');
 $vazioComp = $painel;
 $vazioComp['turnover']['card']['desligamentos'] = 0;
 $check(str_contains($renderizar($vazioComp), 'Sem desligamentos em ' . ($comp ?? 'período') . '.'), '(B) sem desligamentos na competência: estado vazio que nomeia a competência');
 
-// ---- C. pontos de atenção ----------------------------------------------------------------------------------------
-$pontos = static fn(string $html) => array_map(static fn($li) => trim(preg_replace('/\s+/u', ' ', $li->textContent)), iterator_to_array((new DOMXPath((static function () use ($html) { $d = new DOMDocument(); libxml_use_internal_errors(true); $d->loadHTML('<?xml encoding="UTF-8">' . $html); libxml_clear_errors(); return $d; })()))->query("//article[@data-pa-pontos-atencao]//li")));
-$pReal = $pontos($h);
-$check(count($pReal) >= 1 && count($pReal) <= 4, '(C) entre 1 e 4 pontos de atenção com os dados reais (' . count($pReal) . ')');
-$setores = $painel;
-$setores['turnover']['por_setor'] = [
-    ['codigo' => '', 'label' => 'Setor não informado', 'desligamentos' => 9, 'ativos_periodo' => 10, 'taxa' => 90.0],
-    ['codigo' => 'S1', 'label' => 'ZZ SETOR A', 'desligamentos' => 2, 'ativos_periodo' => 8, 'taxa' => 25.0],
-    ['codigo' => 'S2', 'label' => 'ZZ SETOR B', 'desligamentos' => 1, 'ativos_periodo' => 4, 'taxa' => 25.0],
-];
-$ps = $pontos($renderizar($setores));
-$check(str_starts_with($ps[0] ?? '', 'ZZ SETOR A: maior turnover entre os setores identificados') && str_contains($ps[0], '25,0% · 2 desligamento(s) de 8 colaboradores no período · mesma taxa em mais 1 setor(es)'), '(C) maior turnover: ignora "Setor não informado" (mesmo com taxa maior), mostra taxa e base, sinaliza empate sem escolher em silêncio');
-$check(count(array_filter($ps, static fn($p) => str_starts_with($p, '10 colaboradores no período sem setor informado'))) === 1, '(C) "Setor não informado" aparece como item próprio, nunca como setor real');
-$semDados = $painel;
-$semDados['turnover']['por_setor'] = [['codigo' => 'S1', 'label' => 'ZZ SETOR A', 'desligamentos' => 0, 'ativos_periodo' => 8, 'taxa' => 0.0]];
-$semDados['entrevista_desligamento']['executivo']['geradas'] = 0;
-$semDados['recrutamento']['tempo_contratacao']['media_dias'] = null;
-$hs = $renderizar($semDados);
-$check($pontos($hs) === [] && str_contains($hs, 'Nenhum destaque disponível para os filtros selecionados.'), '(C) sem dado suficiente: itens omitidos (nada inventado) e estado vazio');
-$check(!preg_match('/meta|risco|melhor|pior|crític/iu', implode(' ', $pReal)) && (count(array_filter($pReal, static fn($p) => str_starts_with($p, 'Tempo médio de contratação'))) === 0 || str_contains(implode(' ', $pReal), 'sem comparativo disponível')), '(C) sem metas/juízos; tempo de contratação sem comparativo inventado');
+// ---- C. Pontos de Atenção removidos -----------------------------------------------------------------------------------
+$check(!str_contains($h, 'data-pa-pontos-atencao') && !str_contains($h, 'Pontos de Atenção') && !str_contains($h, 'pa-ponto'), '(C) o card Pontos de Atenção (e suas classes) não existe mais');
 
 // ---- D. atalhos --------------------------------------------------------------------------------------------------
 $atalhos = $x->query("//section[@aria-label='Atalhos para as demais abas']/a[@data-pa-ir-aba]");
@@ -146,6 +136,16 @@ foreach ($atalhos as $a) {
     }
 }
 $check($destinos === ['recrutamento', 'desenvolvimento', 'integracao'], '(D) 3 atalhos (Recrutamento, Desenvolvimento, Integração) que preservam período e filtros (empresa, gestor, sexo)');
+$pilha = $x->query("//section[@aria-label='Atalhos para as demais abas'][contains(concat(' ', @class, ' '), ' pa-atalhos-pilha ')]");
+$check($pilha->length === 1 && $x->query("//article[contains(., 'Admissões × Desligamentos')][contains(@class, 'lg:col-span-2')]")->length === 1, '(D) atalhos empilhados ao lado de Admissões × Desligamentos (2/3 + 1/3)');
+$umAtalho = $xpath($renderizar($painel, array_diff_key($todasAbas, ['recrutamento' => 1, 'desenvolvimento' => 1])));
+$check($umAtalho->query("//section[@aria-label='Atalhos para as demais abas']/a")->length === 1, '(D) só aparecem atalhos das abas com acesso (1 aba -> 1 atalho; a pilha continua ao lado do gráfico)');
+$hSem = $renderizar($painel, array_diff_key($todasAbas, ['recrutamento' => 1, 'desenvolvimento' => 1, 'integracao' => 1]));
+$check(!str_contains($hSem, 'aria-label="Atalhos para as demais abas"') && str_contains($hSem, 'lg:col-span-3'), '(D) sem nenhum atalho disponível, Admissões × Desligamentos ocupa a largura toda');
+$evolucao = $x->query("//article[contains(., 'Evolução Mensal do Turnover')]")->item(0);
+$htmlEvolucao = $evolucao === null ? '' : $evolucao->ownerDocument->saveHTML($evolucao);
+$check($htmlEvolucao !== '' && str_contains($htmlEvolucao, 'class="pa-fluido"') && !str_contains($htmlEvolucao, 'viewBox="0 0 720') && str_contains($htmlEvolucao, 'stroke="#9C9E92"') && str_contains($htmlEvolucao, 'vector-effect="non-scaling-stroke"') && str_contains($htmlEvolucao, 'Média do período ('), '(G) Evolução Mensal: gráfico fluido, Comparativo cinza tracejado e média do período na legenda');
+$check(str_contains($h, 'fill="#B07A4A"') && str_contains($h, '<title>Saldo do mês — '), '(G) Admissões × Desligamentos: Desligamentos em terracota e saldo do mês acima dos pares');
 $textoAtalhos = $txt($x->query("//section[@aria-label='Atalhos para as demais abas']")->item(0));
 $check(str_contains($textoAtalhos, $n0($painel['avaliacoes_desenvolvimento']['pdi']['ativos']) . ' PDIs ativos (em andamento)') && !preg_match('/cobertura|% do quadro|avaliados/iu', $textoAtalhos), '(D) Desenvolvimento: "PDIs ativos" (nunca a cobertura apresentada como % do quadro)');
 
@@ -169,10 +169,10 @@ $npsFake['integracao_onboarding']['mensal'] = ['labels' => ['Mai/26', 'Set/26'],
 $hn = $renderizar($npsFake, null, 'integracao');
 $xn = $xpath($hn);
 $cardNps = $xn->query("//article[@data-pa-nps]")->item(0);
-$check($cardNps !== null && preg_match('#<div class="pa-rosca">\s*<svg viewBox="0 0 104 104"#', $hn) === 1, '(E) NPS: rosca compacta (104 px, dentro de .pa-rosca), não mais a rosca padrão de 148 px que ocupava a coluna');
-$check(str_contains($txt($cardNps), '+55,6') && str_contains($txt($cardNps), 'Promotores (9–10): 5') && str_contains($txt($cardNps), 'Neutros (7–8): 4') && str_contains($txt($cardNps), 'Detratores (0–6): 0') && str_contains($txt($cardNps), '+15,6 pontos vs. comparativo (+40,0)'), '(E) NPS: valor na escala −100..+100, contagens por grupo e comparativo do painel');
+$check($cardNps !== null && preg_match('#<div class="pa-rosca-grande">\s*<svg viewBox="0 0 220 220"#', $hn) === 1, '(E) NPS: rosca de 220 px com o NPS no centro (mesmo padrão da Composição)');
+$check(str_contains($txt($cardNps), '+55,6') && str_contains($txt($cardNps), 'Promotores (9–10) 5 · 56%') && str_contains($txt($cardNps), 'Neutros (7–8) 4 · 44%') && str_contains($txt($cardNps), 'Detratores (0–6) 0 · 0%') && preg_match('#<div class="pa-rosca-centro"><b>\+55,6</b><span>NPS</span>#', $hn) === 1 && str_contains($txt($cardNps), '+15,6 pontos vs. comparativo (+40,0)'), '(E) NPS: valor na escala −100..+100, contagens por grupo e comparativo do painel');
 $check(str_contains($hn, '<title>Promotores: 5 resposta(s)</title>') && !preg_match('#<title>(Promotores|Neutros|Detratores): [\d,]+%</title>#', $hn), '(E) rótulos da rosca em quantidade de respostas (antes mostravam "5,0%" para 5 respostas)');
-$check(str_contains($hn, 'stroke="#2F7D5C"') && str_contains($hn, 'stroke="#8A6A3F"') && !str_contains($hn, '#16a34a') && !str_contains($hn, '#2563eb'), '(E) cores semânticas do Design System (success/warning/danger), sem as cores avulsas de antes');
+$check(str_contains($hn, 'stroke="#3B4822"') && str_contains($hn, 'stroke="#9C9E92"') && str_contains($hn, 'stroke="#B07A4A"') && !str_contains($hn, '#16a34a') && !str_contains($hn, '#2563eb'), '(E) NPS: Promotores verde da marca, Neutros cinza, Detratores terracota, sem as cores avulsas de antes');
 $check(str_contains($hn, 'NPS de Integração por mês') && str_contains($hn, 'Evolução Mensal do NPS') && str_contains($hn, 'escala fixa de −100 a +100'), '(E) evolução mensal com escala fixa −100..+100 (sem exagerar variações)');
 $npsNulo = $npsFake;
 $npsNulo['integracao_onboarding']['nps']['valor'] = null;

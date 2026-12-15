@@ -318,6 +318,16 @@ if (!function_exists('dashboard_chart_legend')) {
         foreach ($items as $item) {
             $cor = Security::e((string)$item['color']);
             $estilo = $item['estilo'] ?? 'solid';
+            // Estilos opt-in (2026-12): 'traco' (linha tracejada), 'pontilhado' (linha fina pontilhada) e 'texto' (só texto, sem marca).
+            if ($estilo === 'traco' || $estilo === 'pontilhado') {
+                $borda = $estilo === 'traco' ? '2px dashed' : '1.5px dotted';
+                $html .= '<li class="flex items-center gap-1.5"><span class="inline-block w-5 flex-shrink-0" style="border-top:' . $borda . ' ' . $cor . '"></span>' . Security::e((string)$item['label']) . '</li>';
+                continue;
+            }
+            if ($estilo === 'texto') {
+                $html .= '<li class="flex items-center gap-1.5 text-[#8A8C7E]">' . Security::e((string)$item['label']) . '</li>';
+                continue;
+            }
             if ($estilo === 'dashed') {
                 $marca = 'border-2 border-dashed bg-white" style="border-color:' . $cor;
             } elseif ($estilo === 'hollow') {
@@ -362,6 +372,10 @@ if (!function_exists('dashboard_multi_line_chart')) {
     // Rótulo de valor em todo ponto (não depende de hover). Eixo Y sempre a partir de 0.
     function dashboard_multi_line_chart(array $labels, array $series, string $suffix = '%', int $decimals = 1, string $ariaLabel = 'Gráfico de linhas', array $opcoes = []): string
     {
+        // Opt-in (People Analytics, 2026-12): altura fixa e texto em tamanho real — ver dashboard_multi_line_chart_fluido().
+        if (($opcoes['fluido'] ?? false) === true) {
+            return dashboard_multi_line_chart_fluido($labels, $series, $suffix, $decimals, $ariaLabel, $opcoes);
+        }
         $largura = 720.0;
         // Bloco 2 (2026-10, correção RH): $altura e $base cresceram pelo MESMO delta (antes:
         // 280/34) — $plotH (e por isso a escala/posição de cada ponto) fica bit a bit idêntica a
@@ -469,6 +483,10 @@ if (!function_exists('dashboard_grouped_columns')) {
     // parcial: preenchimento translúcido + contorno tracejado. Rótulo de valor em toda coluna.
     function dashboard_grouped_columns(array $labels, array $series, string $ariaLabel = 'Gráfico de colunas', array $opcoes = []): string
     {
+        // Opt-in (People Analytics, 2026-12): altura fixa, eixo redondo e saldo do mês — ver dashboard_grouped_columns_fluido().
+        if (($opcoes['fluido'] ?? false) === true) {
+            return dashboard_grouped_columns_fluido($labels, $series, $ariaLabel, $opcoes);
+        }
         $mostrarValores = ($opcoes['valores'] ?? true) !== false;
         // Rótulos do eixo X inclinados: opt-in (nunca muda o comportamento de quem já chama esta
         // função) — usado quando as categorias são texto longo (ex.: nomes de Setor) em vez de
@@ -644,4 +662,270 @@ if (!function_exists('dashboard_grouped_columns')) {
         }
     }
 }
+}
+
+// ===========================================================================================================================
+// Gráficos FLUIDOS (opt-in por `'fluido' => true`) — People Analytics, Visão Geral (2026-12).
+// Problema que resolvem: o desenho em `viewBox` fixo (720 x N) é ampliado pelo CSS global (`svg { height:auto }`) conforme a
+// largura do card, e a fonte dos eixos passa de 16px. Aqui o SVG NÃO tem `viewBox`: a altura é fixa em px (texto sempre com
+// o tamanho real) e as posições horizontais são porcentagens da largura. As margens de eixo são o `padding` do contêiner, e
+// o SVG usa `overflow: visible` para os rótulos do eixo Y ficarem no padding.
+// Camada externa (sem deformar): marcadores, rótulos de valor, grade e áreas de hover/foco. Só o traço das linhas vai num
+// SVG interno esticado (`preserveAspectRatio="none"`) com `vector-effect: non-scaling-stroke`, para a espessura não variar.
+// Quem não passa `'fluido'` continua exatamente como antes.
+// ===========================================================================================================================
+
+if (!function_exists('dashboard_eixo_redondo')) {
+    // Passo "bonito" (1/2/5 x 10^n) e teto = primeiro múltiplo do passo >= maior valor, com no máximo 4 intervalos
+    // (3 a 5 marcas contando o zero). Ex.: 26 -> passo 10, teto 30; 13,1 -> passo 5, teto 15.
+    // @return array{0: float, 1: float} [teto, passo]
+    function dashboard_eixo_redondo(float $maximo): array
+    {
+        if ($maximo <= 0) {
+            return [1.0, 1.0];
+        }
+        for ($expoente = -1; $expoente <= 12; $expoente++) {
+            foreach ([1, 2, 5] as $multiplo) {
+                $passo = $multiplo * (10 ** $expoente);
+                $intervalos = (int)ceil($maximo / $passo - 1e-9);
+                if ($intervalos <= 4) {
+                    return [max(1, $intervalos) * $passo, (float)$passo];
+                }
+            }
+        }
+        return [$maximo, $maximo];
+    }
+}
+
+if (!function_exists('dashboard_fluido_envolver')) {
+    // Eixo Y FIXO: os rótulos ($rotulosY, SVG de $altura px) ficam numa coluna de $esquerda px fora da área rolável;
+    // só a grade, as séries e os meses rolam. Sem JavaScript funciona igual (é só CSS/HTML). $larguraMinima é a
+    // largura total (eixo + área rolável), como antes.
+    function dashboard_fluido_envolver(string $svg, float $larguraMinima, float $esquerda, float $direita, string $rotulosY = '', float $altura = 0.0): string
+    {
+        // .pa-rolagem: moldura do fade da borda esquerda; [data-pa-rolagem]: área rolável (o JS leva ao fim — meses recentes).
+        $eixo = '<svg class="pa-eixo-y" style="flex:none;display:block;width:' . dashboard_fmt($esquerda) . 'px;height:' . dashboard_fmt($altura) . 'px;overflow:visible" aria-hidden="true">' . $rotulosY . '</svg>';
+        return '<div class="pa-rolagem" style="--pa-eixo:' . dashboard_fmt($esquerda) . 'px">' . $eixo
+            . '<div class="overflow-x-auto" style="flex:1 1 0;min-width:0" data-pa-rolagem><div class="pa-grafico-fluido" style="min-width:' . dashboard_fmt($larguraMinima - $esquerda) . 'px;padding:0 ' . dashboard_fmt($direita) . 'px 0 0">'
+            . $svg . '</div></div></div>';
+    }
+}
+
+if (!function_exists('dashboard_fluido_eixo_y')) {
+    // Grade horizontal + rótulos do eixo Y (ficam no padding do contêiner, por isso x negativo).
+    function dashboard_fluido_eixo_y(float $teto, float $passo, float $topo, float $alturaPlot, string $sufixo = '', string $parte = 'grade'): string
+    {
+        $svg = '';
+        $casas = fmod($passo, 1.0) !== 0.0 ? 1 : 0;
+        $marcas = (int)round($teto / $passo);
+        for ($t = 0; $t <= $marcas; $t++) {
+            $valor = $passo * $t;
+            $y = $topo + $alturaPlot - ($valor / $teto) * $alturaPlot;
+            if ($parte === 'rotulos') {
+                // Coluna fixa do eixo: alinhado à direita da coluna, 8px de folga até a grade.
+                $svg .= '<text x="100%" dx="-8" y="' . dashboard_fmt($y + 4) . '" text-anchor="end" font-size="11" fill="#5B5F4E">' . Security::e(number_format($valor, $casas, ',', '.') . $sufixo) . '</text>';
+            } else {
+                $svg .= '<line x1="0" x2="100%" y1="' . dashboard_fmt($y) . '" y2="' . dashboard_fmt($y) . '" stroke="#E2DFD0" stroke-dasharray="3 5"></line>';
+            }
+        }
+        return $svg;
+    }
+}
+
+if (!function_exists('dashboard_multi_line_chart_fluido')) {
+    // Opções: altura (px, padrão 260), media (float|null: linha pontilhada horizontal), eixo ('redondo'), valores (false oculta).
+    // Por série: 'estilo' => 'tracejado' (linha cinza tracejada, marcador vazado menor) e 'rotulos' => 'todos'|'extremos'|'nenhum'
+    // ('extremos' = primeiro, último, maior e menor ponto da série).
+    function dashboard_multi_line_chart_fluido(array $labels, array $series, string $suffix, int $decimals, string $ariaLabel, array $opcoes): string
+    {
+        $altura = (float)($opcoes['altura'] ?? 260.0);
+        $topo = 26.0;
+        $base = 30.0;
+        $plotH = $altura - $topo - $base;
+        $n = max(1, count($labels));
+        $mostrarValores = ($opcoes['valores'] ?? true) !== false;
+
+        $maximo = 0.0;
+        foreach ($series as $s) {
+            foreach ($s['values'] as $v) {
+                if ($v !== null) {
+                    $maximo = max($maximo, (float)$v);
+                }
+            }
+        }
+        if (isset($opcoes['media'])) {
+            $maximo = max($maximo, (float)$opcoes['media']);
+        }
+        [$teto, $passo] = ($opcoes['eixo'] ?? '') === 'redondo' ? dashboard_eixo_redondo($maximo) : [dashboard_nice_max($maximo), dashboard_nice_max($maximo) / 4];
+        $yDe = static fn(float $v): float => $topo + $plotH - ($v / $teto) * $plotH;
+        $xPct = static fn(int $i): float => ($i + 0.5) / $n * 100;
+        $fmt = static fn(float $v): string => number_format($v, $decimals, ',', '.') . $suffix;
+        $estiloSvg = 'display:block;width:100%;height:' . dashboard_fmt($altura) . 'px;overflow:visible';
+
+        $svg = '<svg class="pa-fluido" style="' . $estiloSvg . '" role="img" aria-label="' . Security::e($ariaLabel) . '">';
+        $svg .= dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, $suffix);
+        $rotulosY = dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, $suffix, 'rotulos');
+        foreach ($labels as $i => $rotulo) {
+            $svg .= '<text x="' . dashboard_fmt($xPct((int)$i)) . '%" y="' . dashboard_fmt($altura - 8) . '" text-anchor="middle" font-size="11.5" fill="#5B5F4E">' . Security::e((string)$rotulo) . '</text>';
+        }
+        if (isset($opcoes['media'])) {
+            $yMedia = $yDe((float)$opcoes['media']);
+            $svg .= '<line x1="0" x2="100%" y1="' . dashboard_fmt($yMedia) . '" y2="' . dashboard_fmt($yMedia) . '" stroke="#819158" stroke-width="1.25" stroke-dasharray="2 4"><title>Média do período: ' . Security::e($fmt((float)$opcoes['media'])) . '</title></line>';
+        }
+
+        // Pontos por série (coordenada x em % e em unidades 0..1000 do SVG interno).
+        $pontosPorSerie = [];
+        foreach ($series as $indice => $s) {
+            $parciais = $s['partial'] ?? [];
+            $segmentos = [];
+            $atual = [];
+            foreach ($labels as $i => $rotulo) {
+                $v = $s['values'][$i] ?? null;
+                if ($v === null) {
+                    if ($atual !== []) {
+                        $segmentos[] = $atual;
+                        $atual = [];
+                    }
+                    continue;
+                }
+                $atual[] = ['x' => $xPct((int)$i) * 10, 'pct' => $xPct((int)$i), 'y' => $yDe((float)$v), 'v' => (float)$v, 'i' => (int)$i, 'parcial' => !empty($parciais[$i]), 'rotulo' => (string)$rotulo];
+            }
+            if ($atual !== []) {
+                $segmentos[] = $atual;
+            }
+            $pontosPorSerie[$indice] = $segmentos;
+        }
+
+        // Traço das linhas: SVG interno esticado, sem deformar a espessura nem o tracejado.
+        $traco = '<svg x="0" y="0" width="100%" height="' . dashboard_fmt($altura) . '" viewBox="0 0 1000 ' . dashboard_fmt($altura) . '" preserveAspectRatio="none" style="overflow:visible;width:100%;height:' . dashboard_fmt($altura) . 'px;pointer-events:none" aria-hidden="true">';
+        foreach ($series as $indice => $s) {
+            $cor = Security::e((string)$s['color']);
+            $tracejada = ($s['estilo'] ?? '') === 'tracejado';
+            $largura = $tracejada ? '2' : '2.5';
+            $dash = $tracejada ? ' stroke-dasharray="6 5"' : '';
+            foreach ($pontosPorSerie[$indice] as $pontos) {
+                $solidos = $pontos;
+                $ultimo = end($pontos);
+                if (count($pontos) >= 2 && $ultimo['parcial']) {
+                    array_pop($solidos);
+                    $anterior = end($solidos);
+                    $traco .= '<line x1="' . dashboard_fmt($anterior['x']) . '" y1="' . dashboard_fmt($anterior['y']) . '" x2="' . dashboard_fmt($ultimo['x']) . '" y2="' . dashboard_fmt($ultimo['y']) . '" stroke="' . $cor . '" stroke-width="' . $largura . '" stroke-dasharray="4 4" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>';
+                }
+                if (count($solidos) >= 2) {
+                    $traco .= '<path d="' . dashboard_smooth_line_path($solidos) . '" fill="none" stroke="' . $cor . '" stroke-width="' . $largura . '"' . $dash . ' stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>';
+                }
+            }
+        }
+        $svg .= $traco . '</svg>';
+
+        // Áreas de hover/foco (uma por mês, camada externa): o <title> lista todas as séries do mês.
+        foreach ($labels as $i => $rotulo) {
+            $partes = [];
+            foreach ($series as $s) {
+                $v = $s['values'][$i] ?? null;
+                if ($v !== null) {
+                    $partes[] = $s['label'] . ': ' . $fmt((float)$v) . (!empty(($s['partial'] ?? [])[$i]) ? ' (parcial)' : '') . (isset($s['extra'][$i]) ? ' (' . $s['extra'][$i] . ')' : '');
+                }
+            }
+            if ($partes === []) {
+                continue;
+            }
+            $svg .= '<rect class="pa-fluido-hit" x="' . dashboard_fmt($i / $n * 100) . '%" y="' . dashboard_fmt($topo) . '" width="' . dashboard_fmt(100 / $n) . '%" height="' . dashboard_fmt($plotH) . '" fill="transparent" tabindex="0" aria-label="' . Security::e($rotulo . ' — ' . implode(' · ', $partes)) . '"><title>' . Security::e($rotulo . ' — ' . implode(' · ', $partes)) . '</title></rect>';
+        }
+
+        // Marcadores e rótulos (camada externa, posicionados em %).
+        foreach ($series as $indice => $s) {
+            $cor = Security::e((string)$s['color']);
+            $tracejada = ($s['estilo'] ?? '') === 'tracejado';
+            $modoRotulos = $mostrarValores ? ($s['rotulos'] ?? 'todos') : 'nenhum';
+            $valores = [];
+            foreach ($pontosPorSerie[$indice] as $pontos) {
+                foreach ($pontos as $p) {
+                    $valores[$p['i']] = $p['v'];
+                }
+            }
+            $destaques = [];
+            if ($valores !== []) {
+                $destaques = [array_key_first($valores), array_key_last($valores), array_search(max($valores), $valores, true), array_search(min($valores), $valores, true)];
+            }
+            foreach ($pontosPorSerie[$indice] as $pontos) {
+                foreach ($pontos as $p) {
+                    $destaque = in_array($p['i'], $destaques, true);
+                    $svg .= '<g pointer-events="none"><circle cx="' . dashboard_fmt($p['pct']) . '%" cy="' . dashboard_fmt($p['y']) . '" r="' . ($tracejada ? '3' : ($destaque && $modoRotulos === 'extremos' ? '4.5' : '3.5')) . '" fill="' . ($tracejada || $p['parcial'] ? '#ffffff' : $cor) . '" stroke="' . $cor . '" stroke-width="2"></circle>';
+                    if ($modoRotulos === 'todos' || ($modoRotulos === 'extremos' && $destaque)) {
+                        $svg .= '<text x="' . dashboard_fmt($p['pct']) . '%" y="' . dashboard_fmt($p['y'] - 10) . '" text-anchor="middle" font-size="12" font-weight="700" fill="#2B2E22">' . Security::e($fmt($p['v'])) . '</text>';
+                    }
+                    $svg .= '</g>';
+                }
+            }
+        }
+        return dashboard_fluido_envolver($svg . '</svg>', $n * 44 + 60, 44.0, 16.0, $rotulosY, $altura);
+    }
+}
+
+if (!function_exists('dashboard_grouped_columns_fluido')) {
+    // Opções: altura (px, padrão 240), eixo ('redondo'), saldo (true: acima de cada par, série 0 − série 1), valores, clique_serie.
+    function dashboard_grouped_columns_fluido(array $labels, array $series, string $ariaLabel, array $opcoes): string
+    {
+        $mostrarValores = ($opcoes['valores'] ?? true) !== false;
+        $cliqueSerie = $opcoes['clique_serie'] ?? [];
+        $mostrarSaldo = ($opcoes['saldo'] ?? false) === true && count($series) === 2;
+        $altura = (float)($opcoes['altura'] ?? 240.0);
+        $topo = $mostrarSaldo ? 30.0 : 24.0;
+        $base = 30.0;
+        $plotH = $altura - $topo - $base;
+        $n = max(1, count($labels));
+        $k = max(1, count($series));
+        $larguraBarra = 20.0;
+
+        $maximo = 0.0;
+        foreach ($series as $s) {
+            foreach ($s['values'] as $v) {
+                if ($v !== null) {
+                    $maximo = max($maximo, (float)$v);
+                }
+            }
+        }
+        [$teto, $passo] = ($opcoes['eixo'] ?? '') === 'redondo' ? dashboard_eixo_redondo($maximo) : [max(1.0, dashboard_nice_max($maximo)), max(1.0, dashboard_nice_max($maximo)) / 4];
+
+        $svg = '<svg class="pa-fluido" style="display:block;width:100%;height:' . dashboard_fmt($altura) . 'px;overflow:visible" role="img" aria-label="' . Security::e($ariaLabel) . '">';
+        $svg .= dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH);
+        $rotulosY = dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, '', 'rotulos');
+        foreach ($labels as $i => $rotulo) {
+            $centro = dashboard_fmt(($i + 0.5) / $n * 100) . '%';
+            $svg .= '<text x="' . $centro . '" y="' . dashboard_fmt($altura - 8) . '" text-anchor="middle" font-size="11.5" fill="#5B5F4E">' . Security::e((string)$rotulo) . '</text>';
+            if ($mostrarSaldo) {
+                $a = $series[0]['values'][$i] ?? null;
+                $b = $series[1]['values'][$i] ?? null;
+                if ($a !== null && $b !== null) {
+                    $saldo = (int)round((float)$a - (float)$b);
+                    $texto = ($saldo > 0 ? '+' : ($saldo < 0 ? '−' : '')) . number_format(abs($saldo), 0, ',', '.');
+                    $corSaldo = $saldo > 0 ? '#566B41' : ($saldo < 0 ? '#8A6A3F' : '#5B5F4E');
+                    $svg .= '<text x="' . $centro . '" y="13" text-anchor="middle" font-size="11.5" font-weight="700" fill="' . $corSaldo . '"><title>Saldo do mês — ' . Security::e((string)$rotulo . ': ' . $texto) . '</title>' . Security::e($texto) . '</text>';
+                }
+            }
+            foreach ($series as $indice => $s) {
+                $v = $s['values'][$i] ?? null;
+                if ($v === null) {
+                    continue;
+                }
+                $v = (float)$v;
+                $deslocamento = ($indice - ($k - 1) / 2) * ($larguraBarra + 3) - $larguraBarra / 2;
+                $h = ($v / $teto) * $plotH;
+                $y = $topo + $plotH - $h;
+                $parcial = !empty(($s['partial'] ?? [])[$i]);
+                $cor = Security::e((string)$s['color']);
+                $svg .= '<g' . dashboard_clique_attrs($cliqueSerie[$i][$indice] ?? null, $s['label'] . ' — ' . $rotulo) . '><title>' . Security::e($s['label'] . ' — ' . $rotulo . ': ' . number_format($v, 0, ',', '.') . ($parcial ? ' (parcial)' : '')) . '</title>';
+                if ($h > 0) {
+                    $svg .= '<rect x="' . $centro . '" y="' . dashboard_fmt($y) . '" width="' . dashboard_fmt($larguraBarra) . '" height="' . dashboard_fmt($h) . '" rx="3" fill="' . $cor . '" transform="translate(' . dashboard_fmt($deslocamento) . ' 0)"'
+                        . ($parcial ? ' fill-opacity="0.45" stroke="' . $cor . '" stroke-width="1.5" stroke-dasharray="3 2"' : '') . '></rect>';
+                }
+                if ($mostrarValores) {
+                    $svg .= '<text x="' . $centro . '" y="' . dashboard_fmt($y - 4) . '" text-anchor="middle" font-size="11" font-weight="600" fill="#2B2E22" transform="translate(' . dashboard_fmt($deslocamento + $larguraBarra / 2) . ' 0)">' . Security::e(number_format($v, 0, ',', '.')) . '</text>';
+                }
+                $svg .= '</g>';
+            }
+        }
+        return dashboard_fluido_envolver($svg . '</svg>', $n * 56 + 56, 40.0, 16.0, $rotulosY, $altura);
+    }
 }

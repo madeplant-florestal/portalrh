@@ -408,7 +408,7 @@
   .pa-kpi--destaque { background: theme('colors.primary.50'); border-color: theme('colors.primary.100'); }
   .pa-kpi--link { transition: border-color .15s ease; }
   .pa-kpi--link:hover { border-color: theme('colors.primary.300'); }
-  .pa-kpi--link:focus-visible, .pa-atalho:focus-visible, .pa-ponto-link:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
+  .pa-kpi--link:focus-visible, .pa-atalho:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
   .pa-kpi-rotulo { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: theme('colors.text-secondary'); }
   .pa-kpi-valor { margin-top: 0.25rem; font-size: 1.75rem; font-weight: 700; line-height: 1.1; color: theme('colors.text-primary'); font-variant-numeric: tabular-nums; }
   .pa-kpi--destaque .pa-kpi-valor { color: theme('colors.primary.700'); }
@@ -423,10 +423,27 @@
   .pa-kpis-resumo .pa-kpi-valor { margin-top: 0.0625rem; font-size: 1.5rem; line-height: 1.15; }
   .pa-kpis-resumo .pa-kpi-apoio { line-height: 1.25; }
   .pa-kpis-resumo .pa-kpi-variacao { padding-top: 0.25rem; line-height: 1.25; }
-  .pa-rosca { width: 7rem; flex-shrink: 0; }
-  .pa-ponto { border-left: 3px solid theme('colors.primary.300'); padding-left: 0.625rem; }
-  .pa-ponto-link { display: block; border-radius: 4px; color: inherit; text-decoration: none; }
-  .pa-ponto-link:hover p:first-child { text-decoration: underline; text-underline-offset: 2px; }
+  /* Rosca grande (Composição dos Desligamentos e NPS): legenda acima, rosca de 220px (200px abaixo de lg) com o total no centro, rodapé. */
+  .pa-composicao { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; }
+  .pa-rosca-grande { position: relative; width: 220px; max-width: 100%; margin-inline: auto; flex-shrink: 0; }
+  @media (max-width: 1023px) { .pa-rosca-grande { width: 200px; } }
+  .pa-rosca-centro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  .pa-rosca-centro b { font-size: 2rem; line-height: 1; font-weight: 700; color: theme('colors.text-primary'); font-variant-numeric: tabular-nums; }
+  .pa-rosca-centro span { margin-top: 0.25rem; font-size: 11.5px; color: theme('colors.text-secondary'); }
+  .pa-rosca-legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1.25rem; font-size: 12.5px; color: theme('colors.text-secondary'); }
+  .pa-rosca-legenda li { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .pa-rosca-legenda strong { color: theme('colors.text-primary'); }
+  .pa-rosca-rodape { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid theme('colors.border'); padding-top: 0.625rem; font-size: 11.5px; color: theme('colors.text-secondary'); }
+  .pa-rosca-rodape dd { margin: 0; font-size: 14px; font-weight: 700; color: theme('colors.text-primary'); }
+  /* Atalhos empilhados ao lado de Admissões × Desligamentos: juntos ocupam a altura do gráfico vizinho. */
+  .pa-atalhos-pilha { display: flex; flex-direction: column; gap: 0.75rem; }
+  .pa-atalhos-pilha .pa-atalho { flex: 1; padding: 0.875rem 1.125rem; }
+  /* Gráficos fluidos (chart-helpers, 'fluido' => true): foco visível na área de hover de cada mês. */
+  /* Gráficos fluidos com rolagem horizontal: o fade só aparece depois que há conteúdo escondido à esquerda (classe posta pelo JS). */
+  .pa-rolagem { position: relative; display: flex; align-items: flex-start; }
+  .pa-rolagem::before { content: ''; position: absolute; top: 0; bottom: 0; left: var(--pa-eixo, 0px); width: 28px; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .15s; background: linear-gradient(to right, theme('colors.surface'), transparent); }
+  .pa-rolagem.pa-rolagem--esq::before { opacity: 1; }
+  .pa-fluido .pa-fluido-hit:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: -2px; }
   .pa-atalho { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; border: 1px dashed theme('colors.primary.300'); border-radius: theme('borderRadius.ds-lg'); background: theme('colors.surface'); padding: 0.75rem 1rem; color: inherit; text-decoration: none; transition: border-color .15s ease; }
   .pa-atalho:hover { border-color: theme('colors.primary.600'); }
   .pa-atalho-ir { flex-shrink: 0; font-size: 12px; font-weight: 600; color: theme('colors.primary.700'); white-space: nowrap; }

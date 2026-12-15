@@ -261,7 +261,27 @@
     });
     container.dataset.paAba = slug;
     sincronizarCamposAba(slug);
+    prepararRolagens(container);
     if (modoHistorico === 'push') registrarHistorico(slug);
+  }
+
+  // Gráficos fluidos com rolagem horizontal (celular): a primeira vez que ficam visíveis, vão ao fim (meses mais
+  // recentes) e o fade da borda esquerda indica conteúdo à esquerda. Painéis ocultos têm largura 0 — só
+  // posicionam quando visíveis. Sem JavaScript, o gráfico simplesmente abre no início (comportamento anterior).
+  function prepararRolagens(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-pa-rolagem]').forEach(function (area) {
+      if (!area.clientWidth) return; // painel oculto
+      var moldura = area.parentNode;
+      if (!area.dataset.paRolagemPronta) {
+        area.dataset.paRolagemPronta = '1';
+        area.addEventListener('scroll', function () {
+          moldura.classList.toggle('pa-rolagem--esq', area.scrollLeft > 1);
+        }, { passive: true });
+        if (area.scrollWidth > area.clientWidth) area.scrollLeft = area.scrollWidth;
+      }
+      moldura.classList.toggle('pa-rolagem--esq', area.scrollLeft > 1);
+    });
   }
 
   // Uma única chamada por interação (§42): o backend devolve o bloco de resultado inteiro já
@@ -314,6 +334,7 @@
         sincronizarCamposAba(abaNova);
         var abaNovaEl = novoContainer.querySelector('[data-pa-aba-link][aria-selected="true"]');
         if (abaNovaEl) centralizarAba(abaNovaEl);
+        prepararRolagens(novoContainer);
         // URL = estado que o servidor efetivamente devolveu (valores já validados), só depois do sucesso.
         sincronizarUrl(readState(novoContainer), modoHistorico);
       })
@@ -606,5 +627,12 @@
     };
     aplicarAltura();
     window.addEventListener('resize', aplicarAltura);
+  })();
+
+  // Carga inicial: gráficos rolláveis da aba visível vão ao fim.
+  (function iniciarRolagens() {
+    var iniciar = function () { prepararRolagens(getContainer()); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
+    else iniciar();
   })();
 })();

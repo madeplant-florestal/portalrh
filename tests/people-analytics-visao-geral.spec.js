@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { credenciaisAdmin } = require('./support/credenciais-admin');
 
-// People Analytics — Etapa D (2026-12): Visão geral (KPIs, composição, pontos de atenção, atalhos) e Integração/NPS.
+// People Analytics — Etapa D (2026-12): Visão geral (KPIs, composição, atalhos empilhados) e Integração/NPS; gráficos de altura fixa e texto real.
 // Testa NAVEGAÇÃO e PROPORÇÕES; os valores são provados contra o painel em
 // tests/php/integration_people_analytics_visao_geral.php.
 const entryPath = process.env.ENTRY_PATH || '/';
@@ -62,13 +62,15 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
     expect(q.get('gestor')).toBe('987654');
     await page.goBack();
 
-    // Ponto de atenção (quando houver) -> aba do assunto
-    const ponto = page.locator('[data-pa-pontos-atencao] a[data-pa-ir-aba]').first();
-    if (await ponto.count()) {
-      const destino = await ponto.getAttribute('data-pa-ir-aba');
-      await ponto.click();
-      await expect.poll(() => abaAtiva(page)).toBe(destino);
-    }
+    // Pontos de Atenção saiu da tela; os atalhos ficam empilhados ao lado de Admissões × Desligamentos
+    await expect(page.locator('[data-pa-pontos-atencao]')).toHaveCount(0);
+    const pilha = page.locator('section.pa-atalhos-pilha[aria-label="Atalhos para as demais abas"]');
+    await expect(pilha.locator('a[data-pa-ir-aba]')).toHaveCount(3);
+    const caixaPilha = await pilha.boundingBox();
+    const caixaGrafico = await page.locator('article:has(h2:text("Admissões × Desligamentos"))').boundingBox();
+    expect(Math.abs(caixaPilha.y - caixaGrafico.y)).toBeLessThan(2);
+    expect(Math.abs(caixaPilha.height - caixaGrafico.height)).toBeLessThan(2);
+    expect(caixaPilha.x).toBeGreaterThan(caixaGrafico.x + caixaGrafico.width - 1);
     expect(ajax).toEqual([]); // trocar de aba nunca recarrega dados
 
     // "Como calculamos": recolhido por padrão, abre ao clicar
@@ -183,7 +185,7 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
       const integ = await page.evaluate(() => {
         const cards = [...document.querySelectorAll('[aria-label="Indicadores de Integração/Onboarding"] .pa-kpi')].map((c) => c.getBoundingClientRect());
         const nps = document.querySelector('[data-pa-nps]');
-        const rosca = nps ? nps.querySelector('.pa-rosca') : null;
+        const rosca = nps ? nps.querySelector('.pa-rosca-grande') : null;
         const evolucao = nps ? nps.previousElementSibling.getBoundingClientRect() : null;
         return {
           rolaHorizontal: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -205,7 +207,7 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
         expect(integ.alturasIguais).toBe(true);
       }
       if (integ.roscaLargura) {
-        expect(integ.roscaLargura).toBeLessThanOrEqual(120); // rosca de resumo, nunca o elemento dominante
+        expect(integ.roscaLargura).toBeLessThanOrEqual(222); // rosca de 220px (200px no celular), nunca maior
         if (vp.graficoDoisTercos) {
           expect(integ.lado).toBe(true);
           expect(integ.evolucaoLargura / (integ.evolucaoLargura + integ.npsLargura)).toBeGreaterThan(0.6); // evolução ~2/3

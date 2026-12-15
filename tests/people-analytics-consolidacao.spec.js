@@ -59,6 +59,10 @@ test.describe('People Analytics — Indicadores de RH consolidados', () => {
       await expect(bloco(page, nome)).toHaveCount(1);
     }
     await expect(bloco(page, 'turnover-acumulado')).toContainText('Metodologia própria');
+    // O demonstrativo mensal fica recolhido por padrão: abrir o <details> e então conferir a primeira linha.
+    const demonstrativo = bloco(page, 'turnover-acumulado').locator('details[data-pa-demonstrativo-acumulado]');
+    await expect(demonstrativo).not.toHaveAttribute('open', /.*/);
+    await demonstrativo.locator('summary', { hasText: 'Ver demonstrativo mensal' }).click();
     await expect(bloco(page, 'turnover-acumulado').locator('[data-pa-tabela-acumulado] tbody tr').first()).toBeVisible();
     // Navegação: nenhuma aba/link "Indicadores de RH" além do próprio módulo.
     await expect(page.locator('a[href$="/admin/indicadores-rh"]')).toHaveCount(0);

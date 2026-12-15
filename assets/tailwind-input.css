@@ -383,6 +383,12 @@
   /* Tabelas consolidadas da aba Turnover (Etapa C — 2026-11): densidade de painel executivo, números alinhados à
      direita (tabular), cabeçalho fixo dentro da própria rolagem (vertical e, no celular, horizontal — a página nunca). */
   .pa-tabela-rolagem { max-height: 26rem; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-md'); }
+  /* Turnover por Empresa × Setor lado a lado: tabela de no máximo 18rem (card ≈ 420px), rolagem interna com cabeçalho fixo. */
+  .pa-tabela-rolagem--par { max-height: 18rem; }
+  /* Demonstrativo mensal recolhido (Turnover Acumulado no Ano). */
+  .pa-demonstrativo-resumo { cursor: pointer; display: inline-block; padding: 0.375rem 0.75rem; border: 1px solid theme('colors.border'); border-radius: theme('borderRadius.ds-md'); background: theme('colors.surface'); font-size: 12px; font-weight: 600; color: theme('colors.text-primary'); }
+  .pa-demonstrativo-resumo:hover { background: theme('colors.surface-secondary'); }
+  .pa-demonstrativo-resumo:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
   .pa-tabela { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
   .pa-tabela thead th { position: sticky; top: 0; z-index: 1; background: theme('colors.surface-secondary'); padding: 0.5rem 0.625rem; text-align: left; vertical-align: bottom; white-space: normal; font-size: 11px; line-height: 1.25; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: theme('colors.text-secondary'); border-bottom: 1px solid theme('colors.border'); }
   .pa-tabela tbody th, .pa-tabela tbody td { padding: 0.5rem 0.625rem; border-bottom: 1px solid theme('colors.border'); vertical-align: middle; color: theme('colors.text-primary'); }

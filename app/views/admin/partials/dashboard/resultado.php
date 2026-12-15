@@ -525,14 +525,14 @@ $estadoLinksAba = array_filter([
     $num = static fn($v): string => $v === null ? '—' : number_format((float)$v, 0, ',', '.');
   ?>
 
-  <section class="grid grid-cols-1 items-start gap-4 min-[1400px]:grid-cols-2" aria-label="Turnover por empresa e por setor">
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-tabela="empresa">
+  <section class="grid grid-cols-1 items-stretch gap-4 min-[1400px]:grid-cols-2" aria-label="Turnover por empresa e por setor">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-tabela="empresa">
       <h2 class="text-ds-h3 text-text-primary">Turnover por Empresa</h2>
       <p class="text-[11px] text-text-secondary">Headcount atual = colaboradores ativos hoje · Colaboradores no período = estiveram ativos em algum momento do período (base do turnover) · clique numa empresa para filtrar a página</p>
       <?php if ($linhasEmpresa === []): ?>
         <?= $estadoVazio('Nenhum contrato para os filtros selecionados.', 'refresh') ?>
       <?php else: ?>
-        <div class="pa-tabela-rolagem mt-3">
+        <div class="pa-tabela-rolagem pa-tabela-rolagem--par mt-3">
           <table class="pa-tabela">
             <caption class="sr-only">Turnover por empresa: headcount atual, colaboradores no período, desligamentos e turnover</caption>
             <thead>
@@ -561,13 +561,13 @@ $estadoLinksAba = array_filter([
       <?php endif; ?>
     </article>
 
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-tabela="setor">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-tabela="setor">
       <h2 class="text-ds-h3 text-text-primary">Turnover por Setor</h2>
       <p class="text-[11px] text-text-secondary">Ordenado pelo turnover · cada Setor com sua própria população · Colaboradores no período × <?= Security::e(mb_strtolower($comparativos[$comparativoSelecionado] ?? 'comparativo')) ?> · "Setor não informado" nunca é omitido · clique para filtrar</p>
       <?php if ($linhasSetor === []): ?>
         <?= $estadoVazio('Nenhum contrato para os filtros selecionados.', 'refresh') ?>
       <?php else: ?>
-        <div class="pa-tabela-rolagem mt-3">
+        <div class="pa-tabela-rolagem pa-tabela-rolagem--par mt-3">
           <table class="pa-tabela">
             <caption class="sr-only">Turnover por setor: colaboradores no período, comparativo, desligamentos e turnover</caption>
             <thead>
@@ -601,7 +601,7 @@ $estadoLinksAba = array_filter([
     </article>
   </section>
 
-  <section class="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover por sexo, desligamentos por faixa etária e por motivo">
+  <section class="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover por sexo, desligamentos por faixa etária e por motivo">
     <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
       <h2 class="text-ds-h3 text-text-primary">Turnover por Sexo</h2>
       <p class="text-[11px] text-text-secondary">Mesma metodologia do Turnover Geral, segmentada pelo sexo oficial do METADADOS · clique para filtrar</p>
@@ -634,11 +634,11 @@ $estadoLinksAba = array_filter([
       </div>
     </article>
 
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
       <h2 class="text-ds-h3 text-text-primary">Desligamentos por Faixa Etária</h2>
       <p class="text-[11px] text-text-secondary">Quantidade de desligamentos do período, por idade na rescisão (não é taxa de turnover)</p>
       <?php if ($painel['turnover']['faixa_etaria'] === null): ?>
-        <?= $estadoVazio('Dados insuficientes — nenhum desligamento classificável por idade no período.', 'clock') ?>
+        <?= $estadoVazio('Dados insuficientes — nenhum desligamento classificável por idade no período.', 'clock', true) ?>
       <?php else: ?>
         <div class="mt-3 space-y-2">
           <?php $maxFaixa = max(array_column($painel['turnover']['faixa_etaria']['faixas'], 'quantidade')) ?: 1; ?>
@@ -649,12 +649,12 @@ $estadoLinksAba = array_filter([
       <?php endif; ?>
     </article>
 
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting md:col-span-2 xl:col-span-1">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting md:col-span-2 xl:col-span-1">
       <h2 class="text-ds-h3 text-text-primary">Desligamentos por Motivo</h2>
       <p class="text-[11px] text-text-secondary">Motivo formal do cadastro (RHCONTRATOS) · mesma classificação do Dashboard de Turnover · códigos não mapeados entram em Outros · clique para filtrar</p>
       <?php $motivos = $painel['desligamentos_por_motivo']; ?>
       <?php if ($motivos['total'] === 0): ?>
-        <?= $estadoVazio('Nenhum desligamento no período.', 'exit') ?>
+        <?= $estadoVazio('Nenhum desligamento no período.', 'exit', true) ?>
       <?php else: ?>
         <?php $maxMotivo = max(array_column($motivos['categorias'], 'quantidade')) ?: 1; ?>
         <div class="mt-3 space-y-2">
@@ -718,8 +718,8 @@ $estadoLinksAba = array_filter([
     <p class="text-[11px] text-text-muted">Valem só para os blocos abaixo (Turnover Precoce, Motivos, Permanência, Turnover Acumulado e quadro por dimensão), combinados com Empresa, Setor e Sexo; não alteram os KPIs nem as tabelas acima.</p>
   </form>
   <?= $secaoDivisor('Permanência e motivos') ?>
-  <section class="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover precoce, motivos de rescisão e tempo de permanência" data-pa-bloco="permanencia">
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="turnover-precoce">
+  <section class="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover precoce, motivos de rescisão e tempo de permanência" data-pa-bloco="permanencia">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="turnover-precoce">
       <h2 class="text-ds-h3 text-text-primary">Turnover Precoce</h2>
       <p class="text-[11px] text-text-secondary">Desligamentos do período com até 90 dias de casa, sobre o total de desligamentos do período (não é taxa de turnover) · faixas de permanência na saída</p>
       <?php if ($tp['total_desligamentos'] > 0): ?>
@@ -731,15 +731,15 @@ $estadoLinksAba = array_filter([
           <?php endforeach; ?>
         </div>
       <?php else: ?>
-        <?= $estadoVazio('Nenhum desligamento no período selecionado.', 'exit') ?>
+        <?= $estadoVazio('Nenhum desligamento no período selecionado.', 'exit', true) ?>
       <?php endif; ?>
     </article>
 
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="motivos-rescisao">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-bloco="motivos-rescisao">
       <h2 class="text-ds-h3 text-text-primary">Motivos de Rescisão</h2>
       <p class="text-[11px] text-text-secondary">Descrição oficial do METADADOS, sem renomear (detalha as categorias de "Desligamentos por Motivo") · principais 8</p>
       <?php if ($painel['motivos_rescisao'] === []): ?>
-        <?= $estadoVazio('Nenhum desligamento no período selecionado.', 'exit') ?>
+        <?= $estadoVazio('Nenhum desligamento no período selecionado.', 'exit', true) ?>
       <?php else: ?>
         <?php $maxMotivoDescricao = max(array_column($painel['motivos_rescisao'], 'quantidade')); ?>
         <div class="mt-3 space-y-2">
@@ -750,11 +750,11 @@ $estadoLinksAba = array_filter([
       <?php endif; ?>
     </article>
 
-    <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting md:col-span-2 xl:col-span-1" data-pa-bloco="tempo-permanencia">
+    <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting md:col-span-2 xl:col-span-1" data-pa-bloco="tempo-permanencia">
       <h2 class="text-ds-h3 text-text-primary">Tempo de Permanência</h2>
       <p class="text-[11px] text-text-secondary">Colaboradores ativos em <?= Security::e($painel['periodo']['fim']->format('d/m/Y')) ?> · mediana ao lado da média (poucos contratos muito antigos distorceriam a média sozinha)</p>
       <?php if ($permanencia['faixas'] === []): ?>
-        <?= $estadoVazio('Sem colaboradores ativos para calcular o tempo de permanência.', 'clock') ?>
+        <?= $estadoVazio('Sem colaboradores ativos para calcular o tempo de permanência.', 'clock', true) ?>
       <?php else: ?>
         <div class="mt-3 flex gap-6">
           <div>
@@ -838,13 +838,20 @@ $estadoLinksAba = array_filter([
 
         <div class="mt-4">
           <?php if (count($pontosComBase) >= 2): ?>
-            <?= dashboard_line_chart(array_column($pontosComBase, 'competencia'), array_column($pontosComBase, 'taxa'), $pa['brand500'], $pa['brand100'], '%', 'Turnover acumulado no ano ' . $acumulado['ano'] . ', por mês') ?>
+            <?= dashboard_multi_line_chart(
+              array_column($pontosComBase, 'competencia'),
+              [['label' => 'TO acumulado', 'color' => $pa['brand500'], 'values' => array_column($pontosComBase, 'taxa'), 'rotulos' => 'picos']],
+              '%', 1, 'Turnover acumulado no ano ' . $acumulado['ano'] . ', por mês',
+              ['fluido' => true, 'altura' => 260, 'eixo' => 'redondo']
+          ) ?>
           <?php else: ?>
             <p class="px-4 py-6 text-center text-[12px] text-text-secondary">O gráfico aparece a partir do segundo mês com base de ativos; o demonstrativo abaixo já mostra o acumulado.</p>
           <?php endif; ?>
         </div>
 
-        <div class="responsive-table-wrap mt-4">
+        <details class="pa-demonstrativo mt-4" data-pa-demonstrativo-acumulado>
+          <summary class="pa-demonstrativo-resumo">Ver demonstrativo mensal (<?= count($acumulado['meses']) ?> <?= count($acumulado['meses']) === 1 ? 'mês' : 'meses' ?>)</summary>
+        <div class="responsive-table-wrap mt-3">
           <table class="min-w-full text-xs" data-pa-tabela-acumulado>
             <caption class="sr-only">Demonstrativo mensal do turnover acumulado no ano <?= (int)$acumulado['ano'] ?></caption>
             <thead>
@@ -871,6 +878,7 @@ $estadoLinksAba = array_filter([
             </tbody>
           </table>
         </div>
+        </details>
       <?php endif; ?>
     </section>
   <?php endif; ?>
@@ -1293,7 +1301,7 @@ $estadoLinksAba = array_filter([
           <div class="mt-2"><?= dashboard_multi_line_chart(
               $io['mensal']['labels'],
               [['label' => 'NPS', 'color' => $pa['brand500'], 'values' => $io['mensal']['nps']]],
-              '', 1, 'NPS de Integração por mês', ['min' => -100, 'max' => 100]
+              '', 1, 'NPS de Integração por mês', ['min' => -100, 'max' => 100, 'fluido' => true, 'altura' => 320, 'passo' => 50, 'zero_destacado' => true]
           ) ?></div>
         <?php else: ?>
           <?= $estadoVazio('A evolução aparece quando houver respostas em pelo menos dois meses do período.', 'smile') ?>

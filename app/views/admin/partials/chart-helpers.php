@@ -713,17 +713,20 @@ if (!function_exists('dashboard_fluido_envolver')) {
 
 if (!function_exists('dashboard_fluido_eixo_y')) {
     // Grade horizontal + rótulos do eixo Y (ficam no padding do contêiner, por isso x negativo).
-    function dashboard_fluido_eixo_y(float $teto, float $passo, float $topo, float $alturaPlot, string $sufixo = '', string $parte = 'grade'): string
+    function dashboard_fluido_eixo_y(float $teto, float $passo, float $topo, float $alturaPlot, string $sufixo = '', string $parte = 'grade', float $minimo = 0.0, bool $zeroDestacado = false): string
     {
         $svg = '';
         $casas = fmod($passo, 1.0) !== 0.0 ? 1 : 0;
-        $marcas = (int)round($teto / $passo);
+        $marcas = (int)round(($teto - $minimo) / $passo);
         for ($t = 0; $t <= $marcas; $t++) {
-            $valor = $passo * $t;
-            $y = $topo + $alturaPlot - ($valor / $teto) * $alturaPlot;
+            $valor = $minimo + $passo * $t;
+            $y = $topo + $alturaPlot - (($valor - $minimo) / ($teto - $minimo)) * $alturaPlot;
             if ($parte === 'rotulos') {
                 // Coluna fixa do eixo: alinhado à direita da coluna, 8px de folga até a grade.
                 $svg .= '<text x="100%" dx="-8" y="' . dashboard_fmt($y + 4) . '" text-anchor="end" font-size="11" fill="#5B5F4E">' . Security::e(number_format($valor, $casas, ',', '.') . $sufixo) . '</text>';
+            } elseif ($zeroDestacado && abs($valor) < 1e-9) {
+                // Linha do zero (escalas com valores negativos): contínua, 1,5px, um pouco mais escura que a grade.
+                $svg .= '<line x1="0" x2="100%" y1="' . dashboard_fmt($y) . '" y2="' . dashboard_fmt($y) . '" stroke="#C9C6B6" stroke-width="1.5"></line>';
             } else {
                 $svg .= '<line x1="0" x2="100%" y1="' . dashboard_fmt($y) . '" y2="' . dashboard_fmt($y) . '" stroke="#E2DFD0" stroke-dasharray="3 5"></line>';
             }
@@ -735,7 +738,8 @@ if (!function_exists('dashboard_fluido_eixo_y')) {
 if (!function_exists('dashboard_multi_line_chart_fluido')) {
     // Opções: altura (px, padrão 260), media (float|null: linha pontilhada horizontal), eixo ('redondo'), valores (false oculta).
     // Por série: 'estilo' => 'tracejado' (linha cinza tracejada, marcador vazado menor) e 'rotulos' => 'todos'|'extremos'|'nenhum'
-    // ('extremos' = primeiro, último, maior e menor ponto da série).
+    // ('extremos' = primeiro, último, maior e menor ponto da série; 'picos' = primeiro, último e maior).
+    // Escala fixa opt-in: min/max/passo (aceita negativos) e zero_destacado (linha do zero contínua e mais forte).
     function dashboard_multi_line_chart_fluido(array $labels, array $series, string $suffix, int $decimals, string $ariaLabel, array $opcoes): string
     {
         $altura = (float)($opcoes['altura'] ?? 260.0);
@@ -757,14 +761,22 @@ if (!function_exists('dashboard_multi_line_chart_fluido')) {
             $maximo = max($maximo, (float)$opcoes['media']);
         }
         [$teto, $passo] = ($opcoes['eixo'] ?? '') === 'redondo' ? dashboard_eixo_redondo($maximo) : [dashboard_nice_max($maximo), dashboard_nice_max($maximo) / 4];
-        $yDe = static fn(float $v): float => $topo + $plotH - ($v / $teto) * $plotH;
+        // Escala fixa opt-in (ex.: NPS de −100 a +100): 'min'/'max' (e 'passo', padrão = 1/4 da faixa) substituem a automática.
+        $minimo = 0.0;
+        if (isset($opcoes['min']) || isset($opcoes['max'])) {
+            $minimo = (float)($opcoes['min'] ?? 0.0);
+            $teto = (float)($opcoes['max'] ?? $teto);
+            $passo = (float)($opcoes['passo'] ?? (($teto - $minimo) / 4));
+        }
+        $zeroDestacado = ($opcoes['zero_destacado'] ?? false) === true && $minimo < 0;
+        $yDe = static fn(float $v): float => $topo + $plotH - (($v - $minimo) / ($teto - $minimo)) * $plotH;
         $xPct = static fn(int $i): float => ($i + 0.5) / $n * 100;
         $fmt = static fn(float $v): string => number_format($v, $decimals, ',', '.') . $suffix;
         $estiloSvg = 'display:block;width:100%;height:' . dashboard_fmt($altura) . 'px;overflow:visible';
 
         $svg = '<svg class="pa-fluido" style="' . $estiloSvg . '" role="img" aria-label="' . Security::e($ariaLabel) . '">';
-        $svg .= dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, $suffix);
-        $rotulosY = dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, $suffix, 'rotulos');
+        $svg .= dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, $suffix, 'grade', $minimo, $zeroDestacado);
+        $rotulosY = dashboard_fluido_eixo_y($teto, $passo, $topo, $plotH, $suffix, 'rotulos', $minimo, $zeroDestacado);
         foreach ($labels as $i => $rotulo) {
             $svg .= '<text x="' . dashboard_fmt($xPct((int)$i)) . '%" y="' . dashboard_fmt($altura - 8) . '" text-anchor="middle" font-size="11.5" fill="#5B5F4E">' . Security::e((string)$rotulo) . '</text>';
         }
@@ -846,13 +858,16 @@ if (!function_exists('dashboard_multi_line_chart_fluido')) {
             }
             $destaques = [];
             if ($valores !== []) {
-                $destaques = [array_key_first($valores), array_key_last($valores), array_search(max($valores), $valores, true), array_search(min($valores), $valores, true)];
+                $destaques = [array_key_first($valores), array_key_last($valores), array_search(max($valores), $valores, true)];
+                if ($modoRotulos !== 'picos') { // 'picos' = primeiro, último e maior; 'extremos' também rotula o menor
+                    $destaques[] = array_search(min($valores), $valores, true);
+                }
             }
             foreach ($pontosPorSerie[$indice] as $pontos) {
                 foreach ($pontos as $p) {
                     $destaque = in_array($p['i'], $destaques, true);
-                    $svg .= '<g pointer-events="none"><circle cx="' . dashboard_fmt($p['pct']) . '%" cy="' . dashboard_fmt($p['y']) . '" r="' . ($tracejada ? '3' : ($destaque && $modoRotulos === 'extremos' ? '4.5' : '3.5')) . '" fill="' . ($tracejada || $p['parcial'] ? '#ffffff' : $cor) . '" stroke="' . $cor . '" stroke-width="2"></circle>';
-                    if ($modoRotulos === 'todos' || ($modoRotulos === 'extremos' && $destaque)) {
+                    $svg .= '<g pointer-events="none"><circle cx="' . dashboard_fmt($p['pct']) . '%" cy="' . dashboard_fmt($p['y']) . '" r="' . ($tracejada ? '3' : ($destaque && ($modoRotulos === 'extremos' || $modoRotulos === 'picos') ? '4.5' : '3.5')) . '" fill="' . ($tracejada || $p['parcial'] ? '#ffffff' : $cor) . '" stroke="' . $cor . '" stroke-width="2"></circle>';
+                    if ($modoRotulos === 'todos' || (($modoRotulos === 'extremos' || $modoRotulos === 'picos') && $destaque)) {
                         $svg .= '<text x="' . dashboard_fmt($p['pct']) . '%" y="' . dashboard_fmt($p['y'] - 10) . '" text-anchor="middle" font-size="12" font-weight="700" fill="#2B2E22">' . Security::e($fmt($p['v'])) . '</text>';
                     }
                     $svg .= '</g>';

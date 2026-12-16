@@ -87,6 +87,9 @@ $dangerButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-ds
             <?php if ($table === 'empresas'): ?>
               <th class="p-3 text-left font-medium text-text-secondary">Setores</th>
               <th class="p-3 text-left font-medium text-text-secondary">Colaboradores ativos</th>
+            <?php elseif ($table === 'cargos'): ?>
+              <th class="p-3 text-left font-medium text-text-secondary" title="Registros do hub local de colaboradores que usam este cargo">Cadastros locais vinculados</th>
+              <th class="p-3 text-left font-medium text-text-secondary" title="Contratos vigentes hoje no METADADOS com o código oficial deste cargo">Colaboradores ativos (METADADOS)</th>
             <?php else: ?>
               <th class="p-3 text-left font-medium text-text-secondary">Uso em colaboradores</th>
             <?php endif; ?>
@@ -106,7 +109,10 @@ $dangerButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-ds
               </td>
               <?php if ($table === 'empresas'): ?>
                 <td class="p-3 text-text-secondary"><?= (int)($item['setores_count'] ?? 0) ?></td>
+                <td class="p-3 text-text-secondary"><?= ui_contagem((int)($item['usage_count'] ?? 0), (int)($item['usage_sem_identidade'] ?? 0)) ?></td>
+              <?php elseif ($table === 'cargos'): ?>
                 <td class="p-3 text-text-secondary"><?= (int)($item['usage_count'] ?? 0) ?></td>
+                <td class="p-3 text-text-secondary"><?= $item['colaboradores_ativos'] === null ? '<span title="Cargo sem código oficial do METADADOS: não há correspondência segura com os contratos">—</span>' : ui_contagem((int)$item['colaboradores_ativos'], (int)($item['colaboradores_ativos_sem_identidade'] ?? 0)) ?></td>
               <?php else: ?>
                 <td class="p-3 text-text-secondary"><?= (int)($item['usage_count'] ?? 0) ?></td>
               <?php endif; ?>
@@ -146,7 +152,10 @@ $dangerButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-ds
           <div class="mt-1 text-sm text-text-secondary">Slug: <?= Security::e($item['slug']) ?></div>
           <?php if ($table === 'empresas'): ?>
             <div class="mt-1 text-sm text-text-secondary">Setores: <?= (int)($item['setores_count'] ?? 0) ?></div>
-            <div class="mt-1 text-sm text-text-secondary">Colaboradores ativos: <?= (int)($item['usage_count'] ?? 0) ?></div>
+            <div class="mt-1 text-sm text-text-secondary">Colaboradores ativos: <?= ui_contagem((int)($item['usage_count'] ?? 0), (int)($item['usage_sem_identidade'] ?? 0)) ?></div>
+          <?php elseif ($table === 'cargos'): ?>
+            <div class="mt-1 text-sm text-text-secondary">Cadastros locais vinculados: <?= (int)($item['usage_count'] ?? 0) ?></div>
+            <div class="mt-1 text-sm text-text-secondary">Colaboradores ativos (METADADOS): <?= $item['colaboradores_ativos'] === null ? '—' : ui_contagem((int)$item['colaboradores_ativos'], (int)($item['colaboradores_ativos_sem_identidade'] ?? 0)) ?></div>
           <?php else: ?>
             <div class="mt-1 text-sm text-text-secondary">Vinculados: <?= (int)($item['usage_count'] ?? 0) ?></div>
           <?php endif; ?>

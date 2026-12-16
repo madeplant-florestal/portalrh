@@ -235,7 +235,7 @@ class AdminSetoresController extends AdminCatalogosController
         echo "\xEF\xBB\xBF";
 
         $output = fopen('php://output', 'wb');
-        fputcsv($output, ['Setor', 'Empresa', 'Slug', 'Status', 'Cargos vinculados', 'Colaboradores vinculados', 'Data cadastro'], ';');
+        fputcsv($output, ['Setor', 'Empresa', 'Slug', 'Status', 'Cargos vinculados', 'Colaboradores vinculados', 'Contratos sem CPF válido (contagem estimada se > 0)', 'Data cadastro'], ';');
         foreach ($rows as $row) {
             fputcsv($output, [
                 (string)($row['nome'] ?? ''),
@@ -244,6 +244,7 @@ class AdminSetoresController extends AdminCatalogosController
                 (int)($row['ativo'] ?? 0) === 1 ? 'Ativo' : 'Inativo',
                 (int)($row['cargos_vinculados'] ?? 0),
                 (int)($row['colaboradores_vinculados'] ?? 0),
+                (int)($row['colaboradores_sem_identidade'] ?? 0),
                 !empty($row['created_at']) ? date('d/m/Y H:i', strtotime((string)$row['created_at'])) : '-',
             ], ';');
         }
@@ -266,7 +267,7 @@ class AdminSetoresController extends AdminCatalogosController
         $xml .= $this->excelRow([['Gerado em: ' . date('d/m/Y H:i'), null]]);
         $xml .= $this->excelRow([]);
         $xml .= $this->excelRow([
-            ['Setor', 'h'], ['Empresa', 'h'], ['Slug', 'h'], ['Status', 'h'], ['Cargos vinculados', 'h'], ['Colaboradores vinculados', 'h'], ['Data cadastro', 'h']
+            ['Setor', 'h'], ['Empresa', 'h'], ['Slug', 'h'], ['Status', 'h'], ['Cargos vinculados', 'h'], ['Colaboradores vinculados', 'h'], ['Contratos sem CPF válido (contagem estimada se > 0)', 'h'], ['Data cadastro', 'h']
         ]);
         foreach ($rows as $row) {
             $xml .= $this->excelRow([
@@ -276,6 +277,7 @@ class AdminSetoresController extends AdminCatalogosController
                 [(int)($row['ativo'] ?? 0) === 1 ? 'Ativo' : 'Inativo', null],
                 [(string)(int)($row['cargos_vinculados'] ?? 0), null],
                 [(string)(int)($row['colaboradores_vinculados'] ?? 0), null],
+                [(string)(int)($row['colaboradores_sem_identidade'] ?? 0), null],
                 [!empty($row['created_at']) ? date('d/m/Y H:i', strtotime((string)$row['created_at'])) : '-', null],
             ]);
         }
@@ -306,7 +308,7 @@ class AdminSetoresController extends AdminCatalogosController
                 $this->truncateText((string)($row['empresa_nome'] ?? 'Sem empresa'), 24),
                 (int)($row['ativo'] ?? 0) === 1 ? 'Ativo' : 'Inativo',
                 (string)(int)($row['cargos_vinculados'] ?? 0),
-                (string)(int)($row['colaboradores_vinculados'] ?? 0),
+                ((int)($row['colaboradores_sem_identidade'] ?? 0) > 0 ? '~' : '') . (string)(int)($row['colaboradores_vinculados'] ?? 0),
             ]);
         }
 

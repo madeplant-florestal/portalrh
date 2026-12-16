@@ -104,11 +104,11 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
       <p class="mt-2 text-3xl font-bold text-text-primary"><?= (int)($summary['contratos'] ?? 0) ?></p>
     </div>
     <div class="rounded-ds-lg bg-white p-5 shadow-sm ring-1 ring-border">
-      <p class="text-sm font-medium text-text-secondary">Colaboradores ativos</p>
+      <p class="text-sm font-medium text-text-secondary">Contratos ativos</p>
       <p class="mt-2 text-3xl font-bold text-success"><?= (int)($summary['ativos'] ?? 0) ?></p>
     </div>
     <div class="rounded-ds-lg bg-white p-5 shadow-sm ring-1 ring-border">
-      <p class="text-sm font-medium text-text-secondary">Colaboradores desligados</p>
+      <p class="text-sm font-medium text-text-secondary">Contratos desligados</p>
       <p class="mt-2 text-3xl font-bold text-text-secondary"><?= (int)($summary['desligados'] ?? 0) ?></p>
     </div>
     <div class="rounded-ds-lg bg-white p-5 shadow-sm ring-1 ring-border">
@@ -120,10 +120,18 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
       <p class="mt-2 text-3xl font-bold text-warning"><?= (int)($summary['cargos_distintos'] ?? 0) ?></p>
     </div>
     <div class="rounded-ds-lg bg-white p-5 shadow-sm ring-1 ring-border">
-      <p class="text-sm font-medium text-text-secondary">Pessoas distintas</p>
+      <p class="text-sm font-medium text-text-secondary">Pessoas distintas (CPF válido)</p>
       <p class="mt-2 text-3xl font-bold text-primary-600"><?= (int)($summary['pessoas_distintas'] ?? 0) ?></p>
+      <?php if ((int)($summary['contratos_sem_cpf_valido'] ?? 0) > 0): ?>
+        <p class="mt-1 text-xs text-text-secondary" data-colaboradores-sem-cpf="1">+ <?= (int)$summary['contratos_sem_cpf_valido'] ?> contrato(s) sem CPF válido, não identificados com segurança. Estimativa total: ≈<?= (int)($summary['pessoas_estimadas'] ?? 0) ?> pessoas (contagem não exata)</p>
+      <?php endif; ?>
     </div>
   </div>
+  <ul class="-mt-2 flex flex-wrap items-center gap-2 text-xs" data-colaboradores-situacoes="1" aria-label="Contratos por situação">
+    <?php foreach ([['transferidos', ContratoSituacaoService::TRANSFERIDO], ['admissoes_futuras', ContratoSituacaoService::ADMISSAO_FUTURA], ['ausentes_sem_correspondencia', ContratoSituacaoService::AUSENTE_NA_ORIGEM], ['inconclusivos', ContratoSituacaoService::INCONCLUSIVO]] as [$chaveResumo, $situacaoResumo]): ?>
+      <li><?= ui_badge(ContratoSituacaoService::rotulo($situacaoResumo) . ': ' . (int)($summary[$chaveResumo] ?? 0), ContratoSituacaoService::tom($situacaoResumo)) ?></li>
+    <?php endforeach; ?>
+  </ul>
   <p class="-mt-3 text-xs text-text-secondary" data-colaboradores-indicadores-nota="1">Os indicadores acima mostram toda a base que você pode consultar e <strong>não acompanham</strong> os filtros abaixo; o total da lista filtrada aparece junto à tabela.</p>
 
   <div class="rounded-ds-lg bg-white p-5 shadow-sm ring-1 ring-border">
@@ -136,7 +144,7 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
       <?= ui_multiselect_filtro('empresa', 'Empresa', $empresaOpcoes, $empresaSel, 'Todas') ?>
       <?= ui_multiselect_filtro('setor', 'Setor', $setorOpcoes, $setorSel) ?>
       <?= ui_multiselect_filtro('cargo', 'Cargo', $cargoOpcoes, $cargoSel) ?>
-      <?= ui_multiselect_filtro('situacao', 'Situação', [['ativos', 'Ativos'], ['desligados', 'Desligados']], $situacao) ?>
+      <?= ui_multiselect_filtro('situacao', 'Situação', [['ativos', 'Ativos'], ['desligados', 'Desligados'], ['transferidos', 'Transferidos'], ['admissao_futura', 'Admissão futura'], ['ausentes_sem_correspondencia', 'Ausentes sem correspondência'], ['inconclusivos', 'Inconclusivos']], $situacao) ?>
       <?= ui_multiselect_filtro('sexo', 'Sexo', [['M', 'Masculino'], ['F', 'Feminino'], ['nao_informado', 'Não informado']], $sexoSel) ?>
       <?= ui_multiselect_filtro('situacao_metadados', 'Situação METADADOS', [['sincronizado', 'Sincronizado'], ['ausente', 'Ausente na origem']], $situacaoMetadadosSel) ?>
       <div>
@@ -233,7 +241,6 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
         <tbody class="divide-y divide-border">
           <?php foreach ($colaboradores as $colaborador): ?>
             <?php
-              $isActive = (int)($colaborador['ativo'] ?? 0) === 1;
               $isAusente = (int)($colaborador['ausente_na_origem'] ?? 0) === 1;
               $localId = ctype_digit((string)($colaborador['local_id'] ?? '')) ? (int)$colaborador['local_id'] : null;
             ?>
@@ -251,9 +258,7 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
               <?php if ($podeVerSalario): ?><td class="p-3 text-text-primary"><?= Security::e($formatarSalario($colaborador['salario_atual'] ?? null)) ?></td><?php endif; ?>
               <td class="p-3 text-text-primary"><?= Security::e($rotuloSexo($colaborador['sexo'] ?? null)) ?></td>
               <td class="p-3">
-                <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold <?= $isActive ? 'bg-success/10 text-success' : 'bg-surface-secondary text-text-secondary' ?>">
-                  <?= $isActive ? 'Ativo' : 'Desligado' ?>
-                </span>
+                <?= ui_badge(ContratoSituacaoService::rotulo($colaborador['situacao_contratual'] ?? null), ContratoSituacaoService::tom($colaborador['situacao_contratual'] ?? null), 'rounded-full') ?>
               </td>
               <td class="p-3">
                 <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold <?= $isAusente ? 'bg-warning/10 text-warning' : 'bg-surface-secondary text-text-secondary' ?>" <?= $isAusente ? 'title="Registro não encontrado no último sync completo da origem."' : '' ?>>
@@ -307,7 +312,6 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
     <div class="responsive-card-list mt-4 md:hidden">
       <?php foreach ($colaboradores as $colaborador): ?>
         <?php
-          $isActive = (int)($colaborador['ativo'] ?? 0) === 1;
           $isAusente = (int)($colaborador['ausente_na_origem'] ?? 0) === 1;
           $localId = ctype_digit((string)($colaborador['local_id'] ?? '')) ? (int)$colaborador['local_id'] : null;
         ?>
@@ -325,9 +329,7 @@ $totalColunas = 13 + ($podeVerSalario ? 1 : 0) + ($podeGerenciar ? 1 : 0);
           <?php if ($podeVerSalario): ?><div class="mt-1 text-sm text-text-secondary">Salário: <?= Security::e($formatarSalario($colaborador['salario_atual'] ?? null)) ?></div><?php endif; ?>
           <div class="mt-1 text-sm text-text-secondary">Sexo: <?= Security::e($rotuloSexo($colaborador['sexo'] ?? null)) ?></div>
           <div class="mt-3 flex flex-wrap gap-2">
-            <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold <?= $isActive ? 'bg-success/10 text-success' : 'bg-surface-secondary text-text-secondary' ?>">
-              <?= $isActive ? 'Ativo' : 'Desligado' ?>
-            </span>
+            <?= ui_badge(ContratoSituacaoService::rotulo($colaborador['situacao_contratual'] ?? null), ContratoSituacaoService::tom($colaborador['situacao_contratual'] ?? null), 'rounded-full') ?>
             <span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold <?= $isAusente ? 'bg-warning/10 text-warning' : 'bg-surface-secondary text-text-secondary' ?>">
               <?= $isAusente ? 'Ausente na origem' : 'Sincronizado' ?>
             </span>

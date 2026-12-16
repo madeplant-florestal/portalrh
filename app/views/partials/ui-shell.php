@@ -183,9 +183,25 @@ if (!function_exists('ui_page_header')) {
     }
 }
 
+if (!function_exists('ui_contagem')) {
+    /**
+     * Número de um contador de colaboradores. Quando parte dos contratos contados não tem CPF válido (identidade pessoal insegura), o
+     * valor é uma ESTIMATIVA — nunca é exibido como exato: prefixo "≈" + título/leitor de tela explicando quantos contratos.
+     */
+    function ui_contagem(int $valor, int $semIdentidade = 0): string
+    {
+        if ($semIdentidade <= 0) {
+            return (string)$valor;
+        }
+        $aviso = 'Contagem estimada: ' . $semIdentidade . ' contrato(s) sem CPF válido não são identificados com segurança como pessoas.';
+        return '<span title="' . Security::e($aviso) . '" data-contagem-estimada="1"><span aria-hidden="true">≈</span>' . $valor
+            . '<span class="sr-only"> (' . Security::e($aviso) . ')</span></span>';
+    }
+}
+
 if (!function_exists('ui_badge')) {
     /**
-     * Badge de status (§7/§12): texto curto SEMPRE visível + cor semântica (nunca só cor). `$tom`: neutro | primary | success |
+     * Badge de status (§7/§12): texto curto SEMPRE visível + cor semântica (nunca só cor). `$tom`: neutro | primary | lilas | success |
      * warning | danger | info. O texto do status é o do sistema — não é traduzido nem agrupado aqui.
      */
     function ui_badge(string $texto, string $tom = 'neutro', string $extra = ''): string
@@ -197,6 +213,7 @@ if (!function_exists('ui_badge')) {
             'warning' => 'bg-warning/10 text-warning',
             'danger' => 'bg-danger/10 text-danger',
             'info' => 'bg-info/10 text-info',
+            'lilas' => 'ds-badge-lilas', // tom localizado (Admissão futura): contraste 8,85:1; não altera os demais tons
         ];
         return '<span class="inline-flex items-center whitespace-nowrap rounded-ds-sm px-2 py-1 text-ds-badge ' . ($tons[$tom] ?? $tons['neutro']) . ($extra !== '' ? ' ' . $extra : '') . '">' . Security::e($texto) . '</span>';
     }

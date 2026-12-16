@@ -21,6 +21,16 @@ class ColaboradorMetadadosConsultaRepository
 {
     private const ALLOWED_PER_PAGE = [20, 50, 100];
 
+    /** Filtro de Situação contratual: valor do formulário → situação derivada (ContratoSituacaoService). */
+    public const SITUACOES_FILTRO = [
+        'ativos' => ContratoSituacaoService::ATIVO,
+        'desligados' => ContratoSituacaoService::DESLIGADO,
+        'transferidos' => ContratoSituacaoService::TRANSFERIDO,
+        'admissao_futura' => ContratoSituacaoService::ADMISSAO_FUTURA,
+        'ausentes_sem_correspondencia' => ContratoSituacaoService::AUSENTE_NA_ORIGEM,
+        'inconclusivos' => ContratoSituacaoService::INCONCLUSIVO,
+    ];
+
     /** Sentinela do filtro `codigo_setor` para "Setor não informado" — ver montarFiltros(). */
     public const SETOR_NAO_INFORMADO = '__sem_setor__';
 
@@ -39,42 +49,78 @@ class ColaboradorMetadadosConsultaRepository
         return $this->pdo;
     }
 
+    /**
+     * Coluna `situacao_contratual` (CASE) para o SELECT de uma listagem: a MESMA expressão do filtro e do resumo, calculada no banco
+     * (sem classificar linha a linha em PHP e sem depender do sucessor estar na mesma página).
+     *
+     * @return array{0:string,1:array} [expressão com alias `situacao_contratual`, parâmetros]
+     */
+    private function colunaSituacao(string $alias): array
+    {
+        [$expr, $params] = ContratoSituacaoService::expressaoSqlSituacao($alias, DateHelper::hojeOperacional());
+        return [$expr . ' AS situacao_contratual', $params];
+    }
+
     public function summary(?array $codigosSetorPermitidos = null, ?DateTimeImmutable $referencia = null): array
     {
         $dataRef = $referencia ?? DateHelper::hojeOperacional();
-        [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('', $dataRef);
-        [$desligadoSql, $desligadoParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlDesligado('', $dataRef);
-        // `ativos` representa a população vigente AGORA: um contrato marcado `ausente_na_origem
-        // = 1` (chave que sumiu de um sync completo — ver migration de reconciliação) nunca deve
-        // contar aqui, mesmo que `ativo` continue 1 (esse campo não muda de sentido — ver
-        // docstring da migration). `desligados`/`contratos` continuam somando tudo: são
-        // contagens históricas, não population vigente, e a ausência não apaga histórico.
+        [$situacaoSql, $situacaoParams] = ContratoSituacaoService::expressaoSqlSituacao('', $dataRef);
         $where = [ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('id')];
         $params = [];
         $this->aplicarEscopoSetor($where, $params, $codigosSetorPermitidos);
 
-        // `ativos` = vigência contratual; `desligados` = desligamento EFETIVO (demissão anterior à data). Os dois
-        // nunca se sobrepõem; contrato sem demissão, com admissão futura ou desligamento futuro não é "desligado".
+        // O LIMIT máximo da subconsulta interna impede o otimizador de fundi-la (merge): sem ele a expressão de CPF — a parte mais cara — é reavaliada
+        // a cada agregado do SELECT externo (~5x por linha); materializada, é calculada uma vez por contrato.
+        // Mesma classificação da listagem e dos filtros (expressão CASE única). `ativos` = vigência contratual (um contrato
+        // `ausente_na_origem = 1` nunca conta, mesmo com `ativo = 1` preservado no espelho); cada contrato cai em UMA situação.
+        // Pessoas distintas: CPF normalizado e válido (PessoaIdentidadeService) — `codigo_pessoa` é do contexto da empresa e não serve
+        // no consolidado. Contrato sem CPF válido nunca é fundido: vai em `contratos_sem_cpf_valido` e torna a contagem não exata.
         $sql = 'SELECT
                     COUNT(*) AS contratos,
-                    SUM(CASE WHEN ' . $vigenteSql . ' THEN 1 ELSE 0 END) AS ativos,
-                    SUM(CASE WHEN ' . $desligadoSql . ' THEN 1 ELSE 0 END) AS desligados,
+                    SUM(situacao = \'' . ContratoSituacaoService::ATIVO . '\') AS ativos,
+                    SUM(situacao = \'' . ContratoSituacaoService::DESLIGADO . '\') AS desligados,
+                    SUM(situacao = \'' . ContratoSituacaoService::TRANSFERIDO . '\') AS transferidos,
+                    SUM(situacao = \'' . ContratoSituacaoService::ADMISSAO_FUTURA . '\') AS admissoes_futuras,
+                    SUM(situacao = \'' . ContratoSituacaoService::AUSENTE_NA_ORIGEM . '\') AS ausentes_sem_correspondencia,
+                    SUM(situacao = \'' . ContratoSituacaoService::INCONCLUSIVO . '\') AS inconclusivos,
                     COUNT(DISTINCT codigo_empresa) AS empresas,
                     COUNT(DISTINCT COALESCE(NULLIF(codigo_cargo, \'\'), cargo)) AS cargos_distintos,
-                    COUNT(DISTINCT codigo_pessoa) AS pessoas_distintas
-                FROM colaboradores_metadados
-                WHERE ' . implode(' AND ', $where);
+                    COUNT(DISTINCT chave_pessoa) AS pessoas_distintas,
+                    SUM(chave_pessoa IS NULL) AS contratos_sem_cpf_valido,
+                    SUM(chave_pessoa IS NULL AND situacao = \'' . ContratoSituacaoService::ATIVO . '\') AS ativos_sem_cpf_valido,
+                    COUNT(DISTINCT chave_contagem) AS pessoas_estimadas
+                FROM (
+                    SELECT situacao, chave_pessoa, ' . PessoaIdentidadeService::sqlChaveContagemSobre('chave_pessoa', '') . ' AS chave_contagem,
+                           codigo_empresa, codigo_cargo, cargo
+                    FROM (
+                        SELECT id, ' . $situacaoSql . ' AS situacao, ' . PessoaIdentidadeService::sqlChaveSegura('') . ' AS chave_pessoa,
+                               codigo_pessoa, codigo_empresa, codigo_cargo, cargo
+                        FROM colaboradores_metadados
+                        WHERE ' . implode(' AND ', $where) . '
+                        LIMIT 18446744073709551615
+                    ) interna
+                ) base';
         $stmt = $this->connection()->prepare($sql);
-        $stmt->execute(array_merge($vigenteParams, $desligadoParams, $params));
+        $stmt->execute(array_merge($situacaoParams, $params));
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
+        $semCpf = (int)($row['contratos_sem_cpf_valido'] ?? 0);
         return [
             'contratos' => (int)($row['contratos'] ?? 0),
             'ativos' => (int)($row['ativos'] ?? 0),
             'desligados' => (int)($row['desligados'] ?? 0),
+            'transferidos' => (int)($row['transferidos'] ?? 0),
+            'admissoes_futuras' => (int)($row['admissoes_futuras'] ?? 0),
+            'ausentes_sem_correspondencia' => (int)($row['ausentes_sem_correspondencia'] ?? 0),
+            'inconclusivos' => (int)($row['inconclusivos'] ?? 0),
             'empresas' => (int)($row['empresas'] ?? 0),
             'cargos_distintos' => (int)($row['cargos_distintos'] ?? 0),
             'pessoas_distintas' => (int)($row['pessoas_distintas'] ?? 0),
+            'contratos_sem_cpf_valido' => $semCpf,
+            'ativos_sem_cpf_valido' => (int)($row['ativos_sem_cpf_valido'] ?? 0),
+            // Estimativa (CPF válido; sem ele, empresa+código da pessoa; sem ele, 1 por contrato) — só difere de `pessoas_distintas` quando há contratos sem CPF válido.
+            'pessoas_estimadas' => (int)($row['pessoas_estimadas'] ?? 0),
+            'pessoas_exato' => $semCpf === 0,
         ];
     }
 
@@ -117,8 +163,9 @@ class ColaboradorMetadadosConsultaRepository
 
         // LEFT JOIN só para trazer o id local; UNIQUE(metadados_id) garante 0..1 correspondência.
         $colunaSalario = $codigosSetorPermitidos === null ? ', m.salario_atual' : '';
+        [$colSituacao, $paramsSituacao] = $this->colunaSituacao('m');
         $sql = 'SELECT
-                    m.id, m.nome, m.cargo, m.empresa, m.setor, m.unidade,
+                    ' . $colSituacao . ', m.id, m.nome, m.cargo, m.empresa, m.setor, m.unidade,
                     m.numero_contrato, m.codigo_empresa, m.codigo_pessoa,
                     m.cpf, m.sexo, m.ausente_na_origem' . $colunaSalario . ',
                     m.admissao, m.nascimento, m.demissao, m.motivo_rescisao_descricao,
@@ -130,7 +177,7 @@ class ColaboradorMetadadosConsultaRepository
                 . ' ORDER BY m.nome ASC, m.numero_contrato ASC
                     LIMIT ? OFFSET ?';
         $stmt = $this->connection()->prepare($sql);
-        $execParams = $params;
+        $execParams = array_merge($paramsSituacao, $params);
         $execParams[] = $perPage;
         $execParams[] = $offset;
         $stmt->execute($execParams);
@@ -175,8 +222,9 @@ class ColaboradorMetadadosConsultaRepository
         }
         $offset = ($page - 1) * $perPage;
 
+        [$colSituacao, $paramsSituacao] = $this->colunaSituacao('m');
         $sql = 'SELECT
-                    m.id, m.identificador, m.nome, m.cargo, m.empresa, m.setor, m.codigo_setor,
+                    ' . $colSituacao . ', m.id, m.identificador, m.nome, m.cargo, m.empresa, m.setor, m.codigo_setor,
                     m.unidade, m.codigo_unidade, m.numero_contrato, m.codigo_empresa, m.codigo_pessoa,
                     m.centro_custo, m.codigo_centro_custo,
                     m.sexo, m.ausente_na_origem, m.admissao, m.demissao, m.motivo_rescisao_descricao, m.ativo,
@@ -188,7 +236,7 @@ class ColaboradorMetadadosConsultaRepository
                 . ' ORDER BY m.nome ASC, m.numero_contrato ASC
                     LIMIT ? OFFSET ?';
         $stmt = $this->connection()->prepare($sql);
-        $execParams = $params;
+        $execParams = array_merge($paramsSituacao, $params);
         $execParams[] = $perPage;
         $execParams[] = $offset;
         $stmt->execute($execParams);
@@ -211,8 +259,9 @@ class ColaboradorMetadadosConsultaRepository
         [$where, $params] = $this->montarFiltros($filtros);
         $whereSql = $where === [] ? '' : (' WHERE ' . implode(' AND ', $where));
 
+        [$colSituacao, $paramsSituacao] = $this->colunaSituacao('m');
         $sql = 'SELECT
-                    m.id, m.identificador, m.nome, m.cargo, m.empresa, m.setor, m.codigo_setor,
+                    ' . $colSituacao . ', m.id, m.identificador, m.nome, m.cargo, m.empresa, m.setor, m.codigo_setor,
                     m.unidade, m.codigo_unidade, m.numero_contrato, m.codigo_empresa, m.codigo_pessoa,
                     m.centro_custo, m.codigo_centro_custo,
                     m.sexo, m.ausente_na_origem, m.admissao, m.demissao, m.motivo_rescisao_descricao, m.ativo,
@@ -223,7 +272,7 @@ class ColaboradorMetadadosConsultaRepository
                 . $whereSql
                 . ' ORDER BY m.nome ASC, m.numero_contrato ASC';
         $stmt = $this->connection()->prepare($sql);
-        $stmt->execute($params);
+        $stmt->execute(array_merge($paramsSituacao, $params));
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -286,12 +335,14 @@ class ColaboradorMetadadosConsultaRepository
      */
     public function findById(int $id): ?array
     {
+        // `situacao_contratual`: a mesma classificação da listagem (ativo/desligado/transferido…), não a flag `ativo` do espelho.
+        [$situacaoSql, $situacaoParams] = ContratoSituacaoService::expressaoSqlSituacao('', DateHelper::hojeOperacional());
         $stmt = $this->connection()->prepare(
             'SELECT id, nome, empresa, unidade, setor, cargo, numero_contrato,
-                    codigo_empresa, codigo_unidade, ativo
+                    codigo_empresa, codigo_unidade, ativo, ' . $situacaoSql . ' AS situacao_contratual
              FROM colaboradores_metadados WHERE id = ? LIMIT 1'
         );
-        $stmt->execute([$id]);
+        $stmt->execute([...$situacaoParams, $id]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
@@ -412,24 +463,20 @@ class ColaboradorMetadadosConsultaRepository
             array_push($params, ...$cargos);
         }
 
-        // Situação (vigente/desligado): as duas dimensões nunca se sobrepõem; marcar as duas = união (OR). Valores fora da whitelist
-        // são ignorados; se só restarem inválidos o filtro cai para "sem restrição", igual ao comportamento anterior.
-        $situacoes = array_values(array_intersect(self::lista($filtros['situacao'] ?? null), ['ativos', 'desligados']));
-        if ($situacoes !== []) {
-            $partes = [];
-            if (in_array('ativos', $situacoes, true)) {
-                // Vigência contratual (predicado central, igual ao card Headcount Atual e a summary()).
-                [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('m', DateHelper::hojeOperacional());
-                $partes[] = '(' . $vigenteSql . ')';
-                array_push($params, ...$vigenteParams);
+        // Situação CONTRATUAL (ContratoSituacaoService): ativos, desligados, transferidos, admissão futura, ausentes sem correspondência e
+        // inconclusivos — cada contrato está em UMA só, decidida pela mesma expressão CASE exibida na listagem e usada no resumo (as
+        // origens de transferência vêm da classificação global por CPF, nunca da página ou do filtro). Marcar várias = união (OR).
+        // Valores fora da whitelist são ignorados; se só restarem inválidos o filtro cai para "sem restrição".
+        $codigosSituacao = [];
+        foreach (self::lista($filtros['situacao'] ?? null) as $valor) {
+            if (isset(self::SITUACOES_FILTRO[$valor])) {
+                $codigosSituacao[self::SITUACOES_FILTRO[$valor]] = self::SITUACOES_FILTRO[$valor];
             }
-            if (in_array('desligados', $situacoes, true)) {
-                // Desligamento EFETIVO (demissão anterior a hoje). Não depende da flag `ativo`.
-                [$desligadoSql, $desligadoParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlDesligado('m', DateHelper::hojeOperacional());
-                $partes[] = '(' . $desligadoSql . ')';
-                array_push($params, ...$desligadoParams);
-            }
-            $where[] = '(' . implode(' OR ', $partes) . ')';
+        }
+        if ($codigosSituacao !== []) {
+            [$situacaoSql, $situacaoParams] = ContratoSituacaoService::expressaoSqlSituacao('m', DateHelper::hojeOperacional());
+            $where[] = $situacaoSql . ' IN (' . self::marcadores(array_values($codigosSituacao)) . ')';
+            array_push($params, ...$situacaoParams, ...array_values($codigosSituacao));
         }
 
         $sexos = array_values(array_intersect(self::lista($filtros['sexo'] ?? null), ['M', 'F', 'nao_informado']));

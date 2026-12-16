@@ -66,6 +66,26 @@ try {
         ['ELISA ' . $tok,              $tok . 'P4', $cargoA, 1,    null,         null],
     ];
 
+    // P0.3: pessoa distinta = CPF VÁLIDO (codigo_pessoa é do contexto da empresa). Mesmo CPF fictício para as duas linhas da pessoa P3.
+    $cpfValido = static function (int $semente): string {
+        $d = [];
+        for ($i = 0; $i < 9; $i++) {
+            $d[] = ($semente * 7 + $i * 3 + ($i * $i)) % 10;
+        }
+        foreach ([10, 11] as $peso0) {
+            $soma = 0;
+            foreach ($d as $i => $v) {
+                $soma += $v * ($peso0 - $i);
+            }
+            $r = $soma % 11;
+            $d[] = $r < 2 ? 0 : 11 - $r;
+        }
+        return implode('', $d);
+    };
+    $cpfPorPessoa = [];
+    foreach ($linhas as $l) {
+        $cpfPorPessoa[$l[1]] ??= $cpfValido(count($cpfPorPessoa) + 1 + (int)substr(preg_replace('/\D/', '', $tok) . '0', 0, 3));
+    }
     $ids = [];
     foreach ($linhas as $i => $l) {
         $contrato = 'C' . substr($tok, 0, 8) . $i;
@@ -75,7 +95,7 @@ try {
             'U1',
             $contrato,
             $l[1],
-            '1234567890' . $i,          // 11 dígitos
+            $cpfPorPessoa[$l[1]],      // CPF válido (mesmo para a pessoa P3, 2 contratos)
             $l[0],
             $empresaNome,
             '1990-05-1' . $i,
@@ -101,9 +121,9 @@ try {
     // ---- summary() ----------------------------------------------------------
     $depois = $repo->summary();
     $check($depois['contratos'] - $antes['contratos'] === 5, 'summary(): contratos +5 (COUNT(*) do espelho)');
-    $check($depois['ativos'] - $antes['ativos'] === 3, 'summary(): ativos +3 (colaboradores_metadados.ativo = 1)');
+    $check($depois['ativos'] - $antes['ativos'] === 3, 'summary(): ativos +3 (vigência contratual)');
     $check($depois['desligados'] - $antes['desligados'] === 2, 'summary(): desligados +2 (ativo = 0 ou NULL)');
-    $check($depois['pessoas_distintas'] - $antes['pessoas_distintas'] === 4, 'summary(): pessoas distintas +4 (codigo_pessoa)');
+    $check($depois['pessoas_distintas'] - $antes['pessoas_distintas'] === 4, 'summary(): pessoas distintas +4 (CPF válido; P3 tem 2 contratos e conta uma vez)');
     $check($depois['empresas'] - $antes['empresas'] === 1, 'summary(): empresas +1 (codigo_empresa distinto)');
     $check($depois['cargos_distintos'] - $antes['cargos_distintos'] === 2, 'summary(): cargos distintos +2');
 

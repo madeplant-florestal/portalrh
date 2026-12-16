@@ -200,6 +200,11 @@
   .ct-badge-inactive {
     background-color: #3e5c76;
   }
+  /* Selo lilás do Design System (situação "Admissão futura"): distinto do verde de Ativo e do azul de Transferido. */
+  .ds-badge-lilas {
+    background-color: #EDE7F6;
+    color: #4A2A85;
+  }
   @media (prefers-color-scheme: dark) {
     .ct-btn {
       color: #FFFFFF;

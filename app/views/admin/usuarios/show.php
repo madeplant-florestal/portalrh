@@ -227,7 +227,8 @@ $podeAlterarPerfil = !empty($podeAlterarPerfil);
               (string)($vinculoMetadados['cargo'] ?? ''),
               'Contrato ' . (string)($vinculoMetadados['numero_contrato'] ?? ''),
             ])))) ?>
-            <?= (int)($vinculoMetadados['ativo'] ?? 0) === 1 ? '' : ' — contrato desligado' ?>
+            <?php $situacaoVinculo = (string)($vinculoMetadados['situacao_contratual'] ?? ContratoSituacaoService::ATIVO); ?>
+            <?= $situacaoVinculo === ContratoSituacaoService::ATIVO ? '' : Security::e(' — contrato ' . mb_strtolower(ContratoSituacaoService::rotulo($situacaoVinculo))) ?>
           </div>
           <form action="<?= $base ?>/admin/usuarios/<?= (int)$user->id ?>/metadados-vinculo" method="post" class="mt-3"
                 data-desvincular-metadados="1"

@@ -19,7 +19,7 @@
  *
  * PRECEDÊNCIA (situacao()):
  *   INCONCLUSIVO (admissão ausente ou demissão anterior à admissão) → ATIVO (vigente: presente na origem, admissão <= data,
- *   demissão nula ou >= data) → TRANSFERIDO (origem de transferência reconhecida — contínua OU recontratação interempresa —
+ *   demissão nula ou >= data) → TRANSFERIDO (origem de transferência CONTÍNUA reconhecida — Cenário A, sem demissão oficial —
  *   mesmo com `ativo=1` preservado no espelho) → DESLIGADO (demissão efetiva) → AUSENTE_NA_ORIGEM → ADMISSAO_FUTURA.
  *   Um ausente SEM correspondente comprovado nunca vira TRANSFERIDO. O destino de uma transferência segue a sua PRÓPRIA
  *   situação oficial (pode ser DESLIGADO depois). Contratos simultâneos legítimos do mesmo CPF são independentes (a
@@ -57,9 +57,9 @@ class ContratoSituacaoService
     }
 
     /**
-     * Identificadores (`identificador`) dos contratos que são ORIGEM de uma transferência reconhecida — Cenário A (contínua) e
-     * Cenário B (rescisão + recontratação interempresa) de MetadadosMovimentacaoService. Global (todos os contratos), nunca
-     * dependente da página ou do filtro visual.
+     * Identificadores (`identificador`) dos contratos que são ORIGEM de uma transferência CONTÍNUA reconhecida (Cenário A, sem
+     * rescisão oficial). A rescisão com recontratação interempresa (Cenário B) NÃO entra aqui. Global (todos os contratos),
+     * nunca dependente da página ou do filtro visual.
      *
      * @param array<int,array<string,mixed>>|null $contratosMovimentacao linhas com identificador, cpf, codigo_empresa, admissao,
      *        demissao, ausente_na_origem, data_ultima_transferencia; `null` = lê do banco (1 consulta, memorizada na requisição).
@@ -73,7 +73,10 @@ class ContratoSituacaoService
         $linhas = $contratosMovimentacao ?? (new PeopleAnalyticsRepository())->buscarContratosParaMovimentacao();
         $classificacao = MetadadosMovimentacaoService::classificarMovimentacoes($linhas);
         $origens = [];
-        foreach (array_merge($classificacao['continuas'], $classificacao['recontratacoes']) as $par) {
+        // SITUAÇÃO CADASTRAL × MOVIMENTAÇÃO ANALÍTICA (decisão 2026-12-16): só a transferência CONTÍNUA (Cenário A: sem rescisão oficial na origem)
+        // torna a origem TRANSFERIDO. Na recontratação interempresa (Cenário B) a origem TEM demissão oficial do METADADOS e permanece
+        // DESLIGADO — a heurística de até 10 dias não substitui a demissão oficial. `recontratacoes` segue existindo só para os indicadores.
+        foreach ($classificacao['continuas'] as $par) {
             if (($par['contrato_origem'] ?? null) !== null) {
                 $origens[(string)$par['contrato_origem']] = true;
             }
@@ -116,6 +119,66 @@ class ContratoSituacaoService
             return self::AUSENTE_NA_ORIGEM;
         }
         return self::ADMISSAO_FUTURA;
+    }
+
+    /** Rótulo textual de cada situação (a cor nunca é o único identificador). */
+    public const ROTULOS = [
+        self::ATIVO => 'Ativo',
+        self::DESLIGADO => 'Desligado',
+        self::TRANSFERIDO => 'Transferido',
+        self::ADMISSAO_FUTURA => 'Admissão futura',
+        self::AUSENTE_NA_ORIGEM => 'Ausente sem correspondência',
+        self::INCONCLUSIVO => 'Inconclusivo',
+    ];
+
+    /** Tom do `ui_badge()` por situação (verde, vermelho, azul, destaque, laranja, cinza). */
+    public const TONS = [
+        self::ATIVO => 'success',
+        self::DESLIGADO => 'danger',
+        self::TRANSFERIDO => 'info',
+        self::ADMISSAO_FUTURA => 'lilas',
+        self::AUSENTE_NA_ORIGEM => 'warning',
+        self::INCONCLUSIVO => 'neutro',
+    ];
+
+    public static function rotulo(?string $situacao): string
+    {
+        return self::ROTULOS[(string)$situacao] ?? 'Inconclusivo';
+    }
+
+    public static function tom(?string $situacao): string
+    {
+        return self::TONS[(string)$situacao] ?? 'neutro';
+    }
+
+    /**
+     * Expressão SQL (CASE) que devolve a situação contratual derivada de cada linha — a MESMA precedência de situacao(), calculada
+     * no banco para que listagem, filtro, paginação, resumo e exportação decidam pelo mesmo critério (sem classificar página a página
+     * em PHP). As origens de transferência vêm da classificação GLOBAL (origensTransferencia()), nunca da página/filtro corrente.
+     * Padrão cadastral/indicadores: `$ultimoDiaVigente = true` (a data da demissão ainda é vigente).
+     *
+     * @param array<string,true>|null $origens identificadores de origem; `null` = carrega a classificação global (memorizada na requisição)
+     * @return array{0:string,1:array} [expressão CASE com placeholders posicionais, parâmetros na ordem de aparição]
+     */
+    public static function expressaoSqlSituacao(string $alias, DateTimeImmutable $data, ?array $origens = null, bool $ultimoDiaVigente = true): array
+    {
+        $origens ??= self::origensTransferencia();
+        $p = $alias === '' ? '' : $alias . '.';
+        [$vigente, $params] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente($alias, $data);
+        $sql = "CASE WHEN ({$p}admissao IS NULL OR ({$p}demissao IS NOT NULL AND {$p}demissao < {$p}admissao)) THEN '" . self::INCONCLUSIVO . "'"
+            . " WHEN ({$vigente}) THEN '" . self::ATIVO . "'";
+        $ids = array_keys($origens);
+        if ($ids !== []) {
+            $sql .= " WHEN {$p}identificador IN (" . implode(',', array_fill(0, count($ids), '?')) . ") THEN '" . self::TRANSFERIDO . "'";
+            foreach ($ids as $id) {
+                $params[] = (string)$id;
+            }
+        }
+        $sql .= " WHEN ({$p}demissao IS NOT NULL AND {$p}demissao " . ($ultimoDiaVigente ? '<' : '<=') . " ?) THEN '" . self::DESLIGADO . "'"
+            . " WHEN {$p}ausente_na_origem = 1 THEN '" . self::AUSENTE_NA_ORIGEM . "'"
+            . " ELSE '" . self::ADMISSAO_FUTURA . "' END";
+        $params[] = $data->format('Y-m-d');
+        return ["({$sql})", $params];
     }
 
     /**

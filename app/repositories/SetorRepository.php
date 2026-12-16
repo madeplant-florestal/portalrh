@@ -75,7 +75,8 @@ class SetorRepository
         // espelho (utf8mb4_0900_ai_ci/utf8mb4_uca1400_ai_ci em produção), setores usa
         // utf8mb4_general_ci — sem isso o JOIN falha com "Illegal mix of collations" no MariaDB.
         // Exclusão analítica GLOBAL: contrato excluído nunca conta como colaborador vinculado ao setor.
-        $excluidosCm = ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id');
+        // P0.3: colaborador vinculado = contrato com VIGÊNCIA cadastral hoje (não a flag `ativo`) e pessoa por CPF válido (pré-agregado por setor).
+        [$contagemCm, $vigenteParams] = $this->sqlContagemPorSetor();
         $elegivel = (new CargoSetorMetadadosRepository($this->pdo))->sqlElegivel('c', 's.id');
         $pendentes = CargoSetorRepository::autorizacaoDisponivel($this->pdo)
             ? "(SELECT COUNT(*) FROM cargo_setores cp WHERE cp.setor_id = s.id AND cp.status = 'pendente')"
@@ -84,22 +85,19 @@ class SetorRepository
                        e.nome AS empresa_nome,
                        e.ativo AS empresa_ativa,
                        (SELECT COUNT(*) FROM cargos c WHERE c.ativo = 1 AND {$elegivel}) AS cargos_vinculados,
-                       COUNT(DISTINCT cm.codigo_pessoa) AS colaboradores_vinculados,
+                       COALESCE(cs.total, 0) AS colaboradores_vinculados,
+                       COALESCE(cs.sem, 0) AS colaboradores_sem_identidade,
                        {$pendentes} AS vinculos_pendentes
                 FROM setores s
                 LEFT JOIN empresas e ON e.id = s.empresa_id
-                LEFT JOIN colaboradores_metadados cm
-                  ON cm.codigo_setor COLLATE utf8mb4_general_ci = s.codigo_setor COLLATE utf8mb4_general_ci
-                 AND cm.ativo = 1
-                 AND {$excluidosCm}
+                LEFT JOIN ({$contagemCm}) cs
+                  ON cs.codigo_setor = s.codigo_setor COLLATE utf8mb4_general_ci
                  AND s.codigo_setor IS NOT NULL AND s.codigo_setor <> ''
-                 AND cm.codigo_setor IS NOT NULL AND cm.codigo_setor <> ''
                 {$whereSql}
-                GROUP BY s.id, s.nome, s.slug, s.ativo, s.created_at, s.empresa_id, e.nome, e.ativo
                 ORDER BY s.nome ASC
                 LIMIT ? OFFSET ?";
         $stmt = $this->pdo->prepare($sql);
-        $queryParams = $params;
+        $queryParams = [...$vigenteParams, ...$params];
         $queryParams[] = $perPage;
         $queryParams[] = $offset;
         $stmt->execute($queryParams);
@@ -120,7 +118,8 @@ class SetorRepository
         // Mesmas fontes de paginateAdmin() — ver comentário lá para a regra de Cargos, o uso de
         // colaboradores_metadados (nunca colaboradores) e o COLLATE explícito no JOIN por codigo_setor.
         // Exclusão analítica GLOBAL: contrato excluído nunca conta como colaborador vinculado ao setor.
-        $excluidosCm = ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id');
+        // P0.3: colaborador vinculado = contrato com VIGÊNCIA cadastral hoje (não a flag `ativo`) e pessoa por CPF válido (pré-agregado por setor).
+        [$contagemCm, $vigenteParams] = $this->sqlContagemPorSetor();
         $elegivel = (new CargoSetorMetadadosRepository($this->pdo))->sqlElegivel('c', 's.id');
         $pendentes = CargoSetorRepository::autorizacaoDisponivel($this->pdo)
             ? "(SELECT COUNT(*) FROM cargo_setores cp WHERE cp.setor_id = s.id AND cp.status = 'pendente')"
@@ -128,20 +127,17 @@ class SetorRepository
         $sql = "SELECT s.id, s.nome, s.slug, s.ativo, s.created_at, s.empresa_id,
                        e.nome AS empresa_nome,
                        (SELECT COUNT(*) FROM cargos c WHERE c.ativo = 1 AND {$elegivel}) AS cargos_vinculados,
-                       COUNT(DISTINCT cm.codigo_pessoa) AS colaboradores_vinculados
+                       COALESCE(cs.total, 0) AS colaboradores_vinculados,
+                       COALESCE(cs.sem, 0) AS colaboradores_sem_identidade
                 FROM setores s
                 LEFT JOIN empresas e ON e.id = s.empresa_id
-                LEFT JOIN colaboradores_metadados cm
-                  ON cm.codigo_setor COLLATE utf8mb4_general_ci = s.codigo_setor COLLATE utf8mb4_general_ci
-                 AND cm.ativo = 1
-                 AND {$excluidosCm}
+                LEFT JOIN ({$contagemCm}) cs
+                  ON cs.codigo_setor = s.codigo_setor COLLATE utf8mb4_general_ci
                  AND s.codigo_setor IS NOT NULL AND s.codigo_setor <> ''
-                 AND cm.codigo_setor IS NOT NULL AND cm.codigo_setor <> ''
                 {$whereSql}
-                GROUP BY s.id, s.nome, s.slug, s.ativo, s.created_at, s.empresa_id, e.nome
                 ORDER BY s.nome ASC";
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
+        $stmt->execute([...$vigenteParams, ...$params]);
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -241,5 +237,29 @@ class SetorRepository
         $stmt->execute([$column]);
 
         return (int)$stmt->fetchColumn() > 0;
+    }
+    /**
+     * Contagem de colaboradores por `codigo_setor` (código opaco do METADADOS), pré-agregada: vigência cadastral de hoje, exclusão analítica
+     * global e pessoa por CPF válido (PessoaIdentidadeService; sem CPF válido, estimativa). O LIMIT máximo materializa a subconsulta interna para
+     * a expressão de CPF — a parte mais cara — ser calculada uma vez por contrato, e não a cada linha do JOIN. COLLATE explícito por causa das
+     * collations distintas entre espelho e catálogo.
+     *
+     * @return array{0:string,1:array<int,mixed>} SQL da subconsulta (colunas codigo_setor, total, sem) e seus parâmetros.
+     */
+    private function sqlContagemPorSetor(): array
+    {
+        [$vigente, $params] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('cm', DateHelper::hojeOperacional());
+        $sql = 'SELECT codigo_setor, COUNT(DISTINCT ' . PessoaIdentidadeService::sqlChaveContagemSobre('chave_pessoa', '') . ') AS total,
+                       SUM(chave_pessoa IS NULL) AS sem
+                FROM (
+                    SELECT cm.id, cm.codigo_setor COLLATE utf8mb4_general_ci AS codigo_setor, cm.codigo_pessoa, cm.codigo_empresa,
+                           ' . PessoaIdentidadeService::sqlChaveSegura('cm') . ' AS chave_pessoa
+                    FROM colaboradores_metadados cm
+                    WHERE ' . $vigente . ' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . '
+                      AND cm.codigo_setor IS NOT NULL AND cm.codigo_setor <> \'\'
+                    LIMIT 18446744073709551615
+                ) base
+                GROUP BY codigo_setor';
+        return [$sql, $params];
     }
 }

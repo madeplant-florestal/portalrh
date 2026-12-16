@@ -96,13 +96,14 @@ try {
         $pdo->prepare(
             'INSERT INTO colaboradores_metadados (
                 identificador, codigo_empresa, codigo_unidade, numero_contrato, codigo_pessoa,
-                nome, codigo_setor, setor, admissao, ativo, origem_metadados
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), ?, ?)'
+                nome, codigo_setor, setor, admissao, demissao, ativo, origem_metadados
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_SUB(CURDATE(), INTERVAL 40 DAY), ?, ?, ?)'
         )->execute([
             $marcaZz . '_' . $codigoPessoa . '_' . $sufixoContrato, $codigoEmpresa, 'ZZUNI', 'ZZCTR_' . $codigoPessoa . '_' . $sufixoContrato,
             $codigoPessoa, 'ZZDASH Fixture ' . $codigoPessoa, $codigoSetor,
             $codigoSetor !== null ? 'Setor texto ' . $codigoSetor : null,
-            $ativo ? 1 : 0, 'zzcont-teste',
+            // P0.3: "ativo" = vigência contratual (não a flag): o contrato inativo da fixture tem demissão no passado.
+            $ativo ? null : date('Y-m-d', strtotime('-10 days')), $ativo ? 1 : 0, 'zzcont-teste',
         ]);
     };
 

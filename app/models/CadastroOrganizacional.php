@@ -74,8 +74,24 @@ class CadastroOrganizacional
         $stmt->execute($params);
 
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // P0.3: contadores de colaboradores ATIVOS (vigência cadastral) calculados de uma vez (sem N+1), com o aviso de contagem estimada.
+        $contagemEmpresas = $table === 'empresas' ? self::contagemAtivosPorEmpresa() : [];
+        $contagemCargos = $table === 'cargos' ? self::contagemAtivosPorCargo() : [];
+        $codigoDoCargo = $table === 'cargos' ? self::codigosOficiaisDosCargos() : [];
         foreach ($rows as &$row) {
-            $row['usage_count'] = self::usageCount($table, (int)($row['id'] ?? 0));
+            // Empresas: contagem agrupada (sem N+1); demais tabelas: contador por linha como antes.
+            $row['usage_count'] = $table === 'empresas' ? 0 : self::usageCount($table, (int)($row['id'] ?? 0));
+            if ($table === 'empresas') {
+                $row['usage_count'] = $contagemEmpresas[(int)($row['id'] ?? 0)]['total'] ?? 0;
+                $row['usage_sem_identidade'] = $contagemEmpresas[(int)($row['id'] ?? 0)]['sem'] ?? 0;
+            }
+            if ($table === 'cargos') {
+                // `usage_count` segue sendo o uso no hub LOCAL (cadastros locais). `colaboradores_ativos` é o número atual de contratos vigentes no
+                // METADADOS pelo CÓDIGO OFICIAL do cargo (correspondência exata); cargo sem código oficial = null (sem correspondência segura).
+                $codigo = $codigoDoCargo[(int)($row['id'] ?? 0)] ?? null;
+                $row['colaboradores_ativos'] = $codigo === null ? null : ($contagemCargos[$codigo]['total'] ?? 0);
+                $row['colaboradores_ativos_sem_identidade'] = $codigo === null ? 0 : ($contagemCargos[$codigo]['sem'] ?? 0);
+            }
             // Coluna extra só para Empresas — "Setores" é uma métrica diferente de
             // "usage_count" (que agora é Colaboradores ativos, ver usageCount()).
             if ($table === 'empresas') {
@@ -230,6 +246,80 @@ class CadastroOrganizacional
         return (int)$stmt->fetchColumn();
     }
 
+    /** Chave de comparação do código oficial do cargo: exata, sem aproximação por nome (só caixa e espaços das pontas). */
+    private static function chaveCodigoCargo(?string $codigo): ?string
+    {
+        $codigo = mb_strtolower(trim((string)$codigo));
+        return $codigo === '' ? null : $codigo;
+    }
+
+    /** @return array<int,string> id do cargo → código oficial (só cargos com `codigo_cargo` preenchido). */
+    private static function codigosOficiaisDosCargos(): array
+    {
+        $mapa = [];
+        foreach (Database::conn()->query('SELECT id, codigo_cargo FROM cargos')->fetchAll(PDO::FETCH_ASSOC) as $linha) {
+            $chave = self::chaveCodigoCargo($linha['codigo_cargo'] ?? null);
+            if ($chave !== null) {
+                $mapa[(int)$linha['id']] = $chave;
+            }
+        }
+        return $mapa;
+    }
+
+    /**
+     * Contratos VIGENTES hoje (vigência cadastral, exclusão analítica aplicada) por código oficial de cargo: pessoas (PessoaIdentidadeService) e
+     * quantos contratos não têm CPF válido (contagem estimada). Sem correspondência por nome: só `codigo_cargo` idêntico.
+     *
+     * @return array<string,array{total:int,sem:int}>
+     */
+    private static function contagemAtivosPorCargo(): array
+    {
+        [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('cm', DateHelper::hojeOperacional());
+        $stmt = Database::conn()->prepare(
+            'SELECT codigo, COUNT(DISTINCT ' . PessoaIdentidadeService::sqlChaveContagemSobre('chave_pessoa', '') . ') AS total, SUM(chave_pessoa IS NULL) AS sem
+             FROM (
+                 SELECT cm.id, LOWER(TRIM(cm.codigo_cargo)) AS codigo, cm.codigo_pessoa, cm.codigo_empresa, ' . PessoaIdentidadeService::sqlChaveSegura('cm') . ' AS chave_pessoa
+                 FROM colaboradores_metadados cm
+                 WHERE ' . $vigenteSql . ' AND cm.codigo_cargo IS NOT NULL AND TRIM(cm.codigo_cargo) <> \'\' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . '
+                 LIMIT 18446744073709551615
+             ) base
+             GROUP BY codigo'
+        );
+        $stmt->execute($vigenteParams);
+        $mapa = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $l) {
+            $mapa[(string)$l['codigo']] = ['total' => (int)$l['total'], 'sem' => (int)$l['sem']];
+        }
+        return $mapa;
+    }
+
+    /** @return array<int,array{total:int,sem:int}> id da empresa → colaboradores vigentes (mesma regra de colaboradoresAtivosPorEmpresa). */
+    private static function contagemAtivosPorEmpresa(): array
+    {
+        if (!self::tableExists('colaboradores_metadados')) {
+            return [];
+        }
+        [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('cm', DateHelper::hojeOperacional());
+        $stmt = Database::conn()->prepare(
+            'SELECT empresa_id, COUNT(DISTINCT ' . PessoaIdentidadeService::sqlChaveContagemSobre('chave_pessoa', '') . ') AS total, SUM(chave_pessoa IS NULL) AS sem
+             FROM (
+                 SELECT cm.id, e.id AS empresa_id, cm.codigo_pessoa, cm.codigo_empresa, ' . PessoaIdentidadeService::sqlChaveSegura('cm') . ' AS chave_pessoa
+                 FROM colaboradores_metadados cm
+                 INNER JOIN empresas e
+                   ON e.codigo_empresa COLLATE utf8mb4_general_ci = cm.codigo_empresa COLLATE utf8mb4_general_ci
+                 WHERE ' . $vigenteSql . ' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . '
+                 LIMIT 18446744073709551615
+             ) base
+             GROUP BY empresa_id'
+        );
+        $stmt->execute($vigenteParams);
+        $mapa = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $l) {
+            $mapa[(int)$l['empresa_id']] = ['total' => (int)$l['total'], 'sem' => (int)$l['sem']];
+        }
+        return $mapa;
+    }
+
     private static function linkedCount(string $table): int
     {
         self::assertSupportedTable($table);
@@ -280,14 +370,17 @@ class CadastroOrganizacional
             return 0;
         }
 
+        // P0.3: "ativo" = vigência cadastral de hoje (mesmo predicado da listagem de Colaboradores), não a flag `ativo` do espelho — uma origem
+        // de transferência continua com `ativo = 1` mas não é colaborador atual. Pessoa = CPF válido (PessoaIdentidadeService).
+        [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('cm', DateHelper::hojeOperacional());
         $stmt = Database::conn()->prepare(
-            'SELECT COUNT(DISTINCT cm.codigo_pessoa)
+            'SELECT COUNT(DISTINCT ' . PessoaIdentidadeService::sqlChaveContagem('cm') . ')
              FROM colaboradores_metadados cm
              INNER JOIN empresas e
                ON e.codigo_empresa COLLATE utf8mb4_general_ci = cm.codigo_empresa COLLATE utf8mb4_general_ci
-             WHERE cm.ativo = 1 AND e.id = ? AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id')
+             WHERE ' . $vigenteSql . ' AND e.id = ? AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id')
         );
-        $stmt->execute([$empresaId]);
+        $stmt->execute([...$vigenteParams, $empresaId]);
 
         return (int)$stmt->fetchColumn();
     }
@@ -303,10 +396,13 @@ class CadastroOrganizacional
             return 0;
         }
 
-        $stmt = Database::conn()->query(
-            'SELECT COUNT(DISTINCT codigo_pessoa) FROM colaboradores_metadados WHERE ativo = 1 AND '
-        . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('id')
+        // P0.3: vigência cadastral + pessoa por CPF válido — `codigo_pessoa` é do contexto da empresa e não identifica pessoa no consolidado.
+        [$vigenteSql, $vigenteParams] = ColaboradorMetadadosElegibilidadeService::clausulaSqlVigente('', DateHelper::hojeOperacional());
+        $stmt = Database::conn()->prepare(
+            'SELECT COUNT(DISTINCT ' . PessoaIdentidadeService::sqlChaveContagem('') . ') FROM colaboradores_metadados WHERE ' . $vigenteSql . ' AND '
+            . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('id')
         );
+        $stmt->execute($vigenteParams);
 
         return (int)$stmt->fetchColumn();
     }

@@ -219,6 +219,11 @@
     background-color: #EFECE1;
     color: #5B5F4E;
   }
+  /* Desligado: fundo OPACO (o `bg-danger/10` translúcido escurece no hover da linha e caía a 4,3:1) — vermelho preservado; 6,13:1. */
+  .ds-badge-sit-desligado {
+    background-color: #F7EBEB;
+    color: #A02F2F;
+  }
   @media (prefers-color-scheme: dark) {
     .ct-btn {
       color: #FFFFFF;

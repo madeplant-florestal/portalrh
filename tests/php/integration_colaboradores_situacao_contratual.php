@@ -467,11 +467,11 @@ try {
         $y = $lum($b);
         return (max($x, $y) + 0.05) / (min($x, $y) + 0.05);
     };
-    $esperado = ['sit-ativo' => ['ds-badge-sit-ativo', 5.6], 'sit-ausente' => ['ds-badge-sit-ausente', 6.35], 'sit-inconclusivo' => ['ds-badge-sit-inconclusivo', 5.56], 'lilas' => ['ds-badge-lilas', 8.85]];
+    $esperado = ['sit-ativo' => ['ds-badge-sit-ativo', 5.6], 'sit-ausente' => ['ds-badge-sit-ausente', 6.35], 'sit-inconclusivo' => ['ds-badge-sit-inconclusivo', 5.56], 'sit-desligado' => ['ds-badge-sit-desligado', 6.13], 'lilas' => ['ds-badge-lilas', 8.85]];
     $tonsOk = ContratoSituacaoService::tom(ContratoSituacaoService::ATIVO) === 'sit-ativo' && ContratoSituacaoService::tom(ContratoSituacaoService::AUSENTE_NA_ORIGEM) === 'sit-ausente'
         && ContratoSituacaoService::tom(ContratoSituacaoService::INCONCLUSIVO) === 'sit-inconclusivo' && ContratoSituacaoService::tom(ContratoSituacaoService::TRANSFERIDO) === 'info'
-        && ContratoSituacaoService::tom(ContratoSituacaoService::DESLIGADO) === 'danger' && ContratoSituacaoService::tom('valor_invalido') === 'sit-inconclusivo';
-    $check($tonsOk, '(UI) tons por situação: Ativo/Ausente/Inconclusivo/Admissão futura localizados; Transferido (info) e Desligado (danger) preservados; inválido = inconclusivo');
+        && ContratoSituacaoService::tom(ContratoSituacaoService::DESLIGADO) === 'sit-desligado' && ContratoSituacaoService::tom('valor_invalido') === 'sit-inconclusivo';
+    $check($tonsOk, '(UI) tons por situação: Ativo/Ausente/Inconclusivo/Admissão futura localizados; Desligado com fundo opaco; Transferido (info) preservado; inválido = inconclusivo');
     foreach ($esperado as $tom => [$classe, $minimo]) {
         $regra = preg_match('/\.' . preg_quote($classe, '/') . '\{background-color:(#[0-9a-f]{6});color:(#[0-9a-f]{6})\}/i', $cssA, $m) === 1;
         $r = $regra ? $razao($m[1], $m[2]) : 0.0;

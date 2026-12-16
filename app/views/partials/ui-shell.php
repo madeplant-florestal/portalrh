@@ -201,7 +201,7 @@ if (!function_exists('ui_contagem')) {
 
 if (!function_exists('ui_badge')) {
     /**
-     * Badge de status (§7/§12): texto curto SEMPRE visível + cor semântica (nunca só cor). `$tom`: neutro | primary | lilas | sit-ativo | sit-ausente | sit-inconclusivo | success |
+     * Badge de status (§7/§12): texto curto SEMPRE visível + cor semântica (nunca só cor). `$tom`: neutro | primary | lilas | sit-ativo | sit-ausente | sit-inconclusivo | sit-desligado | success |
      * warning | danger | info. O texto do status é o do sistema — não é traduzido nem agrupado aqui.
      */
     function ui_badge(string $texto, string $tom = 'neutro', string $extra = ''): string
@@ -216,6 +216,7 @@ if (!function_exists('ui_badge')) {
             'sit-ativo' => 'ds-badge-sit-ativo',
             'sit-ausente' => 'ds-badge-sit-ausente',
             'sit-inconclusivo' => 'ds-badge-sit-inconclusivo',
+            'sit-desligado' => 'ds-badge-sit-desligado',
             'lilas' => 'ds-badge-lilas', // tom localizado (Admissão futura): contraste 8,85:1; não altera os demais tons
         ];
         return '<span class="inline-flex items-center whitespace-nowrap rounded-ds-sm px-2 py-1 text-ds-badge ' . ($tons[$tom] ?? $tons['neutro']) . ($extra !== '' ? ' ' . $extra : '') . '">' . Security::e($texto) . '</span>';

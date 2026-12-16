@@ -131,10 +131,10 @@ class ContratoSituacaoService
         self::INCONCLUSIVO => 'Inconclusivo',
     ];
 
-    /** Tom do `ui_badge()` por situação: variantes localizadas com texto >= 4,5:1 (Ativo, Ausente, Inconclusivo, Admissão futura) + info/danger globais (Transferido, Desligado). */
+    /** Tom do `ui_badge()` por situação: variantes localizadas com texto >= 4,5:1 (Ativo, Ausente, Inconclusivo, Desligado, Admissão futura) + info global (Transferido). */
     public const TONS = [
         self::ATIVO => 'sit-ativo',
-        self::DESLIGADO => 'danger',
+        self::DESLIGADO => 'sit-desligado',
         self::TRANSFERIDO => 'info',
         self::ADMISSAO_FUTURA => 'lilas',
         self::AUSENTE_NA_ORIGEM => 'sit-ausente',

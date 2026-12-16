@@ -131,14 +131,14 @@ class ContratoSituacaoService
         self::INCONCLUSIVO => 'Inconclusivo',
     ];
 
-    /** Tom do `ui_badge()` por situação (verde, vermelho, azul, destaque, laranja, cinza). */
+    /** Tom do `ui_badge()` por situação: variantes localizadas com texto >= 4,5:1 (Ativo, Ausente, Inconclusivo, Admissão futura) + info/danger globais (Transferido, Desligado). */
     public const TONS = [
-        self::ATIVO => 'success',
+        self::ATIVO => 'sit-ativo',
         self::DESLIGADO => 'danger',
         self::TRANSFERIDO => 'info',
         self::ADMISSAO_FUTURA => 'lilas',
-        self::AUSENTE_NA_ORIGEM => 'warning',
-        self::INCONCLUSIVO => 'neutro',
+        self::AUSENTE_NA_ORIGEM => 'sit-ausente',
+        self::INCONCLUSIVO => 'sit-inconclusivo',
     ];
 
     public static function rotulo(?string $situacao): string
@@ -148,7 +148,7 @@ class ContratoSituacaoService
 
     public static function tom(?string $situacao): string
     {
-        return self::TONS[(string)$situacao] ?? 'neutro';
+        return self::TONS[(string)$situacao] ?? 'sit-inconclusivo';
     }
 
     /**

@@ -205,6 +205,20 @@
     background-color: #EDE7F6;
     color: #4A2A85;
   }
+  /* Selos de situação contratual com texto ≥ 4,5:1 (P0.3.2). Variantes LOCALIZADAS: os tokens globais success/warning/neutro e os
+     demais módulos não mudam. Ativo 5,60:1 · Ausente sem correspondência 6,35:1 · Inconclusivo 5,56:1. */
+  .ds-badge-sit-ativo {
+    background-color: #EAF2EF;
+    color: #256B4E;
+  }
+  .ds-badge-sit-ausente {
+    background-color: #F3F0EC;
+    color: #6E5230;
+  }
+  .ds-badge-sit-inconclusivo {
+    background-color: #EFECE1;
+    color: #5B5F4E;
+  }
   @media (prefers-color-scheme: dark) {
     .ct-btn {
       color: #FFFFFF;

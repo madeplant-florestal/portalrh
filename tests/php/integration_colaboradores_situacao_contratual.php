@@ -453,6 +453,32 @@ try {
     $seloFuturo = ui_badge(ContratoSituacaoService::rotulo(ContratoSituacaoService::ADMISSAO_FUTURA), $tomFuturo);
     $check(str_contains($seloFuturo, 'ds-badge-lilas') && str_contains($seloFuturo, 'Admissão futura'), '(UI) selo lilás renderiza a classe localizada e o texto');
     $cssA = (string)file_get_contents(__DIR__ . '/../../assets/tailwind.css');
+    // P0.3.2: variantes localizadas dos selos — contraste do texto ≥ 4,5:1, calculado a partir das regras do CSS compilado
+    $lum = static function (string $hex): float {
+        $canais = [];
+        foreach ([1, 3, 5] as $o) {
+            $v = hexdec(substr($hex, $o, 2)) / 255;
+            $canais[] = $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
+        }
+        return 0.2126 * $canais[0] + 0.7152 * $canais[1] + 0.0722 * $canais[2];
+    };
+    $razao = static function (string $a, string $b) use ($lum): float {
+        $x = $lum($a);
+        $y = $lum($b);
+        return (max($x, $y) + 0.05) / (min($x, $y) + 0.05);
+    };
+    $esperado = ['sit-ativo' => ['ds-badge-sit-ativo', 5.6], 'sit-ausente' => ['ds-badge-sit-ausente', 6.35], 'sit-inconclusivo' => ['ds-badge-sit-inconclusivo', 5.56], 'lilas' => ['ds-badge-lilas', 8.85]];
+    $tonsOk = ContratoSituacaoService::tom(ContratoSituacaoService::ATIVO) === 'sit-ativo' && ContratoSituacaoService::tom(ContratoSituacaoService::AUSENTE_NA_ORIGEM) === 'sit-ausente'
+        && ContratoSituacaoService::tom(ContratoSituacaoService::INCONCLUSIVO) === 'sit-inconclusivo' && ContratoSituacaoService::tom(ContratoSituacaoService::TRANSFERIDO) === 'info'
+        && ContratoSituacaoService::tom(ContratoSituacaoService::DESLIGADO) === 'danger' && ContratoSituacaoService::tom('valor_invalido') === 'sit-inconclusivo';
+    $check($tonsOk, '(UI) tons por situação: Ativo/Ausente/Inconclusivo/Admissão futura localizados; Transferido (info) e Desligado (danger) preservados; inválido = inconclusivo');
+    foreach ($esperado as $tom => [$classe, $minimo]) {
+        $regra = preg_match('/\.' . preg_quote($classe, '/') . '\{background-color:(#[0-9a-f]{6});color:(#[0-9a-f]{6})\}/i', $cssA, $m) === 1;
+        $r = $regra ? $razao($m[1], $m[2]) : 0.0;
+        $selo = ui_badge('Teste', $tom);
+        $check($regra && $r >= 4.5 && abs($r - $minimo) < 0.02 && str_contains($selo, $classe) && str_contains($selo, 'Teste'),
+            sprintf('(UI) selo %s: classe no CSS compilado, texto visível, contraste %.2f:1 (≥ 4,5)', $tom, $r));
+    }
     $check(str_contains($cssA, '.ds-badge-lilas{') && $cssA === (string)file_get_contents(__DIR__ . '/../../public/assets/tailwind.css'), '(UI) CSS compilado contém .ds-badge-lilas nas duas cópias (assets e public/assets)');
     // ================================================================ Contador de Cargos: só por código oficial exato
     echo "== Contador de Cargos ==\n";

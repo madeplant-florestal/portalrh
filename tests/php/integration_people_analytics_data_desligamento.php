@@ -134,7 +134,9 @@ try {
     $check(($ativos[$nAtivo]['data_desligamento'] ?? null) === '—', '(ativos) colaborador ativo sem desligamento: "—" (nunca a data de hoje)');
     $check(($ativos[$nAtivo]['situacao'] ?? null) === 'Ativo', '(ativos) situação do ativo preservada: "Ativo"');
     $check(($ativos[$nFuturo]['data_desligamento'] ?? null) === $br($demFutura), '(ativos) desligamento futuro: mostra a data oficial do contrato (' . $br($demFutura) . ')');
-    $check(($ativos[$nFuturo]['situacao'] ?? null) === 'Desligado', '(ativos) desligamento futuro: Situação segue a regra existente (flag ativo=0 do METADADOS) — não alterada por esta tarefa');
+    // P0.3.1: a Situação é a situação contratual central (vigência), a mesma do cadastro. Demissão futura mantém o contrato ATIVO até a data
+    // (convenção do cadastro) — coerente com este contrato estar na população "ativos"; a flag `ativo=0` do espelho não decide mais o rótulo.
+    $check(($ativos[$nFuturo]['situacao'] ?? null) === 'Ativo', '(ativos) desligamento futuro: Situação = situação contratual central (vigente até a data; antes seguia a flag ativo=0)');
     $formatarTempo = new ReflectionMethod(PeopleAnalyticsService::class, 'formatarTempoEmpresa');
     $formatarTempo->setAccessible(true);
     $tempoEsperado = $formatarTempo->invoke($service, new DateTimeImmutable($d('-500 days')), new DateTimeImmutable($demFutura));

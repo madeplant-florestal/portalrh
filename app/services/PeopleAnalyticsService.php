@@ -1380,9 +1380,10 @@ class PeopleAnalyticsService
     }
 
     /**
-     * Enriquece cada linha da listagem com Situação (Ativo/Desligado/Transferido — nunca
-     * inventada, vem da MESMA classificação central de MetadadosMovimentacaoService usada no
-     * painel) e Tempo de Empresa (a partir da admissão real, já preservada pelo METADADOS nas
+     * Enriquece cada linha da listagem com Situação (a MESMA situação contratual central do cadastro de Colaboradores:
+     * `situacao_contratual`, calculada no banco por ContratoSituacaoService::expressaoSqlSituacao() — nunca decidida aqui pela flag
+     * `ativo` nem por mapa próprio de origens de transferência; valor ausente/inválido vira "Inconclusivo", nunca "Ativo"/"Desligado"
+     * por suposição) e Tempo de Empresa (a partir da admissão real, já preservada pelo METADADOS nas
      * transferências contínuas — nunca recalculada por vigência analítica, que é só para
      * população agregada, não para o registro individual).
      */
@@ -1392,32 +1393,10 @@ class PeopleAnalyticsService
             return [];
         }
 
-        $paresMovimentacao = $this->repository->buscarContratosParaMovimentacao();
-        $classificacao = MetadadosMovimentacaoService::classificarMovimentacoes($paresMovimentacao);
-        $origensTransferencia = [];
-        foreach ($classificacao['continuas'] as $par) {
-            if ($par['contrato_origem'] !== null) {
-                $origensTransferencia[$par['contrato_origem']] = true;
-            }
-        }
-        foreach ($classificacao['recontratacoes'] as $par) {
-            if ($par['contrato_origem'] !== null) {
-                $origensTransferencia[$par['contrato_origem']] = true;
-            }
-        }
-
         $hoje = DateHelper::hojeOperacional();
 
-        return array_map(function (array $linha) use ($origensTransferencia, $hoje): array {
-            $ativo = (int)($linha['ativo'] ?? 0) === 1;
-            $identificador = (string)($linha['identificador'] ?? '');
-            if ($ativo) {
-                $situacao = 'Ativo';
-            } elseif (isset($origensTransferencia[$identificador])) {
-                $situacao = 'Transferido';
-            } else {
-                $situacao = 'Desligado';
-            }
+        return array_map(function (array $linha) use ($hoje): array {
+            $situacao = ContratoSituacaoService::rotulo(isset($linha['situacao_contratual']) ? (string)$linha['situacao_contratual'] : null);
 
             $admissao = $this->parseData($linha['admissao'] ?? null);
             $demissao = $this->parseData($linha['demissao'] ?? null);

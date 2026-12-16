@@ -15,7 +15,7 @@
  */
 class PesquisaIntegracaoQr
 {
-    /** Contrato ATIVO: flag do espelho + sem demissão já vencida. Nunca inclui CPF/nascimento no SELECT. */
+    /** Colunas do contrato exibidas ao respondente. Nunca inclui CPF/nascimento no SELECT. */
     private const CAMPOS_CONTRATO = "cm.id, cm.nome,
                COALESCE(NULLIF(cm.empresa, ''), cm.codigo_empresa) AS empresa,
                COALESCE(
@@ -26,8 +26,20 @@ class PesquisaIntegracaoQr
                ) AS cargo";
 
     private const SELECT_CONTRATO = "SELECT " . self::CAMPOS_CONTRATO . "
-        FROM colaboradores_metadados cm
-        WHERE cm.ativo = 1 AND (cm.demissao IS NULL OR cm.demissao >= ?)";
+        FROM colaboradores_metadados cm";
+
+    /**
+     * Elegibilidade OPERACIONAL do contrato (P0.2): ContratoSituacaoService::clausulaSqlOperacional() — presente na origem, admissão
+     * <= hoje e demissão nula ou POSTERIOR a hoje (o dia da demissão NÃO é elegível aqui: antes, `ativo = 1` já barrava qualquer demissão
+     * preenchida; só uma demissão futura deixou de bloquear). Exclui origem de
+     * transferência, ausente, desligado e admissão futura; a flag `ativo` não decide mais (a vigência por datas é a regra única).
+     * @return array{0:string,1:array} [WHERE + exclusão analítica, parâmetros]
+     */
+    private static function filtroContratoElegivel(): array
+    {
+        [$vigenciaSql, $vigenciaParams] = ContratoSituacaoService::clausulaSqlOperacional('cm', DateHelper::hojeOperacional(), false);
+        return [' WHERE ' . $vigenciaSql . ' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id'), $vigenciaParams];
+    }
 
     /**
      * Respostas ORIGINADAS PELO QR: linhas criadas por inserirResposta() — `colaborador_id` e
@@ -46,21 +58,23 @@ class PesquisaIntegracaoQr
      */
     public static function contratosAtivosPorCpfENascimento(string $cpfDigitos, string $nascimentoYmd): array
     {
+        [$where, $paramsElegivel] = self::filtroContratoElegivel();
         $stmt = Database::conn()->prepare(
-            self::SELECT_CONTRATO . ' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id')
+            self::SELECT_CONTRATO . $where
             . ' AND cm.cpf = ? AND cm.nascimento = ? ORDER BY cm.admissao DESC, cm.id DESC'
         );
-        $stmt->execute([DateHelper::hojeOperacionalSql(), $cpfDigitos, $nascimentoYmd]);
+        $stmt->execute([...$paramsElegivel, $cpfDigitos, $nascimentoYmd]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /** Revalida um contrato pelo id oficial (ainda ativo?) — usado ao exibir e ao enviar. */
     public static function contratoAtivoPorId(int $metadadosId): ?array
     {
+        [$where, $paramsElegivel] = self::filtroContratoElegivel();
         $stmt = Database::conn()->prepare(
-            self::SELECT_CONTRATO . ' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . ' AND cm.id = ? LIMIT 1'
+            self::SELECT_CONTRATO . $where . ' AND cm.id = ? LIMIT 1'
         );
-        $stmt->execute([DateHelper::hojeOperacionalSql(), $metadadosId]);
+        $stmt->execute([...$paramsElegivel, $metadadosId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }

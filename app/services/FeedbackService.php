@@ -168,6 +168,11 @@ class FeedbackService
         if ($contrato === null) {
             return self::falha('Contrato não encontrado.');
         }
+        // P0.2: novo feedback exige contrato VIGENTE hoje (ver ContratoSituacaoService).
+        $vigencia = ContratoSituacaoService::validarParaNovaOperacao($metadadosId, DateHelper::hojeOperacional(), false);
+        if (!$vigencia['elegivel']) {
+            return self::falha($vigencia['mensagem']);
+        }
         $gestor = (new UsuarioGestorRepository())->gestorDoUsuarioDoContrato($metadadosId);
         return ['ok' => true, 'contrato' => $contrato, 'gestor' => $gestor];
     }
@@ -204,6 +209,11 @@ class FeedbackService
         if ($contrato === null) {
             return self::falha('Contrato não encontrado.');
         }
+        // P0.2: revalida NO SERVIDOR, com o estado atual do banco, no instante da gravação (ID antigo/combo desatualizado). Nunca redireciona ao sucessor.
+        $vigencia = ContratoSituacaoService::validarParaNovaOperacao($metadadosId, DateHelper::diaOperacionalDe($agora), false);
+        if (!$vigencia['elegivel']) {
+            return self::falha($vigencia['mensagem']);
+        }
         $gestorUsuarioId = (int)($dados['gestor_usuario_id'] ?? $ator['id']);
         $gestorUsuario = self::escopoTotal($ator) ? $this->repository->usuarioAtivo($gestorUsuarioId) : $this->repository->usuarioAtivo((int)$ator['id']);
         if ($gestorUsuario === null) {
@@ -216,7 +226,12 @@ class FeedbackService
         }
 
         $agoraSql = $agora->format('Y-m-d H:i:s');
-        return $this->repository->transacao(function () use ($contrato, $tipo, $dataFeedback, $dados, $gestorUsuario, $validacao, $ator, $ip, $agoraSql): array {
+        // P0.2: REVALIDAÇÃO TRANSACIONAL — a primeira instrução da transação relê o contrato com LOCK IN SHARE MODE (estado mais recente +
+        // bloqueio só dessa linha, mesma conexão). Se a sincronização o tornou inelegível depois da checagem acima, lança, a transação faz
+        // rollback (nada parcial) e a recusa vira falha de serviço. Sem retry; timeout/deadlock devolvem mensagem genérica.
+        try {
+        return $this->repository->transacao(function () use ($contrato, $tipo, $dataFeedback, $dados, $gestorUsuario, $validacao, $ator, $ip, $agoraSql, $agora, $metadadosId): array {
+            ContratoSituacaoService::exigirElegivelNaTransacao($metadadosId, DateHelper::diaOperacionalDe($agora), false);
             $id = $this->repository->inserir([
                 'metadados_id' => (int)$contrato['metadados_id'],
                 'snap_nome' => (string)$contrato['nome'], 'snap_codigo_empresa' => (string)$contrato['codigo_empresa'],
@@ -234,6 +249,9 @@ class FeedbackService
             $this->auditoria->registrarEvento('feedback', $id, 'criacao', null, null, 'rascunho', $ator, $ip, $agoraSql);
             return ['ok' => true, 'id' => $id];
         });
+        } catch (ContratoInelegivelException $e) {
+            return self::falha($e->getMessage());
+        }
     }
 
     public function atualizar(int $id, array $dados, array $ator, DateTimeImmutable $agora, ?string $ip): array

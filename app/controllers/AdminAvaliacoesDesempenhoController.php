@@ -72,6 +72,7 @@ class AdminAvaliacoesDesempenhoController
         $metadadosId = (int)($_GET['metadados_id'] ?? 0);
         $busca = Security::sanitizeString($_GET['busca'] ?? '');
         $contrato = null;
+        $erroContrato = '';
         $gestorSugerido = null;
         $avaliacoesAnteriores = [];
         if ($metadadosId > 0) {
@@ -80,6 +81,9 @@ class AdminAvaliacoesDesempenhoController
                 $contrato = $ctx['contrato'];
                 $gestorSugerido = $ctx['gestor'];
                 $avaliacoesAnteriores = $ctx['avaliacoesAnteriores'];
+            } else {
+                // P0.2: contrato não vigente (transferido, desligado, ausente…) — informa em vez de só voltar à seleção.
+                $erroContrato = (string)($ctx['error'] ?? '');
             }
         }
 
@@ -91,7 +95,7 @@ class AdminAvaliacoesDesempenhoController
             'usuarios' => $service->usuariosParaEscolha($ator),
             'escopoTotal' => AvaliacaoDesempenhoService::escopoTotal($ator),
             'podeAvaliar' => Authorization::temPermissao('avaliacao_desempenho.avaliar'),
-            'erro' => Security::sanitizeString($_GET['erro'] ?? ''),
+            'erro' => Security::sanitizeString($_GET['erro'] ?? '') ?: $erroContrato,
         ], 'layouts/app-shell');
     }
 

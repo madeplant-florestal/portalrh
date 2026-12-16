@@ -55,6 +55,7 @@ $excecoes = [
     'services/EscopoSetorial.php::permiteColaborador' => 'setor atual de UM contrato (checagem técnica de acesso por Setor Gerenciado, por id); a barreira individual (filtrarRegistroIndividual/acessoIndividual) é aplicada pelos repositórios que carregam o registro',
     'services/EscopoSetorial.php::sqlColaborador' => 'EXISTS de escopo por setor atual do contrato, sempre composto com clausulaSqlExclusaoPorMetadadosId() nas listagens operacionais (Feedback/Desempenho/PDI)',
     'repositories/PdiRepository.php::pdisPorOrigem' => 'navegação reversa a partir de UM documento de origem já protegido pela barreira individual',
+    'services/ContratoSituacaoService.php::validarParaNovaOperacao' => 'P0.2: revalida a vigência de UM contrato por id no instante da gravação; a exclusão analítica já é aplicada pelo chamador (buscarContrato -> acessoIndividual) e pelas listas — aqui só se decide a elegibilidade operacional',
     'models/PesquisaIntegracaoQr.php::buscarPesquisaDoEvento' => 'checagem de duplicidade de UM contrato/evento',
     'models/PesquisaIntegracaoQr.php::contratosPorIds' => 'nome/cargo de respondentes já listados (por id)',
     // --- constantes de consulta: o filtro é aplicado onde são usadas (verificado pelas funções que as usam) ---

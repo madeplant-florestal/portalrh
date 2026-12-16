@@ -96,12 +96,14 @@ class PdiRepository
     public function buscarContratos(string $busca, string $hoje, int $limite = 20, ?EscopoSetorial $escopo = null): array
     {
         $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $busca) . '%';
-        $params = [$hoje, $like, $like, $like];
+        // Elegibilidade OPERACIONAL única (P0.2) — ver AvaliacaoDesempenhoRepository::buscarContratos(); dia da demissão NÃO elegível.
+        [$vigenciaSql, $vigenciaParams] = ContratoSituacaoService::clausulaSqlOperacional('cm', new DateTimeImmutable($hoje), false);
+        $params = [...$vigenciaParams, $like, $like, $like];
         // `null` = sem restrição (uso interno/testes) — o PdiService sempre informa o escopo do ator.
         $condEscopo = $escopo !== null ? $escopo->sqlColaborador('cm.id', $params) : '1 = 1';
         return $this->todas(
             sprintf(self::SELECT_CONTRATO, self::SQL_CARGO_CATALOGO)
-            . " WHERE (cm.demissao IS NULL OR cm.demissao > ?) AND " . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . "
+            . " WHERE " . $vigenciaSql . " AND " . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . "
                  AND (cm.nome LIKE ? ESCAPE '\\\\' OR cm.empresa LIKE ? ESCAPE '\\\\' OR cm.unidade LIKE ? ESCAPE '\\\\')
                  AND " . $condEscopo . "
                ORDER BY cm.nome LIMIT " . max(1, $limite),

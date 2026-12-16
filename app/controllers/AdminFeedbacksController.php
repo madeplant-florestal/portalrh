@@ -72,12 +72,16 @@ class AdminFeedbacksController
         $metadadosId = (int)($_GET['metadados_id'] ?? 0);
         $busca = Security::sanitizeString($_GET['busca'] ?? '');
         $contrato = null;
+        $erroContrato = '';
         $gestorSugerido = null;
         if ($metadadosId > 0) {
             $ctx = $service->contratoParaCriacao($metadadosId, $ator);
             if ($ctx['ok'] ?? false) {
                 $contrato = $ctx['contrato'];
                 $gestorSugerido = $ctx['gestor'];
+            } else {
+                // P0.2: contrato não vigente (transferido, desligado, ausente…) — informa em vez de só voltar à seleção.
+                $erroContrato = (string)($ctx['error'] ?? '');
             }
         }
 
@@ -88,7 +92,7 @@ class AdminFeedbacksController
             'busca' => $busca,
             'usuarios' => $service->usuariosParaEscolha($ator),
             'escopoTotal' => FeedbackService::escopoTotal($ator),
-            'erro' => Security::sanitizeString($_GET['erro'] ?? ''),
+            'erro' => Security::sanitizeString($_GET['erro'] ?? '') ?: $erroContrato,
         ], 'layouts/app-shell');
     }
 

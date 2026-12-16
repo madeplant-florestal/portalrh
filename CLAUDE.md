@@ -156,6 +156,7 @@ tocar o assunto correspondente.
 | Auditoria de permissões do Gestor (recomendado × concedível × bloqueado, com motivo e pendências) | [`auditoria-permissoes-gestor.md`](docs/claude/auditoria-permissoes-gestor.md) | liberar/bloquear permissão para o Gestor; escopo setorial |
 | Banco de Talentos (BT-01: cadastro espontâneo por CPF, consentimento/validade, gestão do RH, coluna do Kanban, integração com o site) | [`banco-de-talentos.md`](docs/claude/banco-de-talentos.md) | cadastro espontâneo, consentimento, Kanban de recrutamento; base do BT-02/BT-03 |
 | Vagas × setor responsável (modelagem, regras, regularização histórica, implantação) | [`vagas-setor-responsavel.md`](docs/claude/vagas-setor-responsavel.md) | criar/editar vagas; base do escopo setorial de Recrutamento |
+| Situação contratual derivada e elegibilidade operacional (origem de transferência, ausente, desligado; proteção de PDI/feedback/avaliação/QR) | [`situacao-contratual.md`](docs/claude/situacao-contratual.md) | criar/alterar fluxo que exige contrato vigente; seletor de colaborador; transferência interempresa |
 
 ---
 

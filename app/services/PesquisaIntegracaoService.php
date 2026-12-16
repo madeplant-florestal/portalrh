@@ -49,6 +49,15 @@ class PesquisaIntegracaoService
             }
         }
 
+        // P0.2: uma NOVA pesquisa vinculada a contrato oficial exige contrato VIGENTE hoje — nunca grava no contrato de origem de uma
+        // transferência (nem em contrato desligado/ausente), e nunca redireciona ao sucessor. Pesquisa já existente (acima) segue intacta.
+        if ($metadadosId !== null) {
+            $vigencia = ContratoSituacaoService::validarParaNovaOperacao($metadadosId, DateHelper::hojeOperacional(), false);
+            if (!$vigencia['elegivel']) {
+                return ['ok' => false, 'error' => $vigencia['mensagem']];
+            }
+        }
+
         $rawToken = bin2hex(random_bytes(32));
         try {
             $id = PesquisaIntegracao::create($colaboradorId, $integracaoData, hash('sha256', $rawToken), $metadadosId);

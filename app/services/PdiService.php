@@ -662,7 +662,12 @@ class PdiService
         if (self::semPermissao($ator, 'pdi.gerenciar') !== null || !self::escopo($ator)->permiteColaborador($metadadosId)) {
             return null;
         }
-        return $this->repository->buscarContrato($metadadosId);
+        $contrato = $this->repository->buscarContrato($metadadosId);
+        // P0.2: formulário de NOVO PDI só abre para contrato vigente hoje (mesma regra de criar()); caso contrário volta à seleção.
+        if ($contrato === null || !ContratoSituacaoService::validarParaNovaOperacao($metadadosId, $hoje, false)['elegivel']) {
+            return null;
+        }
+        return $contrato;
     }
 
     public function usuariosParaEscolha(array $ator): array
@@ -688,6 +693,13 @@ class PdiService
         $hoje = DateHelper::diaOperacionalDe($agora)->format('Y-m-d');
         if (!empty($contrato['demissao']) && (string)$contrato['demissao'] <= $hoje) {
             return self::falha('Este contrato já foi desligado — não é possível abrir um novo PDI para ele.');
+        }
+
+        // P0.2: além do desligamento acima, a criação exige contrato VIGENTE hoje (recusa origem de transferência, ausente na origem,
+        // admissão futura e dado inconclusivo) — revalidado aqui no servidor, com o banco atual. Nunca redireciona ao sucessor.
+        $vigencia = ContratoSituacaoService::validarParaNovaOperacao((int)$contrato['metadados_id'], DateHelper::diaOperacionalDe($agora), false);
+        if (!$vigencia['elegivel']) {
+            return self::falha($vigencia['mensagem']);
         }
 
         // Admin/RH escolhem o gestor; quem não tem escopo total só cria PDI vinculado a si próprio.
@@ -720,7 +732,12 @@ class PdiService
             'criado_por_usuario_id' => (int)$ator['id'],
         ];
         $agoraSql = DateHelper::paraUtcSql($agora);
-        $id = $this->repository->transacao(function () use ($dados, $v, $acoes, $agoraSql, $ator, $ip): int {
+        // P0.2: REVALIDAÇÃO TRANSACIONAL — a primeira instrução da transação relê o contrato com LOCK IN SHARE MODE (estado mais recente +
+        // bloqueio só dessa linha, mesma conexão). Se a sincronização o tornou inelegível depois da checagem acima, lança, a transação faz
+        // rollback (nada parcial) e a recusa vira falha de serviço. Sem retry; timeout/deadlock devolvem mensagem genérica.
+        try {
+        $id = $this->repository->transacao(function () use ($dados, $v, $acoes, $agoraSql, $ator, $ip, $agora): int {
+            ContratoSituacaoService::exigirElegivelNaTransacao((int)$dados['metadados_id'], DateHelper::diaOperacionalDe($agora), false);
             $id = $this->repository->inserirPdi($dados, $agoraSql);
             foreach ($v['competencias'] as $texto) {
                 $this->repository->inserirCompetencia($id, $texto, $agoraSql);
@@ -731,6 +748,9 @@ class PdiService
             $this->evento($id, 'criacao', 'status', null, 'rascunho', $ator, $ip, $agoraSql);
             return $id;
         });
+        } catch (ContratoInelegivelException $e) {
+            return self::falha($e->getMessage());
+        }
         return ['ok' => true, 'id' => $id];
     }
 

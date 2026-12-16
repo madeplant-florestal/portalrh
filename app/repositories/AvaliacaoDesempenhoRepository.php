@@ -77,12 +77,16 @@ class AvaliacaoDesempenhoRepository
     public function buscarContratos(string $busca, string $hoje, int $limite = 20, ?EscopoSetorial $escopo = null): array
     {
         $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $busca) . '%';
-        $params = [$hoje, $like];
+        // Elegibilidade OPERACIONAL única (P0.2): só contrato vigente na data operacional — exclui origem de transferência, ausente na
+        // origem, desligado, admissão futura e dado inconclusivo. Mesmo predicado da validação no servidor (criar()). O dia da demissão
+        // continua NÃO elegível (`demissao > hoje`), como sempre foi neste fluxo.
+        [$vigenciaSql, $vigenciaParams] = ContratoSituacaoService::clausulaSqlOperacional('cm', new DateTimeImmutable($hoje), false);
+        $params = [...$vigenciaParams, $like];
         $condEscopo = $escopo !== null ? $escopo->sqlColaborador('cm.id', $params) : '1 = 1';
         $sql = 'SELECT cm.id AS metadados_id, cm.nome, cm.empresa, cm.unidade,
                        COALESCE(' . self::SQL_CARGO_CATALOGO . ', NULLIF(cm.cargo, \'\')) AS cargo
                 FROM colaboradores_metadados cm
-                WHERE (cm.demissao IS NULL OR cm.demissao > ?) AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . ' AND cm.nome LIKE ? ESCAPE \'\\\\\'
+                WHERE ' . $vigenciaSql . ' AND ' . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusao('cm.id') . ' AND cm.nome LIKE ? ESCAPE \'\\\\\'
                   AND ' . $condEscopo . '
                 ORDER BY cm.nome LIMIT ' . max(1, $limite);
         return $this->todas($sql, $params);

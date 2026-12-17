@@ -178,7 +178,11 @@ class ContratoSituacaoService
             . " WHEN {$p}ausente_na_origem = 1 THEN '" . self::AUSENTE_NA_ORIGEM . "'"
             . " ELSE '" . self::ADMISSAO_FUTURA . "' END";
         $params[] = $data->format('Y-m-d');
-        return ["({$sql})", $params];
+        // Charset/collation EXPLÍCITOS (coercibilidade EXPLICIT): os literais do CASE herdam a collation da conexão e, comparados (IN/=) a parâmetros
+        // preparados ou a literais de outra origem — que também são COERCIBLE, porém com collation própria (ex.: MariaDB: conexão utf8mb4_unicode_ci
+        // × parâmetro utf8mb4_general_ci) —, o servidor responde 1267 "Illegal mix of collations". Fixar a collation do CASE elimina o conflito
+        // sem depender da configuração da conexão e sem alterar nenhuma comparação de coluna, data ou número.
+        return ["(CONVERT({$sql} USING utf8mb4) COLLATE utf8mb4_general_ci)", $params];
     }
 
     /**

@@ -185,6 +185,18 @@ class CargoSetorRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** Setores ativos (com a empresa, para distinguir nomes iguais) — opções de autorização no cadastro de um Cargo novo. */
+    public function listarSetoresAtivos(): array
+    {
+        return $this->pdo->query(
+            "SELECT s.id, s.nome, e.nome AS empresa_nome
+             FROM setores s
+             LEFT JOIN empresas e ON e.id = s.empresa_id
+             WHERE s.ativo = 1
+             ORDER BY s.nome ASC, s.id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function listarSetoresDisponiveisParaCargo(int $cargoId): array
     {
         $stmt = $this->pdo->prepare(

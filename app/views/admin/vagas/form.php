@@ -67,14 +67,24 @@ $editing = !empty($vaga);
     </div>
     <?php elseif (isset($cargoOpcoes)): ?>
     <div>
-      <label for="cargo_id" class="block text-ds-label text-text-primary">Cargo oficial <span class="text-text-muted font-normal">(opcional)</span></label>
-      <select id="cargo_id" name="cargo_id" class="mt-1 w-full border rounded px-3 py-2">
+      <?php
+        // Cargos de cadastro LOCAL autorizados pelo RH entram só para o setor selecionado (o JS atualiza ao trocar o setor).
+        $locaisPorSetor = $cargoLocaisPorSetor ?? [];
+        $setorParaCargo = (int)($setorSel ?? 0);
+        $locaisDoSetor = $setorParaCargo > 0 ? ($locaisPorSetor[$setorParaCargo] ?? []) : [];
+        $jaListados = array_map('intval', array_keys($cargoOpcoes));
+      ?>
+      <label for="cargo_id" class="block text-ds-label text-text-primary">Cargo <span class="text-text-muted font-normal">(opcional)</span></label>
+      <select id="cargo_id" name="cargo_id" class="mt-1 w-full border rounded px-3 py-2" data-vaga-cargo-select="1" data-cargos-locais="<?= Security::e((string)json_encode($locaisPorSetor, JSON_UNESCAPED_UNICODE)) ?>">
         <option value="">Sem cargo informado</option>
         <?php foreach ($cargoOpcoes as $cid => $rotulo): ?>
           <option value="<?= (int)$cid ?>" <?= (int)($cargoSelecionado ?? 0) === (int)$cid ? 'selected' : '' ?>><?= Security::e($rotulo) ?></option>
         <?php endforeach; ?>
+        <?php foreach ($locaisDoSetor as $local): if (in_array((int)$local['id'], $jaListados, true)) { continue; } ?>
+          <option value="<?= (int)$local['id'] ?>" data-cargo-local="1" <?= (int)($cargoSelecionado ?? 0) === (int)$local['id'] ? 'selected' : '' ?>><?= Security::e($local['nome']) ?></option>
+        <?php endforeach; ?>
       </select>
-      <p class="mt-1 text-xs text-text-secondary">Não aparece no site. É usado para encontrar talentos compatíveis no Banco de Talentos.</p>
+      <p class="mt-1 text-xs text-text-secondary">Não aparece no site. É usado para encontrar talentos compatíveis no Banco de Talentos. Cargos de cadastro local só aparecem depois de escolher um setor para o qual o RH os autorizou.</p>
     </div>
     <?php endif; ?>
     <div class="grid gap-3 md:grid-cols-2">

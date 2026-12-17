@@ -52,7 +52,7 @@ try {
     $cargo = static function (string $nome, bool $ativo = true, bool $oficial = true) use ($pdo, $mk, &$criados): int {
         $n = count($criados['cargos']);
         $pdo->prepare('INSERT INTO cargos (codigo_cargo, nome, descricao_oficial, slug, ativo, origem_metadados) VALUES (?,?,?,?,?,?)')
-            ->execute([$oficial ? "C{$n}" . substr($mk, -6) : null, "{$nome} {$mk}", $oficial ? "{$nome} {$mk}" : null, "{$mk}-c{$n}", $ativo ? 1 : 0, $oficial ? 'RHMADEPLANT' : null]);
+            ->execute([$oficial ? "C{$n}" . substr($mk, -4) : null, "{$nome} {$mk}", $oficial ? "{$nome} {$mk}" : null, "{$mk}-c{$n}", $ativo ? 1 : 0, $oficial ? 'RHMADEPLANT' : null]);
         return $criados['cargos'][] = (int)$pdo->lastInsertId();
     };
     $manutencao = $setor('MANUTENÇÃO');
@@ -65,7 +65,8 @@ try {
     $nosDois = $cargo('LUBRIFICADOR');
     $inativo = $cargo('INATIVO', false);
     $semVinculo = $cargo('SEM VINCULO');
-    $legado = $cargo('LEGADO SEM CODIGO', true, false);
+    $legado = $cargo('LEGADO SEM CODIGO', true, false); // cadastro local (sem código) COM autorização explícita do RH: passa a ser elegível
+    $localSemAutorizacao = $cargo('LOCAL SEM AUTORIZACAO', true, false); // cadastro local SEM autorização: continua bloqueado
     $doAlheio = $cargo('DO ALHEIO');
 
     // vínculos pelo mesmo caminho da tela "Cargos > Editar > Vincular setores"
@@ -112,7 +113,7 @@ try {
     };
 
     echo "1. Lista de cargos\n";
-    $check($ids($g1, $manutencao) === $esperado($supervisor, $simples, $nosDois), 'um setor: ativos vinculados (manual e/ou oficial), sem inativo, sem vínculo, sem legado sem código, sem duplicidade');
+    $check($ids($g1, $manutencao) === $esperado($supervisor, $simples, $nosDois, $legado), 'um setor: ativos vinculados (manual e/ou oficial, inclusive cargo local sem código AUTORIZADO), sem inativo, sem vínculo, sem cargo local não autorizado, sem duplicidade');
     $check($ids($g2, $prospecta) === $esperado($supervisor, $nosDois), 'vários setores: cada setor com os seus cargos; cargo em dois setores aparece nos dois');
     $check($ids($g1, $prospecta) === [] && $ids($g1, $alheio) === [], 'setor não gerenciado não é oferecido');
     $check($ids($gv, $vazio) === [], 'setor sem cargos: lista vazia');
@@ -134,7 +135,7 @@ try {
         $st->execute([$u]);
         return (int)$st->fetchColumn();
     };
-    foreach (['inativo' => [$manutencao, $inativo], 'sem vínculo' => [$manutencao, $semVinculo], 'legado sem código' => [$manutencao, $legado], 'de outro setor' => [$manutencao, $doAlheio], 'setor não autorizado (ignorado: vale o gerenciado)' => [$alheio, $doAlheio]] as $rotulo => [$st, $cg]) {
+    foreach (['inativo' => [$manutencao, $inativo], 'sem vínculo' => [$manutencao, $semVinculo], 'local sem código e sem autorização' => [$manutencao, $localSemAutorizacao], 'de outro setor' => [$manutencao, $doAlheio], 'setor não autorizado (ignorado: vale o gerenciado)' => [$alheio, $doAlheio]] as $rotulo => [$st, $cg]) {
         $http($g1, 'gestor', 'AdminSolicitacoesVagaController', 'store', $payload($st, $cg));
         $check($total($g1) === 0, "POST manipulado recusado: cargo {$rotulo}");
     }

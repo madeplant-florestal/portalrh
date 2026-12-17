@@ -152,6 +152,25 @@ em vez de `usuario_colaboradores`/`cargo_setores`:
   `codigo_cargo`). Legado/planilha/rotina ficam `pendente`; `rejeitado`/`revogado` não liberam e não voltam por reimportação.
   Regra única em `CargoSetorMetadadosRepository::sqlElegivel()`. Admin/RH mantêm o fallback em Setor sem matriz oficial.
   Procedimento em `CARGO_SETORES_FEATURE.md`.
+  **Ajuste (2026-12-17, cargo local autorizado):** o vínculo `aprovado` libera também Cargo **sem `codigo_cargo`** (cadastro local do RH):
+  o que libera é a autorização explícita do par Cargo × Setor, nunca o simples cadastro. Cargo inativo, setor inativo, vínculo
+  pendente/rejeitado/revogado e autorização só em outro setor continuam bloqueando. No fallback administrativo (Admin/RH, setor sem
+  matriz oficial) a lista é "cargos oficiais + cargos autorizados ao setor" (JS `resolveCargosComFallback` e
+  `SolicitacaoVaga::resolverCargoDaVaga` usam o mesmo conjunto); cargo local sem autorização nunca entra. Em `/admin/cargos/novo` o
+  RH/Admin pode autorizar setores já no cadastro (`CargoSetorService::criarCargoComSetores`, transacional, mesmo histórico).
+  **Cadastro direto de vaga (`/admin/vagas/novo|editar`, Admin/RH):** `VagaCargoService::opcoes()` continua devolvendo SÓ cargos oficiais
+  (contrato compartilhado com o Banco de Talentos, inalterado). Os cargos locais autorizados vêm por
+  `VagaCargoService::opcoesLocaisPorSetor()` (mapa `setor_id => cargos`, 1 consulta via `CargoSetorMetadadosRepository::cargosLocaisAutorizadosPorSetor()`),
+  embutidos no `<select>` e filtrados no navegador por `resolveCargosLocaisVaga` (sem setor, nenhum local; trocar o setor recria as opções e limpa
+  a escolha inelegível). A decisão é do servidor: `VagaCargoService::validar($cargo, $atual, $setorId, $setorAtual)` usa
+  `cargoLocalAutorizado()` (mesma `sqlElegivel()`, sem 3ª implementação) em criação e edição, inclusive quando só o setor muda. Editar uma vaga
+  mantendo o MESMO cargo e o MESMO setor preserva o histórico (não revalida); mudar o setor exige que o cargo continue autorizado. Revogar
+  não apaga nem remapeia vaga existente. Sem a estrutura da migration 2026-12-14, cargos locais falham de forma segura (não são oferecidos
+  nem aceitos). A vaga gerada por solicitação continua usando o cargo da solicitação.
+  Fora de escopo e inalterados: Banco de Talentos (só cargos oficiais), folha, sincronizador METADADOS e indicadores históricos.
+  **Reconciliação futura:** a sincronização (`CatalogoMetadadosSyncService`) casa por `codigo`; cargo local sem código só é ADOTADO se
+  houver exatamente UM registro local com o mesmo nome normalizado (adoção preserva `id`, portanto os vínculos); 0 ou 2+ → insere um
+  cargo novo (risco de duplicata) e lista o local em `locais_sem_correspondencia`. Nunca associa por semelhança.
 - **Centro de Custo**: `solicitacoes_vaga.centro_custo_id` ficou `NULL`-ável (migration
   `2026-09-11-solicitacoes-vaga-centro-custo-opcional.sql`, dev only). Depende só do Setor
   resolvido (`resolverCentroCusto()`): Setor sem Centro de Custo cadastrado → `NULL` aceito sem

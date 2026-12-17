@@ -3,7 +3,8 @@
 /**
  * Matriz Cargo x Setor usada pela Solicitação de Vaga — ÚNICO lugar da regra de elegibilidade (`sqlElegivel`). O Cargo ativo vale se:
  *   - o par está em `cargo_setores_metadados` (espelho do METADADOS, derivado do histórico de RHCONTRATOS, sem CRUD no Portal); ou
- *   - o par foi APROVADO pelo RH/Admin em `cargo_setores` e o Cargo é oficial (tem `codigo_cargo`).
+ *   - o par foi APROVADO pelo RH/Admin em `cargo_setores` (autorização complementar). Vale para Cargo oficial e para Cargo de cadastro
+ *     local (sem `codigo_cargo`): o que libera é a autorização explícita do par, nunca o simples cadastro do Cargo.
  * Vínculo `pendente` (legado/planilha/rotina), `rejeitado` ou `revogado` não libera nada. As escritas desta classe continuam
  * restritas a `cargo_setores_metadados`.
  *
@@ -27,9 +28,8 @@ class CargoSetorMetadadosRepository
     {
         $sql = "EXISTS (SELECT 1 FROM cargo_setores_metadados csm WHERE csm.cargo_id = {$cargo}.id AND csm.setor_id = {$setor})";
         if (CargoSetorRepository::autorizacaoDisponivel($this->pdo)) {
-            $sql .= " OR ({$cargo}.codigo_cargo IS NOT NULL AND {$cargo}.codigo_cargo <> ''
-                          AND EXISTS (SELECT 1 FROM cargo_setores cs WHERE cs.cargo_id = {$cargo}.id AND cs.setor_id = {$setor}
-                                      AND cs.status = 'aprovado'))";
+            $sql .= " OR EXISTS (SELECT 1 FROM cargo_setores cs WHERE cs.cargo_id = {$cargo}.id AND cs.setor_id = {$setor}
+                                 AND cs.status = 'aprovado')";
         }
         return "({$sql})";
     }
@@ -72,10 +72,10 @@ class CargoSetorMetadadosRepository
                     COALESCE(fs.salario_max, 0) AS salario_max
              FROM cargos c
              LEFT JOIN cargo_faixas_salariais fs ON fs.cargo_id = c.id AND fs.ativo = 1
-             WHERE c.ativo = 1 AND {$elegivel}
+             WHERE c.ativo = 1 AND EXISTS (SELECT 1 FROM setores s WHERE s.id = ? AND s.ativo = 1) AND {$elegivel}
              ORDER BY COALESCE(NULLIF(c.descricao_oficial, ''), c.nome) ASC"
         );
-        $stmt->execute(array_fill(0, substr_count($elegivel, '?'), $setorId));
+        $stmt->execute(array_fill(0, 1 + substr_count($elegivel, '?'), $setorId));
 
         return array_map(static function (array $row): array {
             $rotulo = trim((string)($row['descricao_oficial'] ?? '')) !== ''
@@ -105,6 +105,63 @@ class CargoSetorMetadadosRepository
             $mapa[$setorId] = $this->cargosPorSetor($setorId);
         }
         return $mapa;
+    }
+
+    /**
+     * Cargos LOCAIS (ativos, sem `codigo_cargo`) liberados por setor ATIVO, em UMA consulta (sem N+1) e pela mesma regra de
+     * sqlElegivel(). Alimenta o cadastro direto de vagas; sem a estrutura de autorização da migration de 14/12 devolve vazio.
+     *
+     * @return array<int, array<int, array{id:int, nome:string}>> setor_id => cargos
+     */
+    public function cargosLocaisAutorizadosPorSetor(): array
+    {
+        if (!CargoSetorRepository::autorizacaoDisponivel($this->pdo)) {
+            return [];
+        }
+        $elegivel = $this->sqlElegivel('c', 's.id');
+        $stmt = $this->pdo->query(
+            "SELECT s.id AS setor_id, c.id, COALESCE(NULLIF(c.descricao_oficial, ''), c.nome) AS rotulo
+             FROM setores s
+             JOIN cargos c ON c.ativo = 1 AND (c.codigo_cargo IS NULL OR c.codigo_cargo = '')
+             WHERE s.ativo = 1 AND {$elegivel}
+             ORDER BY rotulo ASC, c.id ASC"
+        );
+        $mapa = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $mapa[(int)$row['setor_id']][] = ['id' => (int)$row['id'], 'nome' => (string)$row['rotulo']];
+        }
+        return $mapa;
+    }
+
+    /** O Cargo LOCAL `$cargoId` está liberado para o Setor ativo `$setorId` agora? (revalidação do servidor na gravação) */
+    public function cargoLocalAutorizado(int $cargoId, int $setorId): bool
+    {
+        if (!CargoSetorRepository::autorizacaoDisponivel($this->pdo)) {
+            return false;
+        }
+        $elegivel = $this->sqlElegivel('c', '?');
+        $stmt = $this->pdo->prepare(
+            "SELECT 1 FROM cargos c
+             WHERE c.id = ? AND c.ativo = 1 AND (c.codigo_cargo IS NULL OR c.codigo_cargo = '')
+               AND EXISTS (SELECT 1 FROM setores s WHERE s.id = ? AND s.ativo = 1) AND {$elegivel} LIMIT 1"
+        );
+        $stmt->execute(array_merge([$cargoId, $setorId], array_fill(0, substr_count($elegivel, '?'), $setorId)));
+        return (bool)$stmt->fetchColumn();
+    }
+    /**
+     * O vínculo complementar do par foi revogado/rejeitado (e o par não está na matriz oficial)? Serve só para escolher a mensagem de
+     * recusa ("este cargo não está mais disponível") — nunca libera nada.
+     */
+    public function vinculoComplementarRecusado(int $cargoId, int $setorId): bool
+    {
+        if (!CargoSetorRepository::autorizacaoDisponivel($this->pdo) || $this->existeVinculo($cargoId, $setorId)) {
+            return false;
+        }
+        $stmt = $this->pdo->prepare(
+            "SELECT 1 FROM cargo_setores WHERE cargo_id = ? AND setor_id = ? AND status IN ('revogado', 'rejeitado') LIMIT 1"
+        );
+        $stmt->execute([$cargoId, $setorId]);
+        return (bool)$stmt->fetchColumn();
     }
 
     /** O par (Cargo, Setor) já está no espelho do METADADOS? Usado pela materialização — não considera o cadastro manual. */

@@ -7,7 +7,8 @@
  * @param array  $vinculos  linhas de CargoSetorRepository::listarCargosPorSetor()/listarSetoresPorCargo()
  * @param string $urlBase   '/admin/setores/{id}/cargos' ou '/admin/cargos/{id}/setores' (já com o base path)
  * @param string $campo     'cargo_ids' ou 'setor_ids'
- * @param bool   $cargoApto na tela do Cargo: o próprio cargo está ativo e tem código oficial? (na tela do Setor usa cada linha)
+ * @param bool   $cargoAtivo na tela do Cargo: o próprio cargo está ativo? (na tela do Setor usa cada linha). A autorização do RH vale
+ *                          com ou sem código oficial; $cargoOficial só diferencia a origem do cadastro ("Cadastro local").
  */
 if (!function_exists('ui_vinculos_cargo_setor')) {
     function ui_vinculos_cargo_setor(array $vinculos, string $urlBase, string $campo, string $csrf, ?bool $cargoAtivo = null, ?bool $cargoOficial = null): string
@@ -37,7 +38,9 @@ if (!function_exists('ui_vinculos_cargo_setor')) {
             $noMetadados = (int)$v['no_metadados'] === 1;
             $ativo = $porSetor ? (int)$v['ativo'] === 1 : (bool)$cargoAtivo;
             $oficial = $porSetor ? trim((string)($v['codigo'] ?? '')) !== '' : (bool)$cargoOficial;
-            $liberado = $ativo && ($noMetadados || ($status === 'aprovado' && $oficial));
+            // Tela do Cargo: a linha é um Setor — setor inativo não libera. Tela do Setor: a linha é o Cargo (já em $ativo).
+            $linhaAtiva = $porSetor ? true : (int)($v['ativo'] ?? 1) === 1;
+            $liberado = $ativo && $linhaAtiva && ($noMetadados || $status === 'aprovado');
             $liberados += (int)$liberado;
 
             $selos = $noMetadados ? $selo('Oficial (METADADOS)', 'border-border bg-surface-secondary text-text-secondary') : '';
@@ -48,8 +51,13 @@ if (!function_exists('ui_vinculos_cargo_setor')) {
             $avisos = [];
             if (!$ativo) {
                 $avisos[] = 'Cargo inativo: não aparece na solicitação.';
-            } elseif ($status === 'aprovado' && !$oficial && !$noMetadados) {
-                $avisos[] = 'Cargo sem código oficial do METADADOS: não aparece na solicitação.';
+            } elseif (!$linhaAtiva) {
+                $avisos[] = 'Setor inativo: o cargo não aparece na solicitação.';
+            } elseif ($status === 'aprovado' && !$noMetadados) {
+                $avisos[] = 'Disponível para solicitações de vaga neste setor.';
+            }
+            if ($porSetor && !$oficial) {
+                $avisos[] = 'Cadastro local: este cargo ainda não possui código oficial do METADADOS.';
             }
             if ($status !== '') {
                 $avisos[] = ($v['origem'] === 'manual' ? 'Criado pela tela.' : 'Origem legada (importação ou rotina antiga).')
@@ -87,6 +95,9 @@ if (!function_exists('ui_vinculos_cargo_setor')) {
 
         $resumo = $liberados . ' liberado(s) na solicitação' . ($pendentes > 0 ? ' · ' . $pendentes . ' pendente(s)' : '');
         $html = '<p class="mt-3 text-sm font-semibold text-text-primary" data-vinculo-resumo>' . Security::e($resumo) . '</p>';
+        if (!$porSetor && !$cargoOficial) {
+            $html .= '<p class="mt-1 text-xs text-text-secondary" data-cadastro-local>Cadastro local: este cargo ainda não possui código oficial do METADADOS. As autorizações abaixo valem normalmente para as solicitações de vaga.</p>';
+        }
         if (!$disponivel) {
             $html .= '<p class="mt-2 text-sm text-warning">Aplique a migration 2026-12-14-cargo-setores-autorizacao para revisar os vínculos.</p>';
         }

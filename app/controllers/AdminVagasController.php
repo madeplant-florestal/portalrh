@@ -90,7 +90,7 @@ class AdminVagasController extends Controller
             return;
         }
         if (VagaCargoService::schemaSuportaCargo()) {
-            $validacaoCargo = (new VagaCargoService())->validar($postadoCargo);
+            $validacaoCargo = (new VagaCargoService())->validar($postadoCargo, null, $validacaoSetor['setor_id'] ?? null);
             if (!$validacaoCargo['ok']) {
                 $renderErro((string)$validacaoCargo['error']);
                 return;
@@ -158,9 +158,12 @@ class AdminVagasController extends Controller
                 $data['setor_id'] = $validacaoSetor['setor_id'];
             }
             // Cargo só é tocado quando o campo vem no formulário (vaga de solicitação usa o da solicitação e não o envia).
-            if (isset($_POST['cargo_id']) && empty($atual['solicitacao_vaga_id']) && VagaCargoService::schemaSuportaCargo()) {
-                $cargoAtual = !empty($atual['cargo_id']) ? (int)$atual['cargo_id'] : null;
-                $validacaoCargo = (new VagaCargoService())->validar($_POST['cargo_id'], $cargoAtual);
+            // Trocar o setor revalida também o cargo atual (um cargo local autorizado em outro setor não acompanha a vaga).
+            $cargoAtual = !empty($atual['cargo_id']) ? (int)$atual['cargo_id'] : null;
+            $cargoPostado = $_POST['cargo_id'] ?? (!empty($validacaoSetor['mudou']) && $cargoAtual !== null ? (string)$cargoAtual : null);
+            if ($cargoPostado !== null && empty($atual['solicitacao_vaga_id']) && VagaCargoService::schemaSuportaCargo()) {
+                $setorAtualId = isset($atual['setor_id']) && $atual['setor_id'] !== null && $atual['setor_id'] !== '' ? (int)$atual['setor_id'] : null;
+                $validacaoCargo = (new VagaCargoService())->validar($cargoPostado, $cargoAtual, $validacaoSetor['setor_id'] ?? null, $setorAtualId);
                 if (!$validacaoCargo['ok']) {
                     throw new InvalidArgumentException((string)$validacaoCargo['error']);
                 }
@@ -281,6 +284,7 @@ class AdminVagasController extends Controller
         $atual = !empty($vaga['cargo_id']) ? (int)$vaga['cargo_id'] : null;
         return [
             'cargoOpcoes' => $service->opcoes($atual),
+            'cargoLocaisPorSetor' => $service->opcoesLocaisPorSetor(),
             'cargoSelecionado' => $postado !== null ? (is_scalar($postado) && ctype_digit((string)$postado) ? (int)$postado : null) : $atual,
         ];
     }

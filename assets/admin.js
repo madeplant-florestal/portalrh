@@ -42,12 +42,23 @@ const resolveCargosComFallback = (cargosPorSetor, setorId, podeFallback, cargosF
     return { cargos: doSetor, usaFallback: false };
   }
   const fallback = Array.isArray(cargosFallback) ? cargosFallback : [];
-  if (podeFallback && fallback.length > 0) {
-    return { cargos: fallback, usaFallback: true };
+  if (podeFallback && (fallback.length > 0 || doSetor.length > 0)) {
+    // Fallback administrativo = Cargos oficiais do catálogo + Cargos (inclusive locais, sem código oficial) explicitamente autorizados para o Setor.
+    const ids = new Set(fallback.map((c) => String(c.id)));
+    const extras = doSetor.filter((c) => !ids.has(String(c.id)));
+    const cargos = extras.length === 0 ? fallback : [...fallback, ...extras].sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    return { cargos, usaFallback: fallback.length > 0 };
   }
   return { cargos: [], usaFallback: false };
 };
 
+// Cadastro direto de vaga: cargos LOCAIS autorizados pelo RH só valem para o setor selecionado. Pura (sem DOM) para ser testável.
+// `mapa` = { setor_id: [{id, nome}] } embutido pelo servidor; sem setor -> nenhum cargo local; a validação final é do servidor.
+const resolveCargosLocaisVaga = (mapa, setorId) => {
+  const origem = mapa && typeof mapa === 'object' ? mapa : {};
+  const lista = origem[setorId] ?? origem[String(setorId)];
+  return Array.isArray(lista) ? lista : [];
+};
 // Módulo de Mensagens do processo seletivo — placeholders são texto legível `[Nome]` dentro do
 // próprio conteúdo do template (nenhuma coluna de banco por variável, ver
 // app/services/MensagemService.php, cuja lógica de detecção/substituição é espelhada aqui só para
@@ -203,6 +214,7 @@ if (typeof module !== 'undefined' && module.exports) {
     resolveCentrosCustoParaSetor,
     resolveCargosParaSetor,
     resolveCargosComFallback,
+    resolveCargosLocaisVaga,
     validateCollaboratorImportFile,
     summarizeCollaboratorImportResult,
     detectarPlaceholdersMensagem,
@@ -1564,12 +1576,42 @@ if (typeof module !== 'undefined' && module.exports) {
     atualizar();
   };
 
+  const initVagaCargoForm = () => {
+    const cargoSelect = document.querySelector('[data-vaga-cargo-select]');
+    const setorSelect = document.getElementById('setor_id');
+    if (!cargoSelect || !setorSelect) return;
+    let mapa = {};
+    try { mapa = JSON.parse(cargoSelect.dataset.cargosLocais || '{}'); } catch (e) { mapa = {}; }
+    const atualizar = () => {
+      cargoSelect.querySelectorAll('option[data-cargo-local]').forEach((o) => o.remove());
+      const idsOficiais = new Set(Array.from(cargoSelect.options).map((o) => o.value));
+      resolveCargosLocaisVaga(mapa, setorSelect.value).forEach((c) => {
+        if (idsOficiais.has(String(c.id))) return;
+        const o = document.createElement('option');
+        o.value = String(c.id);
+        o.textContent = c.nome;
+        o.dataset.cargoLocal = '1';
+        cargoSelect.appendChild(o);
+      });
+      // o cargo escolhido deixou de ser elegível para o novo setor: limpa a seleção
+      if (cargoSelect.value !== '' && !Array.from(cargoSelect.options).some((o) => o.value === cargoSelect.value)) {
+        cargoSelect.value = '';
+      }
+    };
+    let anterior = cargoSelect.value;
+    setorSelect.addEventListener('change', () => {
+      anterior = cargoSelect.value;
+      atualizar();
+      if (anterior !== '' && cargoSelect.value === '') cargoSelect.dispatchEvent(new Event('change'));
+    });
+  };
   document.addEventListener('DOMContentLoaded', () => {
     initAutoSubmit();
     initConfirmations();
     initInputMasks();
     initCollaboratorImport();
     initSolicitacaoVagaForm();
+    initVagaCargoForm();
     initMovimentacaoPessoalForm();
     initMensagemForm();
     initAiAnalyze();

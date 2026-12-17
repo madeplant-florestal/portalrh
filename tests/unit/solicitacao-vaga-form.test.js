@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const adminJsModule = require('../../public/assets/admin.js');
-const { resolveSolicitanteSetorState, resolveCentrosCustoParaSetor, resolveCargosParaSetor, resolveCargosComFallback } = adminJsModule;
+const { resolveSolicitanteSetorState, resolveCentrosCustoParaSetor, resolveCargosParaSetor, resolveCargosComFallback, resolveCargosLocaisVaga } = adminJsModule;
 
 // Sprint Solicitação de Vaga — matriz oficial Cargo x Setor (espelho técnico do METADADOS,
 // `cargo_setores_metadados`): Setor selecionado -> só os Cargos oficialmente vinculados àquele
@@ -172,11 +172,32 @@ assert.deepEqual(
 );
 
 // Vínculo complementar aprovado em Setor sem matriz oficial: Admin/RH mantêm o catálogo; quem não tem fallback vê só o autorizado.
+// Regra 2026-12 (cargo local autorizado): no fallback o Admin/RH veem o catálogo oficial MAIS os cargos explicitamente autorizados ao Setor.
 assert.deepEqual(
-  resolveCargosComFallback(cargosPorSetor, '4', true, cargosFallback, [4]),
-  { cargos: cargosFallback, usaFallback: true },
-  'setor sem matriz oficial: Admin/RH continuam com o catálogo'
+  resolveCargosComFallback(cargosPorSetor, '4', true, cargosFallback, [4]).cargos.map((c) => c.id).sort((a, b) => a - b),
+  [200, 201, 900, 901],
+  'setor sem matriz oficial: Admin/RH veem catálogo + autorizados'
 );
+assert.deepEqual(
+  resolveCargosComFallback(cargosPorSetor, '4', true, cargosFallback, [4]).cargos.map((c) => c.nome),
+  ['ANALISTA DE TI', 'MECANICO', 'SOLDADOR', 'TECNICO DE INFORMATICA'],
+  'fallback: catálogo + autorizados do Setor, sem duplicidade e em ordem alfabética'
+);
+assert.equal(resolveCargosComFallback(cargosPorSetor, '4', true, cargosFallback, [4]).usaFallback, true);
+// Autorizado que já é oficial (mesmo id do catálogo) não duplica e preserva a lista do catálogo.
+assert.deepEqual(
+  resolveCargosComFallback({ 4: [cargosFallback[0]] }, '4', true, cargosFallback, [4]),
+  { cargos: cargosFallback, usaFallback: true },
+  'fallback: autorizado oficial não duplica'
+);
+// Admin/RH em Setor sem matriz e catálogo de fallback vazio, mas com cargo local autorizado: vê o autorizado.
+assert.deepEqual(
+  resolveCargosComFallback(cargosPorSetor, '4', true, [], [4]),
+  { cargos: [cargosPorSetor[4][1], cargosPorSetor[4][0]], usaFallback: false },
+  'fallback vazio + autorizados: lista os autorizados'
+);
+// Usuário comum nunca recebe o catálogo nem cargo não autorizado.
+assert.deepEqual(resolveCargosComFallback({ 4: [] }, '4', false, cargosFallback, [4]), { cargos: [], usaFallback: false });
 assert.deepEqual(
   resolveCargosComFallback(cargosPorSetor, '4', false, cargosFallback, [4]),
   { cargos: cargosPorSetor['4'], usaFallback: false },
@@ -239,3 +260,14 @@ assert.equal(
 );
 
 console.log('OK unit solicitacao-vaga-form');
+
+// Cadastro direto de vaga: cargos LOCAIS autorizados pelo RH aparecem só para o setor selecionado.
+{
+  const mapa = { 5: [{ id: 325, nome: 'COORDENADOR FINANCEIRO' }], 16: [{ id: 325, nome: 'COORDENADOR FINANCEIRO' }, { id: 330, nome: 'AUXILIAR ADM' }] };
+  assert.deepEqual(resolveCargosLocaisVaga(mapa, '5').map((c) => c.id), [325], 'setor com autorização oferece o cargo local');
+  assert.deepEqual(resolveCargosLocaisVaga(mapa, 16).map((c) => c.id), [325, 330], 'setor numérico também resolve');
+  assert.deepEqual(resolveCargosLocaisVaga(mapa, '7'), [], 'setor sem autorização não oferece cargo local');
+  assert.deepEqual(resolveCargosLocaisVaga(mapa, ''), [], 'sem setor selecionado nenhum cargo local é oferecido');
+  assert.deepEqual(resolveCargosLocaisVaga(null, '5'), [], 'mapa ausente não quebra');
+  assert.deepEqual(resolveCargosLocaisVaga({ 5: 'x' }, '5'), [], 'mapa malformado não quebra');
+}

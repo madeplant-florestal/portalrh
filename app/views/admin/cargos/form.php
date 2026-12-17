@@ -10,7 +10,7 @@ $activeValue = (int)($item['ativo'] ?? 1) === 1;
 <div class="mx-auto max-w-6xl space-y-6">
   <?= ui_modulo_topo($base, 'cadastros', 'cargos', [
       'titulo' => $title,
-      'descricao' => 'Gerencie o cadastro do cargo e os setores permitidos para este relacionamento.',
+      'descricao' => 'Gerencie o cadastro do cargo e os setores autorizados a solicitar vagas para ele.',
   ], [['label' => $title]]) ?>
 
   <?php if (!empty($error)): ?>
@@ -43,6 +43,26 @@ $activeValue = (int)($item['ativo'] ?? 1) === 1;
           <input type="checkbox" name="ativo" value="1" <?= $activeValue ? 'checked' : '' ?> class="h-4 w-4 rounded border-border text-primary-700 focus:ring-primary-100">
           Registro ativo
         </label>
+
+        <?php if (!$isEditing): ?>
+          <fieldset class="rounded-ds-md border border-border p-4" data-setores-autorizados>
+            <legend class="px-1 text-sm font-medium text-text-primary">Setores autorizados para solicitação de vaga</legend>
+            <p class="mb-3 text-xs text-text-secondary">Selecione os setores que poderão solicitar vagas para este cargo. A autorização é válida mesmo enquanto o cargo não possuir código oficial do METADADOS.</p>
+            <?php if (($setoresNovo ?? []) === []): ?>
+              <p class="text-sm text-text-secondary">Nenhum setor ativo disponível. O cargo pode ser cadastrado e autorizado depois.</p>
+            <?php else: ?>
+              <div class="grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
+                <?php foreach ($setoresNovo as $setorNovo): ?>
+                  <label class="flex min-w-0 items-start gap-2 rounded-ds-md border border-border bg-background px-3 py-2 text-sm text-text-primary">
+                    <input type="checkbox" name="setor_ids[]" value="<?= (int)$setorNovo['id'] ?>" <?= in_array((int)$setorNovo['id'], $setoresSelecionados ?? [], true) ? 'checked' : '' ?> class="mt-0.5 h-4 w-4 shrink-0 rounded border-border">
+                    <span class="min-w-0 break-words"><?= Security::e($setorNovo['nome']) ?><?php if (!empty($setorNovo['empresa_nome'])): ?> <span class="text-xs text-text-secondary">· <?= Security::e($setorNovo['empresa_nome']) ?></span><?php endif; ?></span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
+            <p class="mt-3 text-xs text-text-secondary">Sem setores selecionados, o cargo é cadastrado, mas não fica disponível nas solicitações de vaga até ser autorizado.</p>
+          </fieldset>
+        <?php endif; ?>
 
         <div class="flex flex-wrap gap-3 pt-2">
           <button type="submit" class="<?= ui_btn('primario') ?>">

@@ -49,6 +49,31 @@ class CargoSetorService
         });
     }
 
+    /**
+     * Cadastra o Cargo e autoriza, na MESMA transação, os Setores informados (decisão explícita do RH/Admin, com usuário, data e
+     * histórico — o mesmo mecanismo de vincularSetoresAoCargo). Qualquer falha desfaz o cadastro do Cargo: nunca fica Cargo criado com
+     * autorização parcial. Sem Setores, só cadastra (o Cargo segue indisponível nas solicitações até ser autorizado).
+     *
+     * @param array{nome:string,slug:string,ativo:int} $dados
+     * @return int id do Cargo criado
+     */
+    public function criarCargoComSetores(array $dados, array $setorIds, ?int $usuarioId = null, ?string $ip = null): int
+    {
+        $setorIds = $this->normalizeIds($setorIds);
+
+        return $this->emTransacao(function () use ($dados, $setorIds, $usuarioId, $ip): int {
+            $cargoId = CadastroOrganizacional::create('cargos', $dados);
+            foreach ($setorIds as $setorId) {
+                $setor = $this->repository->buscarSetor($setorId);
+                if ($setor === null || (int)$setor['ativo'] !== 1) {
+                    throw new InvalidArgumentException('Selecione apenas setores ativos para autorizar o cargo.');
+                }
+                $this->autorizar($cargoId, $setorId, $usuarioId, $ip);
+            }
+            return $cargoId;
+        });
+    }
+
     public function listarSetoresPorCargo(int $cargoId): array
     {
         $this->assertPositiveId($cargoId, 'Cargo inválido para consulta.');
@@ -117,6 +142,12 @@ class CargoSetorService
         });
     }
 
+    /** @return array<int, array{id:mixed,nome:mixed,empresa_nome:mixed}> setores ativos oferecidos no cadastro de um Cargo novo */
+    public function setoresParaCargoNovo(): array
+    {
+        return $this->repository->listarSetoresAtivos();
+    }
+
     public function dadosTelaCargo(int $cargoId): array
     {
         $this->assertPositiveId($cargoId, 'Cargo inválido.');
@@ -182,6 +213,9 @@ class CargoSetorService
     private function emTransacao(callable $acao): mixed
     {
         $pdo = $this->repository->connection();
+        if ($pdo->inTransaction()) {
+            return $acao(); // já dentro de uma transação do chamador: ele decide o commit/rollback
+        }
         $pdo->beginTransaction();
 
         try {

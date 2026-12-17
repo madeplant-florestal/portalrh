@@ -24,6 +24,8 @@ class AdminCargosController extends AdminCatalogosController
             'flashSuccess' => '',
             'linkedSetores' => [],
             'availableSetores' => [],
+            'setoresNovo' => $this->cargoSetorService->setoresParaCargoNovo(),
+            'setoresSelecionados' => [],
             'formAction' => '/admin/cargos/novo',
         ]);
     }
@@ -43,9 +45,12 @@ class AdminCargosController extends AdminCatalogosController
             'ativo' => isset($_POST['ativo']) ? 1 : 0,
         ];
 
+        $setorIds = array_values(array_filter((array)($_POST['setor_ids'] ?? []), 'is_scalar'));
         try {
-            CadastroOrganizacional::create('cargos', $data);
-            redirect('/admin/cargos?ok=' . urlencode('Cargo cadastrado com sucesso.'));
+            // Cadastro + autorização dos setores na mesma transação (mesmo mecanismo e histórico de vincularSetoresAoCargo).
+            $total = count(array_unique(array_filter(array_map('intval', $setorIds))));
+            $this->cargoSetorService->criarCargoComSetores($data, $setorIds, (int)($_SESSION['user_id'] ?? 0) ?: null, Security::clientIp());
+            redirect('/admin/cargos?ok=' . urlencode('Cargo cadastrado com sucesso.' . ($total > 0 ? ' ' . $total . ' setor(es) autorizado(s) para solicitação de vaga.' : '')));
         } catch (Throwable $e) {
             $this->renderForm([
                 'item' => $data,
@@ -54,6 +59,8 @@ class AdminCargosController extends AdminCatalogosController
                 'flashSuccess' => '',
                 'linkedSetores' => [],
                 'availableSetores' => [],
+                'setoresNovo' => $this->cargoSetorService->setoresParaCargoNovo(),
+                'setoresSelecionados' => array_map('intval', $setorIds),
                 'formAction' => '/admin/cargos/novo',
             ]);
         }
@@ -146,6 +153,8 @@ class AdminCargosController extends AdminCatalogosController
             'linkedSetores' => $data['linkedSetores'] ?? [],
             'historicoVinculos' => $data['historicoVinculos'] ?? [],
             'availableSetores' => $data['availableSetores'] ?? [],
+            'setoresNovo' => $data['setoresNovo'] ?? [],
+            'setoresSelecionados' => $data['setoresSelecionados'] ?? [],
         ], 'layouts/app-shell');
     }
 }

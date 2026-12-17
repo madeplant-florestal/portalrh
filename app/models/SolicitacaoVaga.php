@@ -1560,33 +1560,38 @@ class SolicitacaoVaga
      * comum continua bloqueado com a mensagem de matriz incompleta. Nunca cria vínculo em
      * `cargo_setores_metadados` a partir da seleção manual do fallback.
      *
-     * Regra vigente (P0 2026-12-14): a elegibilidade é a de CargoSetorMetadadosRepository::sqlElegivel(); Admin/RH mantêm o fallback
-     * em todo Setor sem matriz oficial do METADADOS, mesmo que já exista vínculo complementar aprovado.
+     * Regra vigente: a elegibilidade é a de CargoSetorMetadadosRepository::sqlElegivel() (matriz oficial OU vínculo complementar aprovado
+     * pelo RH, inclusive para Cargo local sem `codigo_cargo`); Admin/RH mantêm o fallback (Cargos oficiais) em todo Setor sem matriz
+     * oficial do METADADOS e, nele, também enxergam os Cargos locais explicitamente autorizados — nunca os não autorizados.
      */
     private static function resolverCargoDaVaga(int $setorId, $cargoIdInformado, bool $atorPodeFallbackAdministrativo): int
     {
         $matriz = new CargoSetorMetadadosRepository();
         $cargosDoSetor = $matriz->cargosPorSetor($setorId);
         $usaFallback = $atorPodeFallbackAdministrativo && $matriz->setoresSemMatrizOficial([$setorId]) !== [];
-        if (!$usaFallback && $cargosDoSetor !== []) {
-            $idsPermitidos = array_column($cargosDoSetor, 'id');
-            $informado = self::nullableInt($cargoIdInformado);
-            if ($informado === null || !in_array($informado, $idsPermitidos, true)) {
-                throw new InvalidArgumentException('Selecione um Cargo vinculado ao Setor selecionado.');
-            }
+        $ramoFallback = $usaFallback || $cargosDoSetor === [];
+        $informado = self::nullableInt($cargoIdInformado);
+
+        // Elegíveis do Setor (matriz oficial + autorização complementar do RH, inclusive Cargo local sem código oficial). No ramo de
+        // fallback o Admin/RH soma a eles os Cargos OFICIAIS do catálogo; Cargo local sem autorização nunca entra.
+        $idsPermitidos = array_column($cargosDoSetor, 'id');
+        if ($ramoFallback && $atorPodeFallbackAdministrativo) {
+            $idsPermitidos = array_merge($idsPermitidos, array_column((new CatalogoMetadadosRepository('cargos'))->listarOficiais(), 'id'));
+        }
+        if ($informado !== null && in_array($informado, $idsPermitidos, true)) {
             return $informado;
         }
 
+        if ($informado !== null && $matriz->vinculoComplementarRecusado($informado, $setorId)) {
+            throw new InvalidArgumentException('Este cargo não está mais disponível para o setor selecionado. Atualize a página ou solicite a revisão do vínculo ao RH.');
+        }
+        if (!$ramoFallback) {
+            throw new InvalidArgumentException('Selecione um Cargo vinculado ao Setor selecionado.');
+        }
         if (!$atorPodeFallbackAdministrativo) {
             throw new InvalidArgumentException('Não encontramos cargos vinculados oficialmente a este setor. O RH foi orientado a revisar a matriz Cargo × Setor.');
         }
-
-        $idsOficiais = array_column((new CatalogoMetadadosRepository('cargos'))->listarOficiais(), 'id');
-        $informado = self::nullableInt($cargoIdInformado);
-        if ($informado === null || !in_array($informado, $idsOficiais, true)) {
-            throw new InvalidArgumentException('Selecione um Cargo oficial do catálogo do METADADOS.');
-        }
-        return $informado;
+        throw new InvalidArgumentException('Selecione um Cargo oficial do catálogo do METADADOS.');
     }
 
     /**

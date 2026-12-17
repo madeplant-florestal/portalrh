@@ -104,7 +104,16 @@ $setorInicialId = $defaultSetorId ?: (count($setoresSolicitante) === 1 ? (int)$s
 $cargosDoSetorInicial = $solicitanteContexto['cargos_por_setor'][$setorInicialId] ?? [];
 $usaFallbackCargoInicial = $setorInicialId > 0 && $podeFallbackCargoAdministrativo
     && ($cargosDoSetorInicial === [] || in_array($setorInicialId, $solicitanteContexto['setores_sem_matriz_oficial'] ?? [], true));
-$cargosInicial = $usaFallbackCargoInicial ? $cargosFallbackAdministrativo : $cargosDoSetorInicial;
+$cargosInicial = $cargosDoSetorInicial;
+if ($usaFallbackCargoInicial) {
+    // Mesmo conjunto do JS (resolveCargosComFallback): catálogo oficial + cargos explicitamente autorizados ao Setor (inclusive locais).
+    $idsFallback = array_column($cargosFallbackAdministrativo, 'id');
+    $extras = array_values(array_filter($cargosDoSetorInicial, static fn (array $c): bool => !in_array($c['id'], $idsFallback, true)));
+    $cargosInicial = array_merge($cargosFallbackAdministrativo, $extras);
+    if ($extras !== []) {
+        usort($cargosInicial, static fn (array $a, array $b): int => strcoll((string)$a['nome'], (string)$b['nome']));
+    }
+}
 
 $benefitCatalog = [];
 foreach ($beneficiosByCargo as $benefitItems) {

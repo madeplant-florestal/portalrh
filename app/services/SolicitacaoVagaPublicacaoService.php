@@ -127,18 +127,25 @@ class SolicitacaoVagaPublicacaoService
      */
     public function publicar(int $vagaId, ?int $actorUserId = null, ?string $ip = null): array
     {
-        $stmt = $this->pdo->prepare('SELECT id, solicitacao_vaga_id, ativo FROM vagas WHERE id = ? LIMIT 1');
-        $stmt->execute([$vagaId]);
-        $vaga = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$vaga) {
-            return ['ok' => false, 'error' => 'Vaga não encontrada.'];
-        }
-        if ((int)$vaga['ativo'] === 1) {
-            return ['ok' => true, 'ja_publicada' => true];
-        }
-
         $this->pdo->beginTransaction();
         try {
+            // Revalida DENTRO da transação, com a linha da vaga travada: recusa não altera nada (nem status, nem publicada_em, nem auditoria).
+            $stmt = $this->pdo->prepare('SELECT * FROM vagas WHERE id = ? LIMIT 1 FOR UPDATE');
+            $stmt->execute([$vagaId]);
+            $vaga = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$vaga) {
+                $this->pdo->rollBack();
+                return ['ok' => false, 'error' => 'Vaga não encontrada.'];
+            }
+            if ((int)$vaga['ativo'] === 1) {
+                $this->pdo->rollBack();
+                return ['ok' => true, 'ja_publicada' => true];
+            }
+            $autorizacao = (new VagaCargoService($this->pdo))->podeAtivar($vaga);
+            if (!$autorizacao['ok']) {
+                $this->pdo->rollBack();
+                return ['ok' => false, 'error' => (string)$autorizacao['error'], 'autorizacao_revogada' => true];
+            }
             $this->pdo->prepare('UPDATE vagas SET ativo = 1, publicada_em = COALESCE(publicada_em, NOW()) WHERE id = ?')
                 ->execute([$vagaId]);
 

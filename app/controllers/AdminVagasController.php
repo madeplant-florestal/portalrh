@@ -169,9 +169,31 @@ class AdminVagasController extends Controller
                 }
                 $data['cargo_id'] = $validacaoCargo['cargo_id'];
             }
-            if (!Vaga::update((int)$id, $data)) { echo 'Falha ao atualizar'; return; }
-            Vaga::syncBeneficios((int)$id, $beneficioIds);
-            if (VagaSetorService::schemaSuportaSetor() && ($validacaoSetor['mudou'] || $validacaoSetor['regularizou'])) {
+            // Ativação (rascunho/inativa -> ativa): a autorização do cargo LOCAL é revalidada na mesma transação que grava (linha travada).
+            $ativando = (int)$data['ativo'] === 1 && (int)($atual['ativo'] ?? 0) !== 1;
+            RecruitmentWebhookSchemaService::ensureSchema(); // DDL (se houver) antes da transação: ele faria commit implícito
+            $pdo = Database::conn();
+            $pdo->beginTransaction();
+            try {
+                // cargo removido nesta mesma edição (sem cargo) não tem o que revalidar
+                if ($ativando && !(array_key_exists('cargo_id', $data) && $data['cargo_id'] === null)) {
+                    $pdo->prepare('SELECT ativo FROM vagas WHERE id = ? FOR UPDATE')->execute([(int)$id]);
+                    $permitido = (new VagaCargoService())->podeAtivar(
+                        $atual,
+                        isset($data['cargo_id']) ? (int)$data['cargo_id'] : null,
+                        isset($data['setor_id']) && $data['setor_id'] !== null ? (int)$data['setor_id'] : null
+                    );
+                    if (!$permitido['ok']) {
+                        throw new InvalidArgumentException((string)$permitido['error']);
+                    }
+                }
+                if (!Vaga::update((int)$id, $data)) { throw new RuntimeException('Falha ao atualizar'); }
+                Vaga::syncBeneficios((int)$id, $beneficioIds);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) { $pdo->rollBack(); }
+                throw $e;
+            }            if (VagaSetorService::schemaSuportaSetor() && ($validacaoSetor['mudou'] || $validacaoSetor['regularizou'])) {
                 $svc->registrarAlteracao((int)$id, $validacaoSetor['anterior'], $validacaoSetor['setor_id'], (int)($_SESSION['user_id'] ?? 0) ?: null, Security::clientIp(), $validacaoSetor['mudou'] ? 'alterado' : 'regularizado');
             }
             redirect('/admin/vagas');

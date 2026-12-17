@@ -167,6 +167,11 @@ em vez de `usuario_colaboradores`/`cargo_setores`:
   mantendo o MESMO cargo e o MESMO setor preserva o histórico (não revalida); mudar o setor exige que o cargo continue autorizado. Revogar
   não apaga nem remapeia vaga existente. Sem a estrutura da migration 2026-12-14, cargos locais falham de forma segura (não são oferecidos
   nem aceitos). A vaga gerada por solicitação continua usando o cargo da solicitação.
+  **Publicação/ativação (2026-12-17):** a autorização de cargo LOCAL é revalidada quando a vaga passa de não publicada para publicada/ativa
+  (botão Publicar de rascunho de solicitação, edição direta com Ativo, reativação) por `VagaCargoService::podeAtivar()`, que reutiliza
+  `cargoLocalAutorizado()` e, dentro da transação, trava a linha do vínculo (`LOCK IN SHARE MODE`) — uma revogação concorrente espera a
+  publicação terminar. Recusa não altera status/`publicada_em`/auditoria nem dispara webhook. Vaga já publicada, encerramento, cargo oficial
+  (inclusive com vínculo complementar revogado) e vaga sem cargo seguem como antes; reautorizar pelo RH libera de novo, sem recriar nada.
   Fora de escopo e inalterados: Banco de Talentos (só cargos oficiais), folha, sincronizador METADADOS e indicadores históricos.
   **Reconciliação futura:** a sincronização (`CatalogoMetadadosSyncService`) casa por `codigo`; cargo local sem código só é ADOTADO se
   houver exatamente UM registro local com o mesmo nome normalizado (adoção preserva `id`, portanto os vínculos); 0 ou 2+ → insere um

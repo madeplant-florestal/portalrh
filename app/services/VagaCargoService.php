@@ -102,6 +102,52 @@ class VagaCargoService
         return $nome === false ? null : (string)$nome;
     }
 
+    /**
+     * Mensagem única da recusa de publicação/ativação por autorização de cargo local revogada (sem detalhe interno de autorização).
+     * $verbo: 'publicar' (nunca publicada) | 'reativar' (já foi ao ar antes).
+     */
+    public static function mensagemAtivacaoRecusada(string $verbo = 'publicar'): string
+    {
+        return 'Não foi possível ' . ($verbo === 'reativar' ? 'reativar' : 'publicar') . ' esta vaga porque o cargo não está mais autorizado para o setor selecionado. '
+            . 'Solicite ao RH uma nova autorização ou revise o cargo e o setor da vaga.';
+    }
+
+    /**
+     * Transição NÃO publicada -> publicada/ativa (botão Publicar, edição com Ativo, reativação): a autorização Cargo × Setor de um cargo LOCAL
+     * precisa estar vigente NESTE momento. Reaproveita a regra única (CargoSetorMetadadosRepository::cargoLocalAutorizado). Cargo oficial,
+     * vaga sem cargo e vaga já publicada não passam por aqui/continuam como antes. Dentro de uma transação, trava (leitura compartilhada) a
+     * linha do vínculo antes de decidir: uma revogação concorrente espera a transação terminar (e a vaga publicada segue como está).
+     *
+     * @param array $vaga linha de `vagas` (precisa de solicitacao_vaga_id/cargo_id/setor_id/publicada_em quando existirem)
+     * @param ?int  $cargoId override do cargo efetivo (edição que também troca o cargo)
+     * @param ?int  $setorId override do setor (edição que também troca o setor)
+     * @return array{ok:bool,error:?string}
+     */
+    public function podeAtivar(array $vaga, ?int $cargoId = null, ?int $setorId = null): array
+    {
+        $cargoId ??= $this->efetivo($vaga)['id'];
+        if ($cargoId === null) {
+            return ['ok' => true, 'error' => null];
+        }
+        $st = $this->pdo->prepare('SELECT codigo_cargo FROM cargos WHERE id = ?');
+        $st->execute([$cargoId]);
+        $codigo = $st->fetchColumn();
+        if ($codigo === false || trim((string)$codigo) !== '') {
+            return ['ok' => true, 'error' => null]; // cargo oficial (ou inexistente): regras anteriores, sem nova restrição
+        }
+        $setorId ??= isset($vaga['setor_id']) && $vaga['setor_id'] !== null && $vaga['setor_id'] !== '' ? (int)$vaga['setor_id'] : null;
+        $verbo = !empty($vaga['publicada_em']) ? 'reativar' : 'publicar';
+        $recusa = ['ok' => false, 'error' => self::mensagemAtivacaoRecusada($verbo)];
+        if ($setorId === null) {
+            return $recusa;
+        }
+        if ($this->pdo->inTransaction()) {
+            // leitura com trava ANTES de qualquer leitura consistente: o snapshot da transação nasce depois da trava
+            $this->pdo->prepare('SELECT 1 FROM cargo_setores WHERE cargo_id = ? AND setor_id = ? LOCK IN SHARE MODE')->execute([$cargoId, $setorId]);
+        }
+        return (new CargoSetorMetadadosRepository($this->pdo))->cargoLocalAutorizado($cargoId, $setorId) ? ['ok' => true, 'error' => null] : $recusa;
+    }
+
     /** @return array{id:?int,nome:?string,origem:?string} origem: 'solicitacao' | 'vaga' | null (sem cargo) */
     public function efetivo(array $vaga): array
     {

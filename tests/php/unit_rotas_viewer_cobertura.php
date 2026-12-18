@@ -20,6 +20,8 @@ $falhas = [];
 $excecoes = [
     'AdminCentralController::index' => 'Central do Portal: só navegação; os cards já respeitam as permissões',
     'AdminManualController::index' => 'Manual de uso: texto estático',
+    'AdminSobreController::novidades' => 'Novidades do Portal (2026-12): só a versão funcional e as notas de versão em linguagem de usuário; nenhum dado técnico nem pessoal',
+    'AdminSobreController::marcarLida' => 'Marca como lidas as notas de versão do PRÓPRIO usuário da sessão (POST + CSRF, versão validada no manifesto); não lê nem altera dado de terceiros',
     // Etapa 3.2C.1 (complemento): AdminVagasController::index deixou de ser exceção — a listagem administrativa de vagas (inclui rascunhos) não é do
     // viewer; está em $somenteAdminRh, que falha se o gate voltar a aceitar viewer.
     'AdminBeneficiosController::index' => 'Catálogo de benefícios',
@@ -52,6 +54,8 @@ $somenteAdminRh = [
 // A aprovação (approveLeader/approveRh) e o controle de RH/gerar vaga NÃO aceitam gestor.
 $gestorAutorizado = [
     'AdminCentralController::index', 'AdminColaboradoresController::index',
+    'AdminSobreController::marcarLida', // preferência do próprio usuário (CSRF)
+    'AdminSobreController::novidades', // notas de versão: informativas, abertas a todo perfil autenticado (sem dado técnico)
     'AdminSolicitacoesVagaController::index', 'AdminSolicitacoesVagaController::create', 'AdminSolicitacoesVagaController::store',
     'AdminSolicitacoesVagaController::show', 'AdminSolicitacoesVagaController::addNota',
     'AdminSolicitacoesVagaKanbanController::index', 'AdminSolicitacoesVagaKanbanController::move',

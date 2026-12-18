@@ -13,6 +13,18 @@ return [
         'user' => '',
         'pass' => ''
     ],
+    // Monitoramento de versão (Sobre o sistema / rodapé do Admin) — SOMENTE LEITURA. Configure em app/config/local.php (não versionado).
+    // `token`: fine-grained token EXCLUSIVO, só do repositório abaixo, permissão apenas "Contents: Read-only" (Metadata: Read). NUNCA use a
+    // credencial de push, token pessoal nem o token do remoto Git. Sem token, o Portal funciona e mostra "Verificação indisponível".
+    // `cache_ttl` em segundos (60–3600; padrão 300). `limite_pendente_min`: minutos de espera antes de "Atualização pendente" (padrão 15).
+    'github' => [
+        'ativo' => true,
+        'repositorio' => 'madeplant-florestal/portalrh',
+        'branch' => 'main',
+        'token' => '',
+        'cache_ttl' => 300,
+        'limite_pendente_min' => 15
+    ],
     // METADADOS (SQL Server) — sistema oficial de RH/DP, fonte de verdade de colaboradores.
     // Ex.: 'dsn' => 'sqlsrv:Server=servidor,1433;Database=METADADOS'. Exige a extensão
     // pdo_sqlsrv instalada. Usado só por scripts/sync_metadados_colaboradores.php.

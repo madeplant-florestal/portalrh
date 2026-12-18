@@ -11,9 +11,17 @@ require_once APP_PATH . '/views/partials/ui-shell.php';
 ui_titulo_pagina('Manual de Uso');
 ui_script_pagina('manual.js');
 // Versão do commit em execução e data desse commit (America/Campo_Grande) — VersaoPublicadaService; sem dado real, estado neutro.
-$versaoPublicada = VersaoPublicadaService::atual();
-$versao = (string)($versaoPublicada['versao'] ?? '');
-$ultimaAtualizacao = (string)(VersaoPublicadaService::dataFormatada($versaoPublicada['data_commit'] ?? null) ?? '');
+// FONTE ÚNICA (SistemaVersaoService). Dados técnicos (commit, data do commit) SÓ para Admin — decisão de servidor: para os demais perfis
+// nem sequer são calculados nem entram no HTML.
+$ehAdminManual = SistemaVersaoService::ehAdmin();
+$versaoFuncional = (string)(ReleaseNotesService::atual()['versao'] ?? '');
+$versao = '';
+$ultimaAtualizacao = '';
+if ($ehAdminManual) {
+    $identificacaoVersao = SistemaVersaoService::instalada();
+    $versao = (string)(($identificacaoVersao['hash_curto'] ?? null) !== null ? 'git-' . $identificacaoVersao['hash_curto'] : '');
+    $ultimaAtualizacao = (string)(VersaoPublicadaService::dataFormatada($identificacaoVersao['data_commit'] ?? null) ?? '');
+}
 
 /** Converte `` `código` `` em <code>, escapando o resto. Único ponto de HTML confiável nos textos abaixo. */
 function manual_texto(string $t): string
@@ -660,9 +668,15 @@ $faqGlobal = [
 
   <section class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
     <h2 class="text-ds-caption font-bold uppercase tracking-wide text-text-muted">Versão e suporte</h2>
-    <div class="mt-2 grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
+    <div class="mt-2 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <div><p class="text-text-muted">Versão do Portal</p><p class="font-semibold text-text-primary" data-manual-versao-funcional><?= Security::e($versaoFuncional !== '' ? $versaoFuncional : 'Versão não disponível') ?></p></div>
+<?php if ($ehAdminManual): ?>
       <div><p class="text-text-muted">Versão publicada</p><p class="font-semibold text-text-primary" data-manual-versao><?= Security::e($versao !== '' ? $versao : 'Versão não disponível') ?></p></div>
-      <div><p class="text-text-muted">Última atualização</p><p class="font-semibold text-text-primary" data-manual-atualizacao><?= Security::e($ultimaAtualizacao !== '' ? $ultimaAtualizacao : 'Data não disponível') ?></p></div>
+      <div><p class="text-text-muted">Data do commit</p><p class="font-semibold text-text-primary" data-manual-atualizacao><?= Security::e($ultimaAtualizacao !== '' ? $ultimaAtualizacao : 'Data não disponível') ?></p></div>
+      <div><p class="text-text-muted">Detalhes técnicos</p><a class="font-semibold text-primary-700 hover:underline" href="<?= $base ?>/admin/configuracoes/sobre" data-manual-link-sobre>Sobre o sistema</a></div>
+<?php else: ?>
+      <div><p class="text-text-muted">Novidades</p><a class="font-semibold text-primary-700 hover:underline" href="<?= $base ?>/admin/novidades" data-manual-link-notas>Notas de versão</a></div>
+<?php endif; ?>
       <div><p class="text-text-muted">Canal de suporte</p><a class="font-semibold text-primary-700 hover:underline" href="https://wa.me/5567993256260" target="_blank" rel="noopener noreferrer">WhatsApp (67) 99325-6260</a></div>
     </div>
   </section>

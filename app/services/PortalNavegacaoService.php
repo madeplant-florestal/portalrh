@@ -172,6 +172,7 @@ class PortalNavegacaoService
                 'itens' => [
                     ['href' => '/admin/configuracoes/mensagens', 'regra' => 'perm:mensagens.visualizar'],
                     ['href' => '/admin/configuracoes/integracoes', 'regra' => 'staff_ou:recruitment_webhooks.visualizar'],
+                    ['href' => '/admin/configuracoes/sobre', 'regra' => 'admin_supervisor'], // Sobre o sistema: versão, notas e monitoramento (só Admin)
                 ]],
         ];
     }
@@ -247,6 +248,7 @@ class PortalNavegacaoService
             'configuracoes' => ['titulo' => 'Configurações', 'abas' => [
                 ['chave' => 'mensagens', 'label' => 'Mensagens', 'href' => '/admin/configuracoes/mensagens', 'regra' => 'perm:mensagens.visualizar'],
                 ['chave' => 'integracoes', 'label' => 'Integrações', 'href' => '/admin/configuracoes/integracoes', 'regra' => 'staff_ou:recruitment_webhooks.visualizar'],
+                ['chave' => 'sobre', 'label' => 'Sobre o sistema', 'href' => '/admin/configuracoes/sobre', 'regra' => 'admin_supervisor'],
             ]],
         ];
     }

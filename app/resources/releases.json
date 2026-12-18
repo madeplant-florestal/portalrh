@@ -1,0 +1,92 @@
+{
+  "formato": 1,
+  "releases": [
+    {
+      "versao": "2026.12.18.2",
+      "data": "2026-12-18",
+      "titulo": "Sobre o sistema e identificação da versão",
+      "resumo": "O Portal passa a mostrar a versão instalada, as notas de cada atualização e, para administradores, o acompanhamento da publicação.",
+      "alteracoes": [
+        {"modulo": "Configurações", "tipo": "novidade", "descricao": "Nova página \"Sobre o sistema\" com a versão instalada, a data da versão e as informações do Portal."},
+        {"modulo": "Configurações", "tipo": "novidade", "descricao": "Novas notas de versão: histórico das atualizações do Portal, em linguagem simples, organizado por módulo."},
+        {"modulo": "Portal RH", "tipo": "melhoria", "descricao": "Rodapé fixo nas telas internas com a versão do Portal. Ao clicar na versão, você vê as novidades."},
+        {"modulo": "Configurações", "tipo": "melhoria", "descricao": "Para administradores: indicação do estado da atualização (se a última publicação já está em uso) e informações técnicas para suporte."}
+      ]
+    },
+    {
+      "versao": "2026.12.18.1",
+      "data": "2026-12-18",
+      "retroativa": true,
+      "titulo": "Turnover histórico e descrição dos indicadores",
+      "resumo": "Turnover histórico calculado com mais precisão e nomes e explicações dos indicadores mais claros no People Analytics.",
+      "alteracoes": [
+        {"modulo": "People Analytics", "tipo": "correcao", "descricao": "Correção do turnover histórico em casos de transferência entre empresas e setores, que podiam distorcer o resultado de períodos passados."},
+        {"modulo": "People Analytics", "tipo": "melhoria", "descricao": "Indicadores renomeados para deixar claro o que cada um mede: Turnover mensal, Média mensal do turnover, Turnover anual sobre quadro médio e Headcount no fechamento."},
+        {"modulo": "People Analytics", "tipo": "melhoria", "descricao": "Explicações do bloco \"Como calculamos\" revisadas e comparativos entre períodos corrigidos, inclusive em anos bissextos."}
+      ]
+    },
+    {
+      "versao": "2026.12.17.3",
+      "data": "2026-12-17",
+      "retroativa": true,
+      "titulo": "Proteção na publicação de vagas",
+      "resumo": "Vagas cujo cargo deixou de ser autorizado pelo RH não podem mais ser publicadas.",
+      "alteracoes": [
+        {"modulo": "Recrutamento", "tipo": "correcao", "descricao": "A publicação de uma vaga é bloqueada quando a autorização do cargo para o setor foi revogada pelo RH."}
+      ]
+    },
+    {
+      "versao": "2026.12.17.2",
+      "data": "2026-12-17",
+      "retroativa": true,
+      "titulo": "Cargos locais autorizados pelo RH",
+      "resumo": "Cargos sem código oficial, autorizados pelo RH para um setor, passam a poder ser usados em solicitações e vagas.",
+      "alteracoes": [
+        {"modulo": "Solicitação de Vaga", "tipo": "melhoria", "descricao": "Cargos locais com vínculo aprovado pelo RH ficam disponíveis na Solicitação de Vaga e na criação de vagas."},
+        {"modulo": "Cargos e Setores", "tipo": "melhoria", "descricao": "O cadastro de cargos permite escolher os setores aos quais o cargo se aplica."}
+      ]
+    },
+    {
+      "versao": "2026.12.17.1",
+      "data": "2026-12-17",
+      "retroativa": true,
+      "titulo": "Correção no carregamento do People Analytics",
+      "resumo": "Correção de um erro que impedia o carregamento de informações de situação contratual no People Analytics.",
+      "alteracoes": [
+        {"modulo": "People Analytics", "tipo": "correcao", "descricao": "Corrigido o erro de carregamento nas consultas de situação contratual."}
+      ]
+    },
+    {
+      "versao": "2026.12.16.3",
+      "data": "2026-12-16",
+      "retroativa": true,
+      "titulo": "Rótulos de situação contratual unificados",
+      "resumo": "Listagens e exportações do People Analytics passam a usar os mesmos nomes de situação contratual.",
+      "alteracoes": [
+        {"modulo": "People Analytics", "tipo": "melhoria", "descricao": "Listagens e exportações usam a mesma classificação de situação contratual das demais telas."},
+        {"modulo": "Portal RH", "tipo": "melhoria", "descricao": "Selos de situação contratual com melhor contraste de leitura, inclusive ao passar o mouse ou navegar pelo teclado."}
+      ]
+    },
+    {
+      "versao": "2026.12.16.2",
+      "data": "2026-12-16",
+      "retroativa": true,
+      "titulo": "Cadastro de colaboradores e contadores",
+      "resumo": "Situações contratuais e contadores do cadastro de colaboradores corrigidos.",
+      "alteracoes": [
+        {"modulo": "Colaboradores", "tipo": "correcao", "descricao": "Correção de situações contratuais e dos contadores cadastrais de colaboradores, setores e cargos."}
+      ]
+    },
+    {
+      "versao": "2026.12.16.1",
+      "data": "2026-12-16",
+      "retroativa": true,
+      "titulo": "Situação contratual centralizada",
+      "resumo": "Uma única regra define a situação contratual de cada colaborador e protege operações de RH em contratos que não estão vigentes.",
+      "alteracoes": [
+        {"modulo": "Colaboradores", "tipo": "melhoria", "descricao": "A situação contratual (ativo, ausente, desligado) passa a seguir uma única regra em todo o Portal."},
+        {"modulo": "Colaboradores", "tipo": "seguranca", "descricao": "Operações de RH, como avaliações e feedbacks, deixam de ser permitidas para contratos que não estão vigentes."}
+      ]
+    }
+  ]
+}

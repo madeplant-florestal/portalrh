@@ -8,6 +8,7 @@ app/config/build.php
 app/config/local.*.php
 storage/sessions/
 storage/ratelimit/
+storage/versao/
 storage/resumes/
 storage/banco_talentos_curriculos/
 storage/candidatura_documentos/

@@ -508,3 +508,46 @@
   /* Loading discreto: opacidade nos blocos em atualização, sem pular layout (§40). */
   .pa-atualizando { opacity: 0.55; pointer-events: none; transition: opacity .15s ease; }
 }
+
+@layer components {
+  /* Rodapé fixo do AppShell V2 (Sobre o sistema / versão). A altura REAL é publicada em --rodape-app-h por rodape-app.js
+     (ResizeObserver); o fallback de 40px vale até o script rodar. O body reserva esse espaço para que o rodapé nunca cubra conteúdo.
+     z-index 30: abaixo de modais (z-50/z-[100]) e do menu do usuário. */
+  :where([data-app-shell-v2]) { padding-bottom: calc(var(--rodape-app-h, 40px) + env(safe-area-inset-bottom, 0px)); }
+  .app-rodape { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 32px; padding: 6px var(--gutter-page) calc(6px + env(safe-area-inset-bottom, 0px)); background: #FBFAF6; border-top: 1px solid theme('colors.border'); font-size: 12px; line-height: 1.35; color: theme('colors.text-secondary'); }
+  .app-rodape a { color: theme('colors.primary.700'); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; border-radius: 3px; }
+  .sobre-link-inline { display: inline; min-height: 0; padding: 0; vertical-align: baseline; background: none; border: 0; cursor: pointer; }
+  .app-rodape a:focus-visible, .app-estado-link:focus-visible { outline: 2px solid theme('colors.focus'); outline-offset: 2px; }
+  .app-rodape-novidade { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 999px; background: theme('colors.danger'); vertical-align: middle; }
+
+  /* Estado da atualização (texto + ícone + cor; nunca só cor). Pares texto/fundo com contraste ≥ 4.5:1. */
+  .app-estado { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+  .app-estado svg { width: 14px; height: 14px; flex: none; }
+
+  /* Notas de versão */
+  .nota-tipo { display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+}
+
+@layer components {
+  /* O rodapé não é impresso e a página não reserva espaço para ele. */
+  @media print {
+    .app-rodape { display: none; }
+    :where([data-app-shell-v2]) { padding-bottom: 0; }
+  }
+}
+
+/* Variantes de cor dos estados/tipos: montadas dinamicamente no PHP (app-estado--<chave>, nota-tipo--<tipo>), por isso ficam FORA de @layer
+   (o Tailwind descartaria classes de @layer que não aparecem literalmente nas views). Contraste texto/fundo ≥ 4.5:1. */
+.app-estado--verde { background: #E3F1EA; color: #1F5E43; }
+.app-estado--azul { background: #E4ECF7; color: #2F4A74; }
+.app-estado--amarelo { background: #F6EDD6; color: #6B5126; }
+.app-estado--vermelho { background: #F8E3E3; color: #8E2A2A; }
+.app-estado--laranja { background: #FBE9DA; color: #8A4108; }
+.app-estado--cinza { background: theme('colors.surface-secondary'); color: theme('colors.text-secondary'); }
+.app-estado--grande { font-size: 14px; padding: 6px 14px; }
+.app-estado--grande svg { width: 18px; height: 18px; }
+.nota-tipo--novidade { background: #E3F1EA; color: #1F5E43; }
+.nota-tipo--melhoria { background: #E4ECF7; color: #2F4A74; }
+.nota-tipo--correcao { background: #F6EDD6; color: #6B5126; }
+.nota-tipo--seguranca { background: #F8E3E3; color: #8E2A2A; }
+.nota-tipo--desempenho { background: #ECE6F4; color: #4A3470; }

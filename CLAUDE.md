@@ -90,6 +90,7 @@ geral):
    por `Security::e()`.
 10. **Sempre** siga o processo mínimo (§5) antes de escrever código para qualquer pedido de
     funcionalidade/mudança — não para perguntas puramente informativas.
+11. **Notas de versão:** toda entrega funcional destinada à publicação deve atualizar as notas de versão (`app/resources/releases.json`) em português brasileiro, com linguagem clara e direcionada aos usuários finais. As notas deverão identificar módulo, alteração e versão funcional. Alterações exclusivamente internas de testes ou documentação não precisam gerar nova versão funcional, salvo quando acompanharem uma entrega destinada ao usuário (procedimento em [`versionamento-sobre-sistema.md`](docs/claude/versionamento-sobre-sistema.md)).
 
 ## 5. Processo mínimo obrigatório
 
@@ -157,6 +158,7 @@ tocar o assunto correspondente.
 | Banco de Talentos (BT-01: cadastro espontâneo por CPF, consentimento/validade, gestão do RH, coluna do Kanban, integração com o site) | [`banco-de-talentos.md`](docs/claude/banco-de-talentos.md) | cadastro espontâneo, consentimento, Kanban de recrutamento; base do BT-02/BT-03 |
 | Vagas × setor responsável (modelagem, regras, regularização histórica, implantação) | [`vagas-setor-responsavel.md`](docs/claude/vagas-setor-responsavel.md) | criar/editar vagas; base do escopo setorial de Recrutamento |
 | Situação contratual derivada e elegibilidade operacional (origem de transferência, ausente, desligado; proteção de PDI/feedback/avaliação/QR) | [`situacao-contratual.md`](docs/claude/situacao-contratual.md) | criar/alterar fluxo que exige contrato vigente; seletor de colaborador; transferência interempresa |
+| Versionamento funcional (CalVer), notas de versão, "Sobre o sistema", rodapé e monitoramento de deploy no GitHub | [`versionamento-sobre-sistema.md`](docs/claude/versionamento-sobre-sistema.md) | publicar entrega ao usuário (notas de versão); rodapé/Sobre; estado da atualização; token de leitura do GitHub |
 
 ---
 

@@ -29,6 +29,7 @@ $tituloPagina = trim((string)($tituloPagina ?? '')) ?: ui_titulo_pagina();
   <link rel="icon" type="image/svg+xml" href="<?= $base ?>/assets/favicon.svg?v=<?= urlencode(Config::assetVersion('assets/favicon.svg')) ?>">
   <script src="<?= $base ?>/assets/phone-utils.js?v=<?= urlencode(Config::assetVersion('assets/phone-utils.js')) ?>" defer></script>
   <script src="<?= $base ?>/assets/admin.js?v=<?= urlencode(Config::assetVersion('assets/admin.js')) ?>" defer></script>
+  <script src="<?= $base ?>/assets/rodape-app.js?v=<?= urlencode(Config::assetVersion('assets/rodape-app.js')) ?>" defer></script>
 <?php foreach (ui_script_pagina() as $scriptPagina): ?>
   <script src="<?= $base ?>/assets/<?= Security::e($scriptPagina) ?>?v=<?= urlencode(Config::assetVersion('assets/' . $scriptPagina)) ?>" defer></script>
 <?php endforeach; ?>
@@ -46,5 +47,6 @@ $tituloPagina = trim((string)($tituloPagina ?? '')) ?: ui_titulo_pagina();
   <main id="conteudo" tabindex="-1" class="px-gutter py-6 focus:outline-none">
     <?= $content ?>
   </main>
+<?php require APP_PATH . '/views/partials/rodape-app.php'; ?>
 </body>
 </html>

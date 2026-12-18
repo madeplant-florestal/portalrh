@@ -111,7 +111,7 @@ try {
 
     // ---- (3)/(4) abas Mensagens e Integrações dentro de Configurações ------------------------------
     $definicao = PortalNavegacaoService::definicaoAbas()['configuracoes'] ?? null;
-    $check($definicao !== null && array_column($definicao['abas'], 'chave') === ['mensagens', 'integracoes'], '(3)/(4) Configurações tem exatamente as abas Mensagens e Integrações, nesta ordem');
+    $check($definicao !== null && array_column($definicao['abas'], 'chave') === ['mensagens', 'integracoes', 'sobre'], '(3)/(4) Configurações tem as abas Mensagens, Integrações e Sobre o sistema (2026-12), nesta ordem');
     $hrefPorChave = array_column($definicao['abas'], 'href', 'chave');
     $check(($hrefPorChave['mensagens'] ?? null) === '/admin/configuracoes/mensagens', '(3) Aba Mensagens aponta para a nova rota');
     $check(($hrefPorChave['integracoes'] ?? null) === '/admin/configuracoes/integracoes', '(4) Aba Integrações continua apontando para a rota de Integrações, inalterada');

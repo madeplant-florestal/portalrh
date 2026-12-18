@@ -146,7 +146,7 @@ try {
     $esperadaData = (string)VersaoPublicadaService::dataFormatada($atual['data_commit']);
     $check($esperadoVersao !== '' && preg_match('/data-manual-versao>' . preg_quote($esperadoVersao, '/') . '</', $html) === 1, "(Manual) 'Versão publicada' = commit em execução ({$esperadoVersao})");
     $check($esperadaData !== '' && preg_match('/data-manual-atualizacao>' . preg_quote($esperadaData, '/') . '</', $html) === 1, "(Manual) 'Última atualização' = data do commit em Campo Grande ({$esperadaData})");
-    $check(str_contains($html, 'Versão publicada') && str_contains($html, 'Última atualização') && str_contains($html, 'https://wa.me/5567993256260') && !str_contains($html, 'não informada na configuração') && !preg_match('/data-manual-versao>1\.0\.0</', $html), '(Manual) rótulos novos, WhatsApp mantido, sem "1.0.0" nem "não informada"');
+    $check(str_contains($html, 'Versão publicada') && str_contains($html, 'Data do commit') && str_contains($html, 'https://wa.me/5567993256260') && !str_contains($html, 'não informada na configuração') && !preg_match('/data-manual-versao>1\.0\.0</', $html), '(Manual) rótulos (Data do commit), WhatsApp mantido, sem "1.0.0" nem "não informada"');
 
     echo "\nVERSAO_PUBLICADA_OK\n";
 } finally {

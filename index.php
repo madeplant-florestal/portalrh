@@ -151,6 +151,11 @@ try {
     $router->post('/admin/avaliacoes/editar/{id}', [AdminAvaliacoesController::class, 'update']);
     $router->post('/admin/avaliacoes/excluir/{id}', [AdminAvaliacoesController::class, 'delete']);
     $router->get('/admin/manual', [AdminManualController::class, 'index']);
+    // Sobre o sistema / versão (2026-12): painel completo só para Admin; notas de versão para todo perfil autenticado.
+    $router->get('/admin/configuracoes/sobre', [AdminSobreController::class, 'index']);
+    $router->post('/admin/configuracoes/sobre/verificar', [AdminSobreController::class, 'verificar']);
+    $router->get('/admin/novidades', [AdminSobreController::class, 'novidades']);
+    $router->post('/admin/novidades/marcar-lida', [AdminSobreController::class, 'marcarLida']);
     $router->get('/admin/pipeline', [AdminPipelineController::class, 'index']);
     // Banco de Talentos (BT-01) — gestão pelo RH (admin/RH + banco_talentos.visualizar|gerenciar).
     $router->get('/admin/banco-de-talentos', [AdminBancoTalentosController::class, 'index']);

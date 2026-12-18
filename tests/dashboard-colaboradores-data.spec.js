@@ -1,6 +1,7 @@
 const fs = require('fs');
 const { test, expect } = require('@playwright/test');
 const { credenciaisAdmin } = require('./support/credenciais-admin');
+const { esperadoComparativoAnoAnterior, nomeCabecalhoComparativo } = require('./support/pa-comparativo');
 
 // Reescrito em 2026-11 (readequação de UI do People Analytics, Etapa A). A versão anterior abria /admin esperando o
 // antigo "Dashboard de Indicadores de RH" — /admin virou a Central do Portal e o dashboard com base de colaboradores é o
@@ -64,7 +65,7 @@ test.describe('dashboard com base de colaboradores (People Analytics)', () => {
       await expect(page.getByRole('tab')).toHaveCount(6);
       await expect(page.getByRole('tab', { name: 'Visão geral' })).toHaveAttribute('aria-selected', 'true');
 
-      const kpiHeadcount = page.locator('#pa-painel-visao-geral').getByText('Headcount Atual', { exact: true });
+      const kpiHeadcount = page.locator('#pa-painel-visao-geral').getByText('Headcount no fechamento', { exact: true });
       await expect(kpiHeadcount).toBeVisible();
       // Etapa D: o KPI virou um card .pa-kpi (link para a aba do assunto); o número continua dentro dele.
       await expect(kpiHeadcount.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " pa-kpi ")][1]')).toContainText(/\d/);
@@ -73,7 +74,7 @@ test.describe('dashboard com base de colaboradores (People Analytics)', () => {
       // Etapa C: "Colaboradores por Setor — Comparativo" foi consolidado na tabela "Turnover por Setor" (colunas Colab. no período × Comparativo).
       const tabelaSetor = page.locator('[data-pa-tabela="setor"]');
       await expect(tabelaSetor.getByRole('heading', { name: 'Turnover por Setor' })).toBeVisible();
-      await expect(tabelaSetor.getByRole('columnheader', { name: 'Comparativo' })).toBeVisible();
+      await expect(tabelaSetor.getByRole('columnheader', { name: nomeCabecalhoComparativo(await esperadoComparativoAnoAnterior(page)) })).toBeVisible();
       await expect(tabelaSetor.locator('tbody tr').first()).toBeVisible();
 
       await page.getByRole('tab', { name: /Colaboradores/ }).click();
@@ -100,7 +101,7 @@ test.describe('dashboard com base de colaboradores (People Analytics)', () => {
     // Texto comum e card dentro do resultado: nenhum AJAX (antes do conserto, cada clique recarregava o bloco).
     await page.locator('#pa-painel-colaboradores h2').first().click();
     await page.getByRole('tab', { name: 'Visão geral' }).click();
-    await page.locator('#pa-painel-visao-geral').getByText('Headcount Atual', { exact: true }).click();
+    await page.locator('#pa-painel-visao-geral').getByText('Headcount no fechamento', { exact: true }).click();
     await page.waitForTimeout(800);
     expect(ajax).toEqual([]);
 

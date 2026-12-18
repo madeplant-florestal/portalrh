@@ -92,7 +92,7 @@ test.describe('People Analytics — URL acompanha os filtros aplicados por AJAX'
     const urlCombinada = page.url();
     expect(combinado.chips.length).toBe(3);
 
-    // Recarga completa: mesmo resultado (chips, Turnover Geral e Turnover do Período).
+    // Recarga completa: mesmo resultado (chips, Turnover mensal e Turnover do Período).
     await page.reload({ waitUntil: 'domcontentloaded' });
     expect(await retrato(page)).toEqual(combinado);
     expect(page.url()).toBe(urlCombinada);

@@ -86,6 +86,7 @@ $requisitar = static function (int $userId, string $role, array $get): array {
     return [$status, is_array($json) ? (string)($json['html'] ?? '') : ''];
 };
 $intervalo = static fn(DateTimeInterface $i, DateTimeInterface $f): string => $i->format('d/m/Y') . ' a ' . $f->format('d/m/Y');
+$nomeMes = static fn(DateTimeInterface $d): string => ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][(int)$d->format('n') - 1] . ' de ' . $d->format('Y');
 
 $suffix = substr((string)time(), -5) . (string)random_int(10, 99);
 $criados = ['metadados' => [], 'usuarios' => []];
@@ -142,7 +143,8 @@ try {
     $check(($tp['valor'] ?? '') !== '35,0%' && ($tp['valor'] ?? '') !== '70,0%', '1. nunca a média (35,0%) nem a soma (70,0%) dos turnovers mensais (50,0% e 20,0%)');
     $check(($tp['base'] ?? '') === '3 desligamento(s) ÷ 7 colaboradores no período', '1. o card mostra os totais de desligamentos e colaboradores');
     $check(($tp['apoio'] ?? '') === 'intervalo completo · ' . $intervalo($mesAInicio, $mesBFim), '1. o card mostra as datas inicial e final do cálculo');
-    $check(($k['Turnover Geral']['valor'] ?? '') === '20,0%' && str_contains($k['Turnover Geral']['apoio'] ?? '', 'mês mais recente do período'), '1. Turnover Geral inalterado: competência mais recente (mesB = 20,0%)');
+    $check(($k['Turnover mensal']['valor'] ?? '') === '20,0%' && ($k['Turnover mensal']['apoio'] ?? '') === 'Competência: ' . $nomeMes($mesBInicio), '1. Turnover mensal inalterado: competência mais recente (mesB = 20,0%), com o mês por extenso (sem "parcial": o mês está completo)');
+    $check(str_contains($k['Turnover mensal']['variacao'] ?? '', ' vs. ' . $nomeMes($mesAInicio) . ' (50,0%)'), '1. Turnover mensal: comparativo explícito contra o mês anterior da série (mesA = 50,0%)');
     $check(($tp['variacao'] ?? '') === 'comparativo sem base (' . $intervalo($semBaseInicio, $semBaseFim) . ')' && ($tp['classe'] ?? 'x') === '', '1. comparativo sem colaboradores: "comparativo sem base", sem variação inventada nem cor semântica');
 
     // ---- 2. Filtros Empresa / Empresa+Setor ---------------------------------------------------------------------
@@ -159,7 +161,7 @@ try {
     $check(($kc['Turnover do Período']['valor'] ?? '') === '20,0%', '3. intervalo mesB: 1 ÷ 5 = 20,0%');
     $check(($kc['Turnover do Período']['variacao'] ?? '') === '↓ -30,0 p.p. vs. ' . $intervalo($mesAInicio, $mesAFim) . ' (50,0%)' && ($kc['Turnover do Período']['classe'] ?? '') === 'pa-variacao--favoravel', '3. comparativo mesA (2 ÷ 4 = 50,0%): −30,0 p.p., com as datas do comparativo e cor favorável');
     $pc2 = $service->montarPainel(['codigo_setor' => $setFixture], $mesAInicio, $mesAFim, $mesBInicio, $mesBFim);
-    $check(($lerKpis($renderizar($pc2))['Turnover do Período']['classe'] ?? '') === 'pa-variacao--atencao', '3. alta de turnover vs. comparativo: cor de atenção (mesma semântica do Turnover Geral)');
+    $check(($lerKpis($renderizar($pc2))['Turnover do Período']['classe'] ?? '') === 'pa-variacao--atencao', '3. alta de turnover vs. comparativo: cor de atenção (mesma semântica do Turnover mensal)');
 
     // ---- 4. Sem desligamentos / denominador zero ----------------------------------------------------------------
     $mesAtualInicio = $hoje->modify('first day of this month');
@@ -214,7 +216,18 @@ try {
     $k12 = $lerKpis($h12);
     $kMes = $lerKpis($hMes);
     $check(($k6['Turnover do Período']['valor'] ?? '') === '42,9%' && ($k12['Turnover do Período']['valor'] ?? '') === '42,9%', '5. 6 e 12 meses: 3 ÷ 7 = 42,9% (o mês atual não tem desligamentos nem colaboradores novos)');
-    $check(($kMes['Turnover do Período']['valor'] ?? '') === '20,0%' && ($kMes['Turnover Geral']['valor'] ?? '') === '20,0%', '5. mês específico: Turnover do Período = Turnover Geral (o intervalo é a própria competência)');
+    $check(($kMes['Turnover do Período']['valor'] ?? '') === '20,0%' && ($kMes['Turnover mensal']['valor'] ?? '') === '20,0%', '5. mês específico: Turnover do Período = Turnover mensal (o intervalo é a própria competência)');
+    $check(($kMes['Turnover mensal']['apoio'] ?? '') === 'Competência: ' . $nomeMes($mesBInicio) && str_contains($kMes['Turnover mensal']['variacao'] ?? '', ' vs. período comparativo '), '5. mês específico: competência completa e comparativo identificado como o PERÍODO comparativo escolhido (não um mês)');
+    // Referências temporais PARCIAIS (datas dinâmicas): intervalo que termina no meio do mês e mês em andamento até a data operacional.
+    $meioIni = $mesBInicio->modify('+4 days');
+    $meioFim = $mesBFim->modify('-3 days');
+    $kMeio = $lerKpis($renderizar($service->montarPainel(['codigo_setor' => $setFixture], $meioIni, $meioFim, $mesAInicio, $mesAFim)));
+    $check(($kMeio['Turnover mensal']['apoio'] ?? '') === 'Competência: ' . $nomeMes($mesBInicio) . ' — parcial de ' . $meioIni->format('d/m') . ' a ' . $meioFim->format('d/m') && ($kMeio['Turnover do Período']['apoio'] ?? '') === 'intervalo completo · ' . $intervalo($meioIni, $meioFim), '5. intervalo parcial no meio do mês: "parcial de dd/mm a dd/mm" no Turnover mensal e o intervalo completo no Turnover do Período');
+    $kAndamento = $lerKpis($renderizar($service->montarPainel(['codigo_setor' => $setFixture], $mesAtualInicio, $hoje, $mesAInicio, $mesAFim)));
+    $esperadoAndamento = 'Competência: ' . $nomeMes($hoje) . ($hoje->format('Y-m-d') === $hoje->modify('last day of this month')->format('Y-m-d') ? '' : ' — parcial até ' . $hoje->format('d/m'));
+    $check(($kAndamento['Turnover mensal']['apoio'] ?? '') === $esperadoAndamento, '5. mês em andamento: competência termina na data operacional ("' . $esperadoAndamento . '")');
+    $kMulti = $lerKpis($renderizar($service->montarPainel(['codigo_setor' => $setFixture], $mesAInicio, $hoje, $mesAInicio->modify('-3 months'), $mesAInicio->modify('-1 day'))));
+    $check(($kMulti['Turnover mensal']['apoio'] ?? '') === $esperadoAndamento && str_contains($kMulti['Turnover mensal']['variacao'] ?? '', ' vs. ' . $nomeMes($hoje->modify('first day of this month')->modify('-1 month')) . ' ('), '5. vários meses até hoje: competência = mês corrente parcial e comparativo explícito contra o mês anterior');
     [$sz, $hz] = $requisitar($usuarios['admin'], 'admin', ['periodo' => 'personalizado', 'data_inicio' => '2016-01-01', 'data_fim' => '2016-12-31', 'setor' => $setFixture]);
     $check($sz === 200 && ($lerKpis($hz)['Turnover do Período']['valor'] ?? '') === 'Sem base', '5. personalizado sem colaboradores (2016): "Sem base" pelo endpoint');
 

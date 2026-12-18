@@ -119,9 +119,9 @@ try {
 
     $html = $renderizar(['periodo' => '12m', 'empresa' => $g(1)['codigo_empresa'], 'ano_acumulado' => (string)$ano]);
     $check(!preg_match('/Warning:|Notice:|Deprecated:|Fatal error/i', $html), '(C) render sem Warning/Notice/Fatal');
-    $check(str_contains($html, 'Turnover Acumulado no Ano') && str_contains($html, 'TO acumulado = desligamentos desde janeiro ÷ média dos headcounts de fechamento mensais desde janeiro × 100.'), '(C) título e metodologia visíveis');
+    $check(str_contains($html, 'Turnover anual sobre quadro médio') && str_contains($html, 'TO acumulado = desligamentos desde janeiro ÷ média dos headcounts de fechamento mensais desde janeiro × 100.'), '(C) título e metodologia visíveis');
     $check(str_contains($html, '85,7%') && str_contains($html, "01/01/{$ano} a 31/12/{$ano}") && str_contains($html, 'meses completos') && str_contains($html, '1,2'), '(C) indicador: 85,7%, intervalo do ano anterior completo, média 1,2 (formato brasileiro)');
-    $check(str_contains($html, 'aria-label="Turnover acumulado no ano ' . $ano . ', por mês"') && str_contains($html, "jan/{$aa}") && str_contains($html, "dez/{$aa}"), '(C) gráfico SVG com rótulo acessível e eixo jan..dez');
+    $check(str_contains($html, 'aria-label="Turnover anual sobre quadro médio ' . $ano . ', por mês"') && str_contains($html, "jan/{$aa}") && str_contains($html, "dez/{$aa}"), '(C) gráfico SVG com rótulo acessível e eixo jan..dez');
     foreach (['Competência', 'Headcount no fechamento', 'Desligados no mês', 'Desligados acumulados', 'Média de ativos acumulada', 'TO acumulado (%)'] as $col) {
         $check(str_contains($html, '>' . $col . '</th>'), "(C) demonstrativo: coluna \"{$col}\"");
     }

@@ -68,15 +68,20 @@ foreach ($kpis as $k) {
 }
 // 2026-12: + "Turnover do Período" (intervalo completo) logo após o Turnover Geral; os 5 de antes seguem intocados.
 $valorTurnoverPeriodo = $painel['turnover']['ativos_periodo'] > 0 ? $pct($painel['turnover']['geral_percentual']) : 'Sem base';
-$check($rot === ['Headcount Atual', 'Turnover Geral', 'Turnover do Período', 'Admissões', 'Desligamentos', 'Anúncios Ativos'], '(A) os 5 KPIs de sempre, na ordem, + Turnover do Período ao lado do Turnover Geral');
+$check($rot === ['Headcount no fechamento', 'Turnover mensal', 'Turnover do Período', 'Admissões', 'Desligamentos', 'Anúncios Ativos'], '(A) os 5 KPIs de sempre, na ordem, + Turnover do Período ao lado do Turnover mensal');
 $check($val === [$n0($painel['headcount']['atual']), $pct($card['percentual']), $valorTurnoverPeriodo, $n0($painel['admissoes']['periodo']), $n0($painel['desligamentos']['periodo']), $n0($painel['vagas']['anuncios_ativos'])], '(A) valores dos KPIs = painel (sem recálculo)');
 $secaoKpis = $x->query("//section[@aria-label='Resumo executivo']")->item(0);
 $classesSecao = $secaoKpis === null ? '' : ' ' . $secaoKpis->getAttribute('class') . ' ';
 $check(str_contains($classesSecao, ' pa-kpis-resumo ') && str_contains($classesSecao, ' min-[1440px]:grid-cols-6 ') && str_contains($classesSecao, ' md:grid-cols-3 ') && str_contains($classesSecao, ' grid-cols-1 '), '(A) resumo compacto: 6 colunas a partir de 1440 px, 3 no tablet, 1 no celular (classe .pa-kpis-resumo só no resumo)');
 $kTurn = $kpis->item(1);
 $comp = $card['modo'] === 'mes_mais_recente' && preg_match('/—\s*(.+)$/u', $card['rotulo'], $m) ? trim($m[1]) : null;
-$check($comp === null ? str_contains($txt($kTurn), 'no período') : str_contains($txt($kTurn), 'competência ' . $comp . ' · mês mais recente do período') && str_contains($txt($kTurn), 'vs. ' . $card['comparativo_rotulo']), '(A) Turnover Geral identifica a competência e o comparativo (' . ($comp ?? 'período') . ')');
-$check(str_contains($txt($kpis->item(0)), 'fotografia em ' . $painel['periodo']['fim']->format('d/m/Y')), '(A) Headcount informa a data da fotografia (fim do período), não "hoje"');
+// Referência temporal por extenso (2026-12): mês + trecho realmente considerado; aqui o período termina HOJE (data operacional), com início no dia 1.
+$nomesMesPt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+$nomeMesAno = static fn(DateTimeInterface $d): string => $nomesMesPt[(int)$d->format('n') - 1] . ' de ' . $d->format('Y');
+$refEsperada = $nomeMesAno($hoje) . ($hoje->format('Y-m-d') === $hoje->modify('last day of this month')->format('Y-m-d') ? '' : ' — parcial até ' . $hoje->format('d/m'));
+$mesAnteriorEsperado = $nomeMesAno($hoje->modify('first day of this month')->modify('-1 month'));
+$check(str_contains($txt($kTurn), 'Competência: ' . $refEsperada) && str_contains($txt($kTurn), 'vs. ' . $mesAnteriorEsperado . ' (' . $pct($card['comparativo_percentual']) . ')'), '(A) Turnover mensal identifica a competência por extenso e o comparativo explícito (' . $refEsperada . ' × ' . $mesAnteriorEsperado . ')');
+$check(str_contains($txt($kpis->item(0)), 'Posição em ' . $painel['periodo']['fim']->format('d/m/Y')), '(A) Headcount informa a data da fotografia (fim do período), não "hoje"');
 $semantica = static function (float $pp) use ($renderizar, $painel, $xpath): array {
     $p = $painel;
     $p['turnover']['card']['variacao_pontos_percentuais'] = $pp;
@@ -102,11 +107,11 @@ $check($kv->item(0)->nodeName === 'div' && $kv->item(3)->nodeName === 'div' && !
 
 // ---- B. composição -----------------------------------------------------------------------------------------------
 $compNode = $x->query("//article[@data-pa-composicao]")->item(0);
-$check($compNode !== null && ($comp === null || str_contains($txt($compNode), 'Competência ' . $comp . ' (a mesma do Turnover Geral)'))
+$check($compNode !== null && ($comp === null || str_contains($txt($compNode), 'Competência: ' . $refEsperada . ' (a mesma do Turnover mensal)'))
     && ((int)$card['desligamentos'] === 0 || (str_contains($txt($compNode), $n0($card['desligamentos']) . ' desligamentos')
         && str_contains($txt($compNode), 'Colaboradores ' . ($comp !== null ? 'no mês' : 'no período') . ' ' . $n0($card['ativos_periodo']))
-        && str_contains($txt($compNode), 'Turnover ' . ($comp ?? 'do período') . ' ' . number_format((float)$card['percentual'], 1, ',', '.') . '%'))),
-    '(B) composição: mesma competência do Turnover Geral; total no centro e rodapé com colaboradores e turnover do card');
+        && str_contains($txt($compNode), 'Turnover mensal ' . number_format((float)$card['percentual'], 1, ',', '.') . '%'))),
+    '(B) composição: mesma competência do Turnover mensal; total no centro e rodapé com colaboradores e turnover do card');
 $check(!str_contains($h, 'Desligados ÷ colaboradores do mês') && !str_contains($h, 'text-[56px]'), '(B) o bloco grande que repetia o KPI saiu (o número fica no KPI)');
 $cheio = $painel;
 $cheio['turnover']['card']['desligamentos'] = 10;
@@ -120,7 +125,7 @@ $semOutros['turnover']['card']['composicao']['outros'] = ['eventos' => 0, 'parti
 $check(!str_contains($renderizar($semOutros), 'Outros <strong>'), '(B) "Outros" só aparece quando há eventos');
 $vazioComp = $painel;
 $vazioComp['turnover']['card']['desligamentos'] = 0;
-$check(str_contains($renderizar($vazioComp), 'Sem desligamentos em ' . ($comp ?? 'período') . '.'), '(B) sem desligamentos na competência: estado vazio que nomeia a competência');
+$check(str_contains($renderizar($vazioComp), 'Sem desligamentos em ' . $refEsperada . '.'), '(B) sem desligamentos na competência: estado vazio que nomeia a competência');
 
 // ---- C. Pontos de Atenção removidos -----------------------------------------------------------------------------------
 $check(!str_contains($h, 'data-pa-pontos-atencao') && !str_contains($h, 'Pontos de Atenção') && !str_contains($h, 'pa-ponto'), '(C) o card Pontos de Atenção (e suas classes) não existe mais');
@@ -144,7 +149,7 @@ $hSem = $renderizar($painel, array_diff_key($todasAbas, ['recrutamento' => 1, 'd
 $check(!str_contains($hSem, 'aria-label="Atalhos para as demais abas"') && str_contains($hSem, 'lg:col-span-3'), '(D) sem nenhum atalho disponível, Admissões × Desligamentos ocupa a largura toda');
 $evolucao = $x->query("//article[contains(., 'Evolução Mensal do Turnover')]")->item(0);
 $htmlEvolucao = $evolucao === null ? '' : $evolucao->ownerDocument->saveHTML($evolucao);
-$check($htmlEvolucao !== '' && str_contains($htmlEvolucao, 'class="pa-fluido"') && !str_contains($htmlEvolucao, 'viewBox="0 0 720') && str_contains($htmlEvolucao, 'stroke="#9C9E92"') && str_contains($htmlEvolucao, 'vector-effect="non-scaling-stroke"') && str_contains($htmlEvolucao, 'Média do período ('), '(G) Evolução Mensal: gráfico fluido, Comparativo cinza tracejado e média do período na legenda');
+$check($htmlEvolucao !== '' && str_contains($htmlEvolucao, 'class="pa-fluido"') && !str_contains($htmlEvolucao, 'viewBox="0 0 720') && str_contains($htmlEvolucao, 'stroke="#9C9E92"') && str_contains($htmlEvolucao, 'vector-effect="non-scaling-stroke"') && str_contains($htmlEvolucao, 'Média mensal do turnover ('), '(G) Evolução Mensal: gráfico fluido, Comparativo cinza tracejado e média mensal do turnover na legenda');
 $check(str_contains($h, 'fill="#B07A4A"') && str_contains($h, '<title>Saldo do mês — '), '(G) Admissões × Desligamentos: Desligamentos em terracota e saldo do mês acima dos pares');
 $textoAtalhos = $txt($x->query("//section[@aria-label='Atalhos para as demais abas']")->item(0));
 $check(str_contains($textoAtalhos, $n0($painel['avaliacoes_desenvolvimento']['pdi']['ativos']) . ' PDIs ativos (em andamento)') && !preg_match('/cobertura|% do quadro|avaliados/iu', $textoAtalhos), '(D) Desenvolvimento: "PDIs ativos" (nunca a cobertura apresentada como % do quadro)');
@@ -185,12 +190,16 @@ $met = $x->query("//details[@data-pa-metodologia]");
 $dentroDasAbas = $x->query("//div[@role='tabpanel']//details[@data-pa-metodologia]")->length;
 $textoMet = $txt($met->item(0));
 $check($met->length === 1 && $dentroDasAbas === 0 && !$met->item(0)->hasAttribute('open'), '(F) "Como calculamos" único, recolhido e fora das abas (vale para todas)');
-foreach (['Headcount atual', 'Colaboradores no período', 'Turnover', 'Turnover do Período', 'Admissões e desligamentos', 'Comparativo', 'NPS de Integração', 'Satisfação geral e taxa de resposta', 'Origem dos dados'] as $termo) {
+foreach (['Headcount no fechamento', 'Colaboradores no período', 'Turnover mensal', 'Turnover do Período', 'Média mensal do turnover', 'Turnover anual sobre quadro médio', 'Admissões e desligamentos', 'Comparativo', 'NPS de Integração', 'Satisfação geral e taxa de resposta', 'Origem dos dados'] as $termo) {
     if (!str_contains($textoMet, $termo)) {
         $check(false, "(F) metodologia sem o termo {$termo}");
     }
 }
-$check(str_contains($textoMet, 'Desligamentos do período ÷ colaboradores no período × 100') && str_contains($textoMet, 'Não é o Turnover Acumulado de Indicadores de RH') && str_contains($textoMet, 'não é um percentual'), '(F) fórmula do People Analytics, distinta do Turnover Acumulado; NPS fora da escala percentual');
+$check(str_contains($textoMet, 'Percentual de desligamentos em relação aos colaboradores que estiveram ativos na última competência exibida')
+    && str_contains($textoMet, 'Percentual de desligamentos em relação aos colaboradores que estiveram ativos em algum momento do período selecionado')
+    && str_contains($textoMet, 'Média aritmética das taxas mensais de turnover exibidas no gráfico')
+    && str_contains($textoMet, 'Desligamentos acumulados desde janeiro divididos pela média dos quadros de colaboradores no fechamento de cada mês')
+    && str_contains($textoMet, 'não é um percentual'), '(F) explicações dos quatro indicadores de turnover (texto aprovado); NPS fora da escala percentual');
 $js = (string)file_get_contents(BASE_PATH . '/assets/people-analytics-interativo.js');
 $check($js === (string)file_get_contents(BASE_PATH . '/public/assets/people-analytics-interativo.js') && str_contains($js, "closest('[data-pa-ir-aba]')") && str_contains($js, 'function rolarParaAbas') && str_contains($js, "closest('[data-pa-paginacao] a[data-pa-pagina]')"), '(F) JS: atalhos/KPIs trocam de aba (com histórico) e a paginação continua restrita aos links reais');
 

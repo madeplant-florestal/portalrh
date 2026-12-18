@@ -388,6 +388,32 @@ class MetadadosMovimentacaoService
     }
 
     /**
+     * Regra ÚNICA da população CONSOLIDADA do período (denominador do Turnover do Período e de tudo que o consome: série mensal, comparativos,
+     * composição, Turnover por Sexo) — correção P0 de 2026-12-17 ("turnover histórico subestimado"). Uma trajetória contínua conta UMA vez em qualquer
+     * competência:
+     *  - par com AS DUAS pontas no escopo (sem filtro que as separe): a ORIGEM sai e o DESTINO conserva a admissão ORIGINAL (a classificação exige
+     *    a mesma admissão nas duas pontas) — a trajetória vale da admissão original até o desligamento definitivo, sem lacuna antes da transferência;
+     *  - par com só UMA ponta no escopo (filtro de empresa/setor ou escopo de gestor): essa ponta usa a vigência analítica (origem até o dia anterior
+     *    à transferência, destino a partir dela) — nada é atribuído retroativamente nem revelado de contratos fora do escopo.
+     * Antes da correção, a origem era removida de TODOS os pares depois de a vigência analítica já ter empurrado a admissão do destino para a data da
+     * transferência: nas competências anteriores a ela a trajetória sumia dos dois lados. Nunca muta os contratos, nunca deduplica por CPF, não cria
+     * eventos de admissão/desligamento e não usa `ausente_desde`. Pares sem data conhecida mantêm o tratamento anterior (origem sai, destino original).
+     *
+     * @param array $contratos      Contratos no escopo ORIGINAL (sem vigência analítica aplicada).
+     * @param array $paresContinuas Classificação GLOBAL (`continuas` de classificarMovimentacoes()), independente de filtro/escopo/paginação.
+     */
+    public static function contratosParaConsolidado(array $contratos, array $paresContinuas): array
+    {
+        $origensCompletas = self::origemContinuaParaExcluir($contratos, $paresContinuas);
+        $completas = array_flip($origensCompletas);
+        $incompletos = array_values(array_filter(
+            $paresContinuas,
+            static fn(array $p): bool => !isset($completas[(string)($p['contrato_origem'] ?? '')])
+        ));
+        return self::filtrarPorIdentificadoresExcluidos(self::aplicarVigenciaAnalitica($contratos, $incompletos), $origensCompletas);
+    }
+
+    /**
      * Regra ÚNICA da população para o Headcount em uma DATA (correção de 2026-11-15 no People Analytics; reutilizada em
      * 2026-12 por Indicadores de RH — Turnover Acumulado): parte de `$contratosVigenciaAnalitica` (resultado de
      * aplicarVigenciaAnalitica(): origem até o dia anterior à transferência, destino a partir dela) e remove o contrato de

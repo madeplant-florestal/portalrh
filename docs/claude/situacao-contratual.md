@@ -77,3 +77,19 @@ A validação antecipada (`validarParaNovaOperacao`, fora da transação) contin
 - **Geração** de pesquisa nova (`criarParaIntegracao`) e **identificação por QR** exigem contrato operacionalmente elegível.
 - **Resposta** por token de uma pesquisa individual legitimamente emitida ANTES do desligamento/transferência continua permitida: completa a linha existente (`respondida_em IS NULL`), grava no vínculo ORIGINAL, nunca é remapeada ao sucessor e preserva token, exclusão analítica (404), bloqueio de resposta duplicada e histórico. Não há reavaliação de vigência nesse caminho.
 - **Consulta** de respostas existentes nunca exige vigência.
+
+## Turnover histórico × transferência contínua (P0, 2026-12-17)
+- **Consolidado** (`PeopleAnalyticsService`: turnover geral/do período/voluntário/involuntário, comparativos, evolução mensal, por sexo) usa `MetadadosMovimentacaoService::contratosParaConsolidado`: com origem e destino ambos no universo filtrado, a origem sai e o destino vira trajetória contínua desde a admissão original (contada uma vez, sem lacuna); com só uma ponta no escopo, vale a vigência analítica efetiva dela (origem até T−1, destino a partir de T) — sem ampliar escopo.
+- Antes da correção a origem era removida DEPOIS de a admissão do destino ser empurrada para a data da transferência: nas competências anteriores a T a trajetória sumia dos dois lados (denominador subestimado, turnover superestimado). Numerador, admissões e headcount (regra do último dia de vigência) não mudam.
+- Blocos por Empresa/Setor/dimensão continuam na vigência analítica (cada empresa vê só o seu vínculo). Não somar bases empresariais para obter o consolidado.
+- **Limitações/pendências:** cadeia A→B→C (2 órfãos por CPF) não é reconhecida como transferência contínua; setor histórico da origem fica "Setor não informado" (não inferir do destino) — investigar o histórico oficial de lotação no METADADOS; `turnoverAcumuladoAnual` (RhIndicadoresService, tela legada) tem metodologia própria e não foi auditado a fundo.
+- Testes: `integration_people_analytics_consolidado_transferencias.php`, `…_consolidado_filtros_exclusao.php`, `…_turnover_historico_transferencia.php`.
+
+## Nomenclatura e referência temporal dos indicadores de turnover (People Analytics, 2026-12-18)
+Só apresentação — nenhuma fórmula mudou (campos do serviço, como `turnover.card.rotulo`, continuam com os nomes antigos).
+- **Turnover mensal** (antes "Turnover Geral"): desligamentos ÷ colaboradores que estiveram ativos na última competência exibida. O card mostra a competência por extenso e dinâmica ("Agosto de 2026"; mês incompleto: "Dezembro de 2026 — parcial até 18/12" quando termina na data operacional, ou "Setembro de 2026 — parcial de 01/09 a 20/09" quando o intervalo escolhido termina antes do fim do mês) e o comparativo explícito (mês anterior da série, ou "período comparativo dd/mm/aaaa a dd/mm/aaaa" quando o período é de um único mês).
+- **Turnover do Período** (nome mantido): desligamentos ÷ colaboradores ativos em algum momento do intervalo completo (datas no card).
+- **Média mensal do turnover** (antes "Média do período", legenda do gráfico): média aritmética das taxas mensais exibidas.
+- **Turnover anual sobre quadro médio** (antes "Turnover Acumulado no Ano", bloco da aba Turnover): desligamentos acumulados desde janeiro ÷ média dos quadros de fechamento de cada mês. As abreviações "TO acumulado" dos rótulos internos do bloco foram mantidas.
+- Também: "Headcount no fechamento" (posição em dd/mm/aaaa), "Colaboradores no período", aba "Colaboradores ativos hoje (N)" / "Admitidos no período" / "Desligados no período".
+- **Pendência registrada:** as rescisões técnicas do Cenário B são tratadas de forma diferente entre os indicadores (o Turnover anual sobre quadro médio usa o numerador histórico, que as inclui; o Turnover mensal/do período as exclui do numerador). Decisão de negócio em aberto — não alterada aqui.

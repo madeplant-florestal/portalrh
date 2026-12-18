@@ -78,7 +78,7 @@ foreach ($painel['headcount_por_empresa'] as $l) {
     }
 }
 $check($esperadoEmpresa !== [] && $linhas($x, 'empresa') === $esperadoEmpresa, '(A) Turnover por Empresa: cada linha = mesma empresa nas duas séries (por código), mesma ordem, valores do painel sem recálculo (' . count($esperadoEmpresa) . ' linhas)');
-$check($x->query("//article[@data-pa-tabela='empresa']//thead/tr/th")->length === 5 && str_contains($texto($x->query("//article[@data-pa-tabela='empresa']")->item(0)), 'Headcount atual = colaboradores ativos hoje'), '(A) colunas Empresa | Headcount atual | Colab. no período | Desligamentos | Turnover, com os dois conceitos explicados');
+$check($x->query("//article[@data-pa-tabela='empresa']//thead/tr/th")->length === 5 && str_contains($texto($x->query("//article[@data-pa-tabela='empresa']")->item(0)), 'colaboradores ativos no encerramento do período selecionado'), '(A) colunas Empresa | Headcount no fechamento | Colaboradores no período | Desligamentos | Turnover, com os dois conceitos explicados');
 
 $semHc = $painel;
 $removida = array_shift($semHc['headcount_por_empresa']);

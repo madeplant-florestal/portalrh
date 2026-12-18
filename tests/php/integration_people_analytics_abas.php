@@ -79,10 +79,10 @@ try {
     $check(array_keys($p) === $todas, '(A) 6 painéis role=tabpanel, um por aba');
     $check($selecionada($html) === 'visao-geral' && array_keys(array_filter($p, static fn($x) => !$x['oculto'])) === ['visao-geral'], '(A) padrão: só a Visão geral visível');
     $onde = [
-        'visao-geral' => ['Headcount Atual', 'Evolução Mensal do Turnover', 'Admissões × Desligamentos', 'Composição dos Desligamentos'],
+        'visao-geral' => ['Headcount no fechamento', 'Evolução Mensal do Turnover', 'Admissões × Desligamentos', 'Composição dos Desligamentos'],
         // Etapa C: Headcount/Turnover/Desligamentos por Empresa viraram a tabela "Turnover por Empresa"; Turnover por Setor +
         // Colaboradores por Setor, a tabela "Turnover por Setor" (ver integration_people_analytics_tabelas.php).
-        'turnover' => ['Turnover por Empresa', 'Headcount atual', 'Turnover por Setor', 'Comparativo', 'Turnover por Sexo', 'Desligamentos por Motivo', 'Entrevistas Geradas', 'Motivo apontado na entrevista', 'Desligamentos por Faixa Etária'],
+        'turnover' => ['Turnover por Empresa', 'Headcount no fechamento', 'Turnover por Setor', 'Comparativo', 'Turnover por Sexo', 'Desligamentos por Motivo', 'Entrevistas Geradas', 'Motivo apontado na entrevista', 'Desligamentos por Faixa Etária'],
         'recrutamento' => ['Recrutamento e Seleção'],
         'desenvolvimento' => ['Avaliação de Experiência (45/90 dias)', 'Avaliação de Desempenho', 'Feedback', 'PDI — Plano de Desenvolvimento Individual', 'Cobertura de Desenvolvimento'],
         'integracao' => ['Integração / Onboarding'],

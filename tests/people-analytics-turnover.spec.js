@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { credenciaisAdmin } = require('./support/credenciais-admin');
+const { esperadoComparativoAnoAnterior, nomeCabecalhoComparativo } = require('./support/pa-comparativo');
 
 // People Analytics — Etapa C (2026-11): aba "Turnover e desligamentos" com tabelas consolidadas (empresa e setor),
 // linha de 3 cards e Entrevistas de Desligamento. Testa INTERAÇÃO e LAYOUT; os valores das tabelas são provados contra o
@@ -45,12 +46,16 @@ test.describe('People Analytics — aba Turnover consolidada', () => {
 
     const tabelaEmpresa = painel(page).locator('[data-pa-tabela="empresa"]');
     const tabelaSetor = painel(page).locator('[data-pa-tabela="setor"]');
-    for (const col of ['Empresa', 'Headcount atual', 'Colab. no período', 'Desligamentos', 'Turnover']) {
+    for (const col of ['Empresa', 'Headcount no fechamento', 'Colaboradores no período', 'Desligamentos', 'Turnover']) {
       await expect(tabelaEmpresa.getByRole('columnheader', { name: col, exact: true })).toBeVisible();
     }
-    for (const col of ['Setor', 'Colab. no período', 'Comparativo', 'Desligamentos', 'Turnover']) {
+    for (const col of ['Setor', 'Colaboradores no período', 'Desligamentos', 'Turnover']) {
       await expect(tabelaSetor.getByRole('columnheader', { name: col, exact: true })).toBeVisible();
     }
+    // O cabeçalho "Comparativo" traz o período comparado: as DUAS datas, exatamente as esperadas (nunca só a palavra, nem datas arbitrárias).
+    const comparadoEsperado = await esperadoComparativoAnoAnterior(page);
+    await expect(tabelaSetor.getByRole('columnheader', { name: nomeCabecalhoComparativo(comparadoEsperado) })).toBeVisible();
+    await expect(tabelaSetor.getByRole('columnheader', { name: nomeCabecalhoComparativo(null) })).toHaveCount(0);
     await expect(tabelaSetor.getByRole('button', { name: 'Filtrar por Setor não informado' })).toBeVisible();
 
     // Empresa (tabela): filtra, chip aparece, continua na aba Turnover, Gestor vai junto.

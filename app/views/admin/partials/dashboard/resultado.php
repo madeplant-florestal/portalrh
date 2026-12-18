@@ -191,7 +191,13 @@ $estadoLinksAba = array_filter([
            role="tab" id="pa-aba-<?= Security::e($slugAba) ?>" aria-controls="pa-painel-<?= Security::e($slugAba) ?>"
            aria-selected="<?= $abaAtiva ? 'true' : 'false' ?>" tabindex="<?= $abaAtiva ? '0' : '-1' ?>"
            class="pa-aba" data-pa-aba-link="<?= Security::e($slugAba) ?>">
-          <?= Security::e($rotuloAba) ?>
+          <?php
+            // Aba de lista nominal: o rótulo acompanha a população realmente exibida (ativos de HOJE, não do período histórico; ou os eventos do período).
+            $rotuloAbaExibido = ($slugAba === 'colaboradores' && is_array($listagem ?? null))
+                ? (['ativos' => 'Colaboradores ativos hoje', 'admitidos' => 'Admitidos no período', 'desligados' => 'Desligados no período'][$filtrosInterativos['contexto_lista'] ?? 'ativos'] ?? 'Colaboradores ativos hoje')
+                : $rotuloAba;
+          ?>
+          <?= Security::e($rotuloAbaExibido) ?>
           <?php if ($slugAba === 'colaboradores' && is_array($listagem ?? null)): ?>
             <span class="pa-aba-contagem"><?= $fmtN($listagem['total']) ?></span>
           <?php endif; ?>
@@ -204,11 +210,10 @@ $estadoLinksAba = array_filter([
   <?php
     // Etapa D (2026-12): Visão geral em três níveis — (A) resumo executivo, (B) gráficos principais, (C) pontos de
     // atenção e atalhos. Só APRESENTAÇÃO: todos os números vêm prontos de PeopleAnalyticsService::montarPainel().
-    // O grande bloco "Turnover Geral" deixou de repetir o KPI: o número fica no KPI (com a competência explícita) e a
+    // O grande bloco "Turnover mensal" (antes "Turnover Geral") deixou de repetir o KPI: o número fica no KPI (com a competência explícita) e a
     // composição dos desligamentos vira um card próprio, sempre rotulado com a MESMA competência do card de turnover.
     $turnoverCard = $painel['turnover']['card'];
     $mesMaisRecente = $turnoverCard['modo'] === 'mes_mais_recente';
-    $competenciaTurnover = $mesMaisRecente && preg_match('/—\s*(.+)$/u', (string)$turnoverCard['rotulo'], $mComp) ? trim($mComp[1]) : null;
     // Link para outra aba: real (?aba=, funciona sem JS) + data-pa-ir-aba (troca local com histórico, JS). Só quando a aba
     // existe para o usuário (viewer não tem "colaboradores": o card fica sem link, nunca aponta para dado nominal).
     $linkAba = static function (string $slug) use ($abas, $estadoLinksAba): ?string {
@@ -217,7 +222,7 @@ $estadoLinksAba = array_filter([
     $classeVariacaoTurnover = $turnoverCard['variacao_pontos_percentuais'] > 0 ? 'pa-variacao--atencao'
         : ($turnoverCard['variacao_pontos_percentuais'] < 0 ? 'pa-variacao--favoravel' : '');
 
-    // Turnover do Período (2026-12): o INTERVALO COMPLETO filtrado, ao lado do Turnover Geral (que segue mostrando a
+    // Turnover do Período (2026-12): o INTERVALO COMPLETO filtrado, ao lado do Turnover mensal (que segue mostrando a
     // competência mensal mais recente). Só apresentação: os totais já são calculados por PeopleAnalyticsService::
     // montarPainel() para o intervalo inteiro (desligamentos.periodo ÷ turnover.ativos_periodo, mesmas regras de
     // elegibilidade/transferência/exclusão analítica) e o comparativo usa a mesma fórmula (turnover.comparativo).
@@ -239,17 +244,37 @@ $estadoLinksAba = array_filter([
         ? ($tpComp['variacao_pontos_percentuais'] > 0 ? 'pa-variacao--atencao' : ($tpComp['variacao_pontos_percentuais'] < 0 ? 'pa-variacao--favoravel' : ''))
         : '';
 
+    // Competência do Turnover mensal (2026-12, referência temporal dinâmica): nome do mês + o trecho REALMENTE usado. Mês incompleto (em andamento
+    // ou intervalo que termina antes do último dia do mês) é sinalizado como parcial. Só apresentação: nenhum número novo, nenhuma fórmula alterada.
+    $nomesMesPt = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+    $nomeMesAno = static fn(DateTimeInterface $d): string => $nomesMesPt[(int)$d->format('n') - 1] . ' de ' . $d->format('Y');
+    $hojeOperacional = DateHelper::hojeOperacional();
+    $fimEfetivo = $painel['periodo']['fim'] > $hojeOperacional ? $hojeOperacional : $painel['periodo']['fim'];
+    $inicioCompetencia = $mesMaisRecente ? $fimEfetivo->modify('first day of this month') : $painel['periodo']['inicio'];
+    $competenciaCompleta = $inicioCompetencia->format('j') === '1'
+        && $fimEfetivo->format('Y-m-d') === $fimEfetivo->modify('last day of this month')->format('Y-m-d');
+    if ($competenciaCompleta) {
+        $refCompetencia = $nomeMesAno($fimEfetivo);
+    } elseif ($inicioCompetencia->format('j') === '1' && $fimEfetivo->format('Y-m-d') === $hojeOperacional->format('Y-m-d')) {
+        $refCompetencia = $nomeMesAno($fimEfetivo) . ' — parcial até ' . $fimEfetivo->format('d/m');
+    } else {
+        $refCompetencia = $nomeMesAno($fimEfetivo) . ' — parcial de ' . $inicioCompetencia->format('d/m') . ' a ' . $fimEfetivo->format('d/m');
+    }
+    $refMesAnterior = $nomeMesAno($fimEfetivo->modify('first day of this month')->modify('-1 month'));
+    $refComparativoTurnover = $mesMaisRecente
+        ? $refMesAnterior . ' (' . $fmtPct1($turnoverCard['comparativo_percentual']) . ')'
+        : 'período comparativo ' . $tpIntervaloComp . ' (' . $fmtPct1($turnoverCard['comparativo_percentual']) . ')';
+
     $kpis = [
         [
-            'icone' => 'users', 'label' => 'Headcount Atual', 'valor' => $fmtN($painel['headcount']['atual']),
+            'icone' => 'users', 'label' => 'Headcount no fechamento', 'valor' => $fmtN($painel['headcount']['atual']),
             'variacao' => $fmtVariacao($painel['headcount']['variacao_absoluta'], $painel['headcount']['variacao_percentual']) . ' vs. comparativo',
-            'apoio' => 'fotografia em ' . $painel['periodo']['fim']->format('d/m/Y'), 'classe' => '', 'aba' => 'colaboradores',
+            'apoio' => 'Posição em ' . $painel['periodo']['fim']->format('d/m/Y'), 'classe' => '', 'aba' => 'colaboradores',
         ],
         [
-            'icone' => 'refresh', 'label' => 'Turnover Geral', 'valor' => $fmtPct1($turnoverCard['percentual']),
-            'variacao' => $fmtVariacaoPP($turnoverCard['variacao_pontos_percentuais']) . ' vs. '
-                . ($mesMaisRecente ? $turnoverCard['comparativo_rotulo'] . ' (' . $fmtPct1($turnoverCard['comparativo_percentual']) . ')' : $fmtPct1($turnoverCard['comparativo_percentual'])),
-            'apoio' => $competenciaTurnover !== null ? 'competência ' . $competenciaTurnover . ' · mês mais recente do período' : 'no período',
+            'icone' => 'refresh', 'label' => 'Turnover mensal', 'valor' => $fmtPct1($turnoverCard['percentual']),
+            'variacao' => $fmtVariacaoPP($turnoverCard['variacao_pontos_percentuais']) . ' vs. ' . $refComparativoTurnover,
+            'apoio' => 'Competência: ' . $refCompetencia,
             'classe' => $classeVariacaoTurnover, 'aba' => 'turnover', 'destaque' => true,
         ],
         [
@@ -277,7 +302,7 @@ $estadoLinksAba = array_filter([
     ];
   ?>
 
-  <!-- A — Resumo executivo: 6 KPIs (os 5 de antes, intocados, + Turnover do Período ao lado do Turnover Geral); compacto, 6 por linha a partir de 1440 px -->
+  <!-- A — Resumo executivo: 6 KPIs (os 5 de antes, intocados, + Turnover do Período ao lado do Turnover mensal); compacto, 6 por linha a partir de 1440 px -->
   <section class="pa-kpis-resumo grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 min-[1440px]:grid-cols-6" aria-label="Resumo executivo">
     <?php foreach ($kpis as $kpi): ?>
       <?php $hrefKpi = $linkAba($kpi['aba']); ?>
@@ -344,8 +369,7 @@ $estadoLinksAba = array_filter([
     $tv = $turnoverCard['composicao']['voluntario'];
     $ti = $turnoverCard['composicao']['involuntario'];
     $to = $turnoverCard['composicao']['outros'];
-    $rotuloCompetencia = $competenciaTurnover ?? 'período';
-  ?>
+      ?>
 
   <?php
     // Média aritmética dos pontos JÁ exibidos na série do período (nenhum cálculo novo no service) — alimenta a linha
@@ -380,7 +404,7 @@ $estadoLinksAba = array_filter([
             ['label' => 'Período selecionado', 'color' => $pa['brand500']],
             ['label' => 'Comparativo', 'color' => '#9C9E92', 'estilo' => 'traco'],
         ], $mediaTaxaAtual === null ? [] : [
-            ['label' => 'Média do período (' . $fmtPct1($mediaTaxaAtual) . ')', 'color' => $pa['brand300'], 'estilo' => 'pontilhado'],
+            ['label' => 'Média mensal do turnover (' . $fmtPct1($mediaTaxaAtual) . ')', 'color' => $pa['brand300'], 'estilo' => 'pontilhado'],
         ])) ?>
       </div>
       <div class="mt-1">
@@ -396,10 +420,10 @@ $estadoLinksAba = array_filter([
     <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-composicao>
       <h2 class="text-ds-h3 text-text-primary">Composição dos Desligamentos</h2>
       <p class="text-[11px] text-text-secondary">
-        <?= $competenciaTurnover !== null ? 'Competência ' . Security::e($competenciaTurnover) . ' (a mesma do Turnover Geral)' : 'Período selecionado (o mesmo do Turnover Geral)' ?>
+        <?= 'Competência: ' . Security::e($refCompetencia) . ' (a mesma do Turnover mensal)' ?>
       </p>
       <?php if ($totalDeslCompetencia === 0): ?>
-        <?= $estadoVazio('Sem desligamentos em ' . $rotuloCompetencia . '.', 'exit', true) ?>
+        <?= $estadoVazio('Sem desligamentos em ' . $refCompetencia . '.', 'exit', true) ?>
       <?php else: ?>
         <?php
           // Cores: Involuntário terracota, Voluntário verde da marca, Outros cinza neutro (só com eventos).
@@ -427,7 +451,7 @@ $estadoLinksAba = array_filter([
           </div>
           <dl class="pa-rosca-rodape">
             <div><dt>Colaboradores <?= $mesMaisRecente ? 'no mês' : 'no período' ?></dt><dd><?= $fmtN($turnoverCard['ativos_periodo']) ?></dd></div>
-            <div class="text-right"><dt>Turnover <?= Security::e($competenciaTurnover ?? 'do período') ?></dt><dd><?= Security::e($fmtPct1($turnoverCard['percentual'])) ?></dd></div>
+            <div class="text-right"><dt>Turnover mensal</dt><dd><?= Security::e($fmtPct1($turnoverCard['percentual'])) ?></dd></div>
           </dl>
         </div>
       <?php endif; ?>
@@ -528,18 +552,18 @@ $estadoLinksAba = array_filter([
   <section class="grid grid-cols-1 items-stretch gap-4 min-[1400px]:grid-cols-2" aria-label="Turnover por empresa e por setor">
     <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-tabela="empresa">
       <h2 class="text-ds-h3 text-text-primary">Turnover por Empresa</h2>
-      <p class="text-[11px] text-text-secondary">Headcount atual = colaboradores ativos hoje · Colaboradores no período = estiveram ativos em algum momento do período (base do turnover) · clique numa empresa para filtrar a página</p>
+      <p class="text-[11px] text-text-secondary">O headcount representa os colaboradores ativos no encerramento do período selecionado. A base do turnover inclui todos os colaboradores que estiveram ativos em pelo menos um dia do período. Clique em uma empresa para filtrar o painel.</p>
       <?php if ($linhasEmpresa === []): ?>
         <?= $estadoVazio('Nenhum contrato para os filtros selecionados.', 'refresh') ?>
       <?php else: ?>
         <div class="pa-tabela-rolagem pa-tabela-rolagem--par mt-3">
           <table class="pa-tabela">
-            <caption class="sr-only">Turnover por empresa: headcount atual, colaboradores no período, desligamentos e turnover</caption>
+            <caption class="sr-only">Turnover por empresa: headcount no fechamento, colaboradores no período, desligamentos e turnover</caption>
             <thead>
               <tr>
                 <th scope="col">Empresa</th>
-                <th scope="col" class="pa-num">Headcount atual</th>
-                <th scope="col" class="pa-num">Colab. no período</th>
+                <th scope="col" class="pa-num">Headcount no fechamento</th>
+                <th scope="col" class="pa-num">Colaboradores no período</th>
                 <th scope="col" class="pa-num">Desligamentos</th>
                 <th scope="col">Turnover</th>
               </tr>
@@ -548,7 +572,7 @@ $estadoLinksAba = array_filter([
               <?php foreach ($linhasEmpresa as $linha): ?>
                 <?php $cliqueEmpresa = ['dimensao' => 'empresa', 'valor' => $linha['codigo'], 'ativo' => $filtrosSelecionados['empresa'] === $linha['codigo']]; ?>
                 <tr>
-                  <th scope="row"><span<?= dashboard_clique_attrs($cliqueEmpresa, $linha['label']) ?> class="pa-tabela-rotulo<?= dashboard_clique_class($cliqueEmpresa) ?>" title="<?= Security::e($linha['label']) ?>"><?= Security::e($linha['label']) ?></span></th>
+                  <th scope="row"><span<?= dashboard_clique_attrs($cliqueEmpresa, $linha['label']) ?> class="pa-tabela-rotulo<?= dashboard_clique_class($cliqueEmpresa) ?>" style="max-width: 12rem; min-width: 6.5rem; white-space: normal; overflow: visible; text-overflow: clip" title="<?= Security::e($linha['label']) ?>"><?= Security::e($linha['label']) ?></span></th>
                   <td class="pa-num"><?= $num($linha['headcount']) ?></td>
                   <td class="pa-num"><?= $num($linha['ativos_periodo']) ?></td>
                   <td class="pa-num"><?= $num($linha['desligamentos']) ?></td>
@@ -563,18 +587,18 @@ $estadoLinksAba = array_filter([
 
     <article class="flex flex-col rounded-ds-lg border border-border bg-surface p-4 shadow-resting" data-pa-tabela="setor">
       <h2 class="text-ds-h3 text-text-primary">Turnover por Setor</h2>
-      <p class="text-[11px] text-text-secondary">Ordenado pelo turnover · cada Setor com sua própria população · Colaboradores no período × <?= Security::e(mb_strtolower($comparativos[$comparativoSelecionado] ?? 'comparativo')) ?> · "Setor não informado" nunca é omitido · clique para filtrar</p>
+      <p class="text-[11px] text-text-secondary">Cada setor possui sua própria base de colaboradores. O turnover considera os desligamentos e os colaboradores que estiveram ativos no setor durante o período selecionado. Clique em um setor para filtrar o painel.</p>
       <?php if ($linhasSetor === []): ?>
         <?= $estadoVazio('Nenhum contrato para os filtros selecionados.', 'refresh') ?>
       <?php else: ?>
         <div class="pa-tabela-rolagem pa-tabela-rolagem--par mt-3">
           <table class="pa-tabela">
-            <caption class="sr-only">Turnover por setor: colaboradores no período, comparativo, desligamentos e turnover</caption>
+            <caption class="sr-only">Turnover por setor: colaboradores no período, comparativo (período indicado no cabeçalho), desligamentos e turnover</caption>
             <thead>
               <tr>
                 <th scope="col">Setor</th>
-                <th scope="col" class="pa-num">Colab. no período</th>
-                <th scope="col" class="pa-num">Comparativo</th>
+                <th scope="col" class="pa-num">Colaboradores no período</th>
+                <th scope="col" class="pa-num">Comparativo<span class="block text-[10px] font-normal normal-case text-text-secondary"><?= Security::e($tpIntervaloComp) ?></span></th>
                 <th scope="col" class="pa-num">Desligamentos</th>
                 <th scope="col">Turnover</th>
               </tr>
@@ -586,7 +610,7 @@ $estadoLinksAba = array_filter([
                   $cliqueSetor = ['dimensao' => 'setor', 'valor' => $valorSetorClique, 'ativo' => $filtrosSelecionados['setor'] === $valorSetorClique];
                 ?>
                 <tr<?= $linha['codigo'] === '' ? ' class="pa-tabela-linha--neutra"' : '' ?>>
-                  <th scope="row"><span<?= dashboard_clique_attrs($cliqueSetor, $linha['label']) ?> class="pa-tabela-rotulo<?= dashboard_clique_class($cliqueSetor) ?>" title="<?= Security::e($linha['label']) ?>"><?= Security::e($linha['label']) ?></span></th>
+                  <th scope="row"><span<?= dashboard_clique_attrs($cliqueSetor, $linha['label']) ?> class="pa-tabela-rotulo<?= dashboard_clique_class($cliqueSetor) ?>" style="max-width: 12rem; min-width: 6.5rem; white-space: normal; overflow: visible; text-overflow: clip" title="<?= Security::e($linha['label']) ?>"><?= Security::e($linha['label']) ?></span></th>
                   <td class="pa-num"><?= $num($linha['ativos_periodo']) ?><?php if ($linha['atual_serie_comparativa'] !== null): ?> <span class="text-text-muted">(série comparativa: <?= $num($linha['atual_serie_comparativa']) ?>)</span><?php endif; ?></td>
                   <td class="pa-num"><?= $num($linha['comparativo']) ?></td>
                   <td class="pa-num"><?= $num($linha['desligamentos']) ?></td>
@@ -604,7 +628,7 @@ $estadoLinksAba = array_filter([
   <section class="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Turnover por sexo, desligamentos por faixa etária e por motivo">
     <article class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
       <h2 class="text-ds-h3 text-text-primary">Turnover por Sexo</h2>
-      <p class="text-[11px] text-text-secondary">Mesma metodologia do Turnover Geral, segmentada pelo sexo oficial do METADADOS · clique para filtrar</p>
+      <p class="text-[11px] text-text-secondary">Mesma metodologia do Turnover mensal, segmentada pelo sexo oficial do METADADOS · clique para filtrar</p>
       <?php $genero = $painel['turnover']['genero']; ?>
       <div class="mt-3 space-y-2">
         <?php foreach ([['label' => 'Masculino', 'valor' => 'M', 'dado' => $genero['masculino']], ['label' => 'Feminino', 'valor' => 'F', 'dado' => $genero['feminino']]] as $bloco): ?>
@@ -782,11 +806,11 @@ $estadoLinksAba = array_filter([
     $acumulado = $painel['turnover_acumulado_anual'];
   ?>
   <?php if ($acumulado !== null): ?>
-    <?= $secaoDivisor('Turnover acumulado no ano') ?>
+    <?= $secaoDivisor('Turnover anual sobre quadro médio') ?>
     <section class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting" aria-labelledby="pa-acumulado-titulo" data-pa-bloco="turnover-acumulado">
       <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 flex-1">
-          <h2 id="pa-acumulado-titulo" class="text-ds-h3 text-text-primary">Turnover Acumulado no Ano</h2>
+          <h2 id="pa-acumulado-titulo" class="text-ds-h3 text-text-primary">Turnover anual sobre quadro médio</h2>
           <p class="text-[11px] text-text-secondary">TO acumulado = desligamentos desde janeiro ÷ média dos headcounts de fechamento mensais desde janeiro × 100. Metodologia própria: não é o Turnover do Período (que usa os colaboradores no período) e não muda com o período do filtro geral — só com o ano de referência ao lado; respeita Empresa, Setor e Sexo.</p>
           <p class="text-[11px] text-text-secondary">Os desligamentos aqui são a contagem histórica de contratos do METADADOS (inclui rescisões técnicas de transferência por recontratação), por isso podem diferir do KPI Desligamentos do período.</p>
         </div>
@@ -841,7 +865,7 @@ $estadoLinksAba = array_filter([
             <?= dashboard_multi_line_chart(
               array_column($pontosComBase, 'competencia'),
               [['label' => 'TO acumulado', 'color' => $pa['brand500'], 'values' => array_column($pontosComBase, 'taxa'), 'rotulos' => 'picos']],
-              '%', 1, 'Turnover acumulado no ano ' . $acumulado['ano'] . ', por mês',
+              '%', 1, 'Turnover anual sobre quadro médio ' . $acumulado['ano'] . ', por mês',
               ['fluido' => true, 'altura' => 260, 'eixo' => 'redondo']
           ) ?>
           <?php else: ?>
@@ -853,7 +877,7 @@ $estadoLinksAba = array_filter([
           <summary class="pa-demonstrativo-resumo">Ver demonstrativo mensal (<?= count($acumulado['meses']) ?> <?= count($acumulado['meses']) === 1 ? 'mês' : 'meses' ?>)</summary>
         <div class="responsive-table-wrap mt-3">
           <table class="min-w-full text-xs" data-pa-tabela-acumulado>
-            <caption class="sr-only">Demonstrativo mensal do turnover acumulado no ano <?= (int)$acumulado['ano'] ?></caption>
+            <caption class="sr-only">Demonstrativo mensal do turnover anual sobre quadro médio <?= (int)$acumulado['ano'] ?></caption>
             <thead>
               <tr class="border-b border-border text-left text-text-secondary">
                 <th scope="col" class="whitespace-nowrap px-2 py-1.5 font-semibold">Competência</th>
@@ -892,7 +916,7 @@ $estadoLinksAba = array_filter([
     <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
         <h2 id="pa-quadro-titulo" class="text-ds-h3 text-text-primary">Headcount e Turnover por <?= Security::e(mb_strtolower($rotulosDimensao[$dimensaoQuadro] ?? 'dimensão')) ?></h2>
-        <p class="text-[11px] text-text-secondary">Headcount atual = colaboradores ativos em <?= Security::e($painel['periodo']['fim']->format('d/m/Y')) ?> · Turnover = desligamentos do período ÷ colaboradores no período de cada <?= Security::e(mb_strtolower($rotulosDimensao[$dimensaoQuadro] ?? 'grupo')) ?> (mesma fórmula do Turnover do Período) · Empresa e Setor têm cards próprios acima · 10 maiores</p>
+        <p class="text-[11px] text-text-secondary">Headcount no fechamento = colaboradores ativos em <?= Security::e($painel['periodo']['fim']->format('d/m/Y')) ?> · Turnover = desligamentos do período ÷ colaboradores no período de cada <?= Security::e(mb_strtolower($rotulosDimensao[$dimensaoQuadro] ?? 'grupo')) ?> (mesma fórmula do Turnover do Período) · Empresa e Setor têm cards próprios acima · 10 maiores</p>
       </div>
       <form method="get" class="pa-filtro-gestor" data-pa-form-contextual="1">
         <?php foreach (array_diff_key($estadoLinksAba, ['dimensao_quadro' => 1]) + ['aba' => 'turnover'] as $campoCtx => $valorCtx): ?>
@@ -911,7 +935,7 @@ $estadoLinksAba = array_filter([
     </div>
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div data-pa-quadro-headcount>
-        <h3 class="mb-3 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Headcount atual</h3>
+        <h3 class="mb-3 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">Headcount no fechamento</h3>
         <?php if ($quadro['headcount'] === []): ?>
           <?= $estadoVazio('Sem colaboradores ativos nesta dimensão.', 'users') ?>
         <?php else: ?>
@@ -1515,12 +1539,14 @@ $estadoLinksAba = array_filter([
   <details class="pa-metodologia" data-pa-metodologia>
     <summary>Como calculamos</summary>
     <dl class="mt-3 grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
-      <div><dt>Headcount atual</dt><dd>Fotografia do quadro na data final do período (limitada a hoje): contratos vigentes nessa data — admissão até a data e demissão vazia ou a partir dela. Conta contratos, não pessoas. Não é o denominador do turnover.</dd></div>
+      <div><dt>Headcount no fechamento</dt><dd>Posição do quadro na data final do período (limitada a hoje; em período em andamento, a data efetiva da posição é a do último dia disponível): contratos vigentes nessa data — admissão até a data e demissão vazia ou a partir dela. Conta contratos, não pessoas. Não é o denominador do turnover.</dd></div>
       <div><dt>Colaboradores no período</dt><dd>Contratos que estiveram ativos em algum momento do período (ou do mês, nos gráficos mensais). É a base do turnover.</dd></div>
-      <div><dt>Turnover</dt><dd>Desligamentos do período ÷ colaboradores no período × 100. Quando o período tem mais de um mês, o Turnover Geral mostra o mês mais recente (a competência aparece no card) — o turnover nunca é uma média de meses. Não é o Turnover Acumulado de Indicadores de RH, que usa outra fórmula.</dd></div>
-      <div><dt>Turnover do Período</dt><dd>A mesma fórmula aplicada ao intervalo completo selecionado: todos os desligamentos do intervalo ÷ colaboradores ativos em algum momento do intervalo × 100 (as datas aparecem no card). Não é soma nem média dos turnovers mensais. Sem colaboradores no intervalo, aparece "Sem base".</dd></div>
+      <div><dt>Turnover mensal</dt><dd>Percentual de desligamentos em relação aos colaboradores que estiveram ativos na última competência exibida (a competência, com as datas efetivamente consideradas, aparece no card). Em períodos de mais de um mês, é a taxa do mês mais recente — nunca uma média de meses.</dd></div>
+      <div><dt>Turnover do Período</dt><dd>Percentual de desligamentos em relação aos colaboradores que estiveram ativos em algum momento do período selecionado (as datas aparecem no card). Não é soma nem média dos turnovers mensais. Sem colaboradores no intervalo, aparece "Sem base".</dd></div>
+      <div><dt>Média mensal do turnover</dt><dd>Média aritmética das taxas mensais de turnover exibidas no gráfico de evolução (linha pontilhada).</dd></div>
+      <div><dt>Turnover anual sobre quadro médio</dt><dd>Desligamentos acumulados desde janeiro divididos pela média dos quadros de colaboradores no fechamento de cada mês. Tem fórmula própria: não é comparável ao Turnover mensal nem ao Turnover do período.</dd></div>
       <div><dt>Admissões e desligamentos</dt><dd>Eventos com data dentro do período. Transferências entre empresas do grupo são movimentações internas: não contam como admissão nem como desligamento.</dd></div>
-      <div><dt>Composição dos desligamentos</dt><dd>Voluntário, involuntário e outros a partir do motivo formal da rescisão registrado no cadastro, sempre da mesma competência do Turnover Geral.</dd></div>
+      <div><dt>Composição dos desligamentos</dt><dd>Voluntário, involuntário e outros a partir do motivo formal da rescisão registrado no cadastro, sempre da mesma competência do Turnover mensal.</dd></div>
       <div><dt>Comparativo</dt><dd>O mesmo cálculo no período escolhido em "Comparar com": mesmo período do ano anterior ou período imediatamente anterior. Variações de taxa em pontos percentuais (p.p.).</dd></div>
       <div><dt>NPS de Integração</dt><dd>% de promotores (notas 9–10) menos % de detratores (0–6); neutros têm notas 7–8. Escala de −100 a +100 — não é um percentual. As legendas mostram quantidades de respostas.</dd></div>
       <div><dt>Satisfação geral e taxa de resposta</dt><dd>Satisfação: média das notas de 1 a 5. Taxa de resposta: só do fluxo individual (pesquisas geradas × respondidas). Integrações realizadas (onboarding concluído) e pesquisas respondidas são indicadores diferentes.</dd></div>

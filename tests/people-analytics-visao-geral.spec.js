@@ -46,7 +46,7 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
 
     // KPI Turnover -> aba Turnover (troca local, sem AJAX, com entrada no histórico)
     const kpiTurnover = page.locator('[aria-label="Resumo executivo"] a[data-pa-ir-aba="turnover"]').first();
-    await expect(kpiTurnover).toContainText('Turnover Geral');
+    await expect(kpiTurnover).toContainText('Turnover mensal');
     await kpiTurnover.click();
     await expect.poll(() => abaAtiva(page)).toBe('turnover');
     expect(new URL(page.url()).searchParams.get('aba')).toBe('turnover');
@@ -77,7 +77,7 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
     const metodologia = page.locator('[data-pa-metodologia]');
     await expect(metodologia).not.toHaveAttribute('open', '');
     await metodologia.locator('summary').click();
-    await expect(metodologia.getByText('Desligamentos do período ÷ colaboradores no período × 100')).toBeVisible();
+    await expect(metodologia.getByText('Percentual de desligamentos em relação aos colaboradores que estiveram ativos em algum momento do período selecionado')).toBeVisible();
     expect(erros).toEqual([]);
   });
 
@@ -99,8 +99,8 @@ test.describe('People Analytics — Visão geral e Integração (Etapa D)', () =
     expect(seis.apoio).toMatch(formato);
     expect(seis.valor).toMatch(/^(\d{1,3},\d%|Sem base)$/);
     expect(seis.base).toMatch(/desligamento\(s\) ÷ [\d.]+ colaboradores no período$/);
-    // Turnover Geral continua separado, com a competência mensal mais recente.
-    await expect(page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(1)).toContainText('Turnover Geral');
+    // Turnover mensal continua separado, com a competência mensal mais recente.
+    await expect(page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(1)).toContainText('Turnover mensal');
     await expect(page.locator('[aria-label="Resumo executivo"] .pa-kpi').nth(2)).toContainText('Turnover do Período');
 
     const f = page.locator('[data-pa-form-filtros]');

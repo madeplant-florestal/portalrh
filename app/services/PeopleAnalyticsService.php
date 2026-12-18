@@ -221,22 +221,14 @@ class PeopleAnalyticsService
         // analítica não pode virar um admissão/desligamento fantasma).
         $contratosVigenciaAnalitica = MetadadosMovimentacaoService::aplicarVigenciaAnalitica($contratos, $classificacao['continuas']);
 
-        // Cenário A (contínua): o registro de origem (órfão, `ausente_na_origem=1`, nunca
-        // demitido) sai da POPULAÇÃO CONSOLIDADA — o sucessor já carrega a admissão original
-        // preservada, contar os dois somaria a mesma pessoa duas vezes (ver §13 da correção). Só
-        // exclui quando o SUCESSOR também está no escopo atual de $contratos (sem filtro de
-        // Empresa, ou um filtro que inclua as duas pontas) — filtrado só pela empresa de origem
-        // (ex.: olhando só a Transportes), o registro precisa continuar contando NAQUELA visão,
-        // porque não há sucessor "ali" para cobrir a população removida. Continua necessário
-        // mesmo com a vigência analítica: um período que atravesse a data da transferência ainda
-        // sobrepõe os dois lados (origem até o dia anterior, destino a partir do dia seguinte).
-        // Cada quebra por dimensão (Turnover/Headcount por Empresa ou Setor) usa
-        // `$contratosVigenciaAnalitica` diretamente (sem este dedup extra): mostrar a pessoa nos
-        // dois lados quando o período atravessa a transferência é o comportamento correto ali.
-        $contratosConsolidado = $this->filtrarPorIdentificadoresExcluidos(
-            $contratosVigenciaAnalitica,
-            $this->origemContinuaParaExcluir($contratosVigenciaAnalitica, $classificacao['continuas'])
-        );
+        // População CONSOLIDADA do período (denominador do Turnover): uma trajetória contínua (Cenário A) conta UMA vez em qualquer competência — com
+        // origem e destino no escopo, a origem sai e o destino conserva a admissão ORIGINAL (sem lacuna antes da transferência); com só uma ponta no
+        // escopo (filtro de Empresa/Setor, escopo de gestor), vale a vigência analítica daquela ponta. Regra única e documentada em
+        // MetadadosMovimentacaoService::contratosParaConsolidado() (correção P0 de 2026-12-17: antes, a origem saía depois de a vigência analítica já ter
+        // empurrado a admissão do destino para a data da transferência, e a trajetória sumia das competências anteriores). Cada quebra por dimensão
+        // (Turnover/Headcount por Empresa ou Setor) usa `$contratosVigenciaAnalitica` diretamente: ali a pessoa aparece nos dois lados quando o período
+        // atravessa a transferência, cada um na sua empresa.
+        $contratosConsolidado = MetadadosMovimentacaoService::contratosParaConsolidado($contratos, $classificacao['continuas']);
 
         // POPULAÇÃO DO HEADCOUNT NA DATA (correção 2026-11-15, "Headcount histórico inflado"): vigência analítica
         // (origem de transferência contínua até o dia anterior, destino a partir do dia da transferência) e, nos
@@ -772,12 +764,6 @@ class PeopleAnalyticsService
     {
         // Regra única em MetadadosMovimentacaoService (compartilhada com Indicadores de RH desde 2026-12).
         return MetadadosMovimentacaoService::contratosParaHeadcount($contratosVigenciaAnalitica, $paresContinuas);
-    }
-
-    private function origemContinuaParaExcluir(array $contratos, array $paresContinuas): array
-    {
-        // Regra única em MetadadosMovimentacaoService (compartilhada com Indicadores de RH desde 2026-12).
-        return MetadadosMovimentacaoService::origemContinuaParaExcluir($contratos, $paresContinuas);
     }
 
     /**

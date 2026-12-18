@@ -231,7 +231,7 @@ try {
     $linhas = SistemaVersaoService::informacoesTecnicas($painel, Database::conn());
     $texto = SistemaVersaoService::textoCopiavel($linhas);
     $rotulos = array_column($linhas, 'rotulo');
-    $check(in_array('Commit instalado', $rotulos, true) && in_array('PHP', $rotulos, true) && in_array('Banco de dados', $rotulos, true) && in_array('Fuso horário da aplicação', $rotulos, true), '(técnicas) campos previstos presentes');
+    $check(in_array('Commit instalado', $rotulos, true) && in_array('PHP', $rotulos, true) && in_array('Banco de dados', $rotulos, true) && in_array('Fuso horário de apresentação', $rotulos, true) && in_array('Diferença entre os relógios (banco − aplicação)', $rotulos, true), '(técnicas) campos previstos presentes');
     $cfg = Config::get();
     $segredos = array_filter([(string)($cfg['database']['pass'] ?? ''), (string)($cfg['database']['dsn'] ?? ''), (string)($cfg['database']['user'] ?? ''), (string)($cfg['metadados_sync']['shared_secret'] ?? ''), (string)($cfg['metadados']['pass'] ?? '')], static fn($v) => strlen($v) >= 6);
     $vaza = false;

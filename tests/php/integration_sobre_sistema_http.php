@@ -70,6 +70,8 @@ try {
     $t = $req($uid, 'admin', 'AdminSobreController', 'index', ['aba' => 'tecnico']);
     $check($t['status'] === 200 && str_contains($t['corpo'], 'Copiar informações técnicas') && str_contains($t['corpo'], 'data-texto-copia') && str_contains($t['corpo'], 'Commit instalado'), '(Admin) informações técnicas e botão de cópia');
     $check(!$vazaSegredo($t['corpo']) && !preg_match('/mysql:host|[A-Za-z]:\\\\Users|\/home\//i', $t['corpo']), '(Admin) informações técnicas sem senha/DSN/token/caminho absoluto');
+    $check(str_contains($t['corpo'], 'Fuso horário de apresentação') && str_contains($t['corpo'], 'America/Campo_Grande (UTC−04:00)') && str_contains($t['corpo'], 'Fuso horário interno do PHP') && str_contains($t['corpo'], 'Fuso horário da sessão do banco') && str_contains($t['corpo'], 'Data/hora local da aplicação') && str_contains($t['corpo'], 'Data/hora UTC do banco') && str_contains($t['corpo'], 'Diferença entre os relógios'), '(Admin) diagnóstico de relógios: fusos, horas locais/UTC e diferença entre aplicação e banco');
+    $check(!str_contains($t['corpo'], 'Data/hora da aplicação') && !str_contains($t['corpo'], 'Fuso horário da aplicação'), '(Admin) rótulos ambíguos antigos (UTC apresentado como horário da aplicação) não existem mais');
     $x = $req($uid, 'admin', 'AdminSobreController', 'index', ['aba' => '../../etc/passwd<script>']);
     $check($x['status'] === 200 && str_contains($x['corpo'], 'data-visao-geral') && !str_contains($x['corpo'], '<script>alert'), '(Admin) aba inválida cai na visão geral');
 
@@ -84,7 +86,7 @@ try {
         $nv = $req($uid, $perfil, 'AdminSobreController', 'novidades');
         $c = $nv['corpo'];
         $check($nv['status'] === 200 && str_contains($c, 'Novidades do Portal') && str_contains($c, 'data-notas-versao') && str_contains($c, 'v' . $versaoFuncional), "({$perfil}) /admin/novidades libera versão funcional e notas");
-        $tecnico = ['Commit instalado', 'Commit remoto', 'Verificar atualizações', 'data-url-verificar', 'data-rodape-estado', 'Versão detectada em', 'Origem da', 'Branch de deploy', 'api.github.com', 'Fontes divergentes'];
+        $tecnico = ['Fuso horário', 'Data/hora UTC', 'Diferença entre os relógios', 'Commit instalado', 'Commit remoto', 'Verificar atualizações', 'data-url-verificar', 'data-rodape-estado', 'Versão detectada em', 'Origem da', 'Branch de deploy', 'api.github.com', 'Fontes divergentes'];
         $vazou = array_values(array_filter($tecnico, static fn($k) => str_contains($c, $k)));
         $check($vazou === [] && ($hashLocal === '' || !str_contains($c, substr($hashLocal, 0, 7))) && !$vazaSegredo($c), "({$perfil}) HTML sem nenhuma informação técnica restrita (hash, commit, estado de deploy, GitHub)" . ($vazou ? ' — vazou: ' . implode(',', $vazou) : ''));
         $check(str_contains($c, 'data-app-rodape') && preg_match('/data-rodape-versao="1"[^>]*>v' . preg_quote($versaoFuncional, '/') . '</', $c) === 1 && str_contains($c, '/admin/novidades'), "({$perfil}) rodapé com versão funcional apontando para as novidades");

@@ -2,6 +2,16 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.18.3",
+      "data": "2026-12-18",
+      "titulo": "Horário local na página Sobre o sistema",
+      "resumo": "As informações técnicas passam a mostrar a data e a hora no horário de Campo Grande/MS.",
+      "alteracoes": [
+        {"modulo": "Configurações", "tipo": "correcao", "descricao": "Correção dos horários da página \"Sobre o sistema\", que apareciam quatro horas à frente do horário de Campo Grande/MS. Agora são exibidos o horário local e o horário UTC, cada um identificado."},
+        {"modulo": "Configurações", "tipo": "melhoria", "descricao": "Para administradores: novo indicador compara o relógio da aplicação com o do banco de dados e avisa quando a diferença passa de 5 segundos."}
+      ]
+    },
+    {
       "versao": "2026.12.18.2",
       "data": "2026-12-18",
       "titulo": "Sobre o sistema e identificação da versão",

@@ -100,7 +100,7 @@ $linha = static function (string $rotulo, string $valor, string $attr = '') {
       <p class="mt-1 text-ds-caption text-text-muted">Apenas informações para suporte. Senhas, tokens, caminhos do servidor e dados de usuários nunca são exibidos nem copiados.</p>
       <dl class="mt-3 divide-y divide-border border-t border-border">
         <?php foreach ($tecnico as $l): ?>
-          <?= $linha($l['rotulo'], Security::e($l['valor'])) ?>
+          <?= $linha($l['rotulo'], !empty($l['atencao']) ? '<span class="text-warning" data-atencao-relogio="1">' . Security::e($l['valor']) . '</span>' : Security::e($l['valor'])) ?>
         <?php endforeach; ?>
       </dl>
       <textarea class="sr-only" tabindex="-1" aria-hidden="true" readonly data-texto-copia="1"><?= Security::e($textoCopia) ?></textarea>

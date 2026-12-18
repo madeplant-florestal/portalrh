@@ -256,7 +256,7 @@ final class SistemaVersaoService
                 return 'Não disponível';
             }
             try {
-                return (new DateTimeImmutable($iso))->setTimezone(new DateTimeZone('America/Campo_Grande'))->format('d/m/Y H:i');
+                return DateHelper::formatLocal(new DateTimeImmutable($iso), 'd/m/Y H:i'); // $iso carrega o próprio offset: só é convertido, nunca reinterpretado
             } catch (\Throwable) {
                 return 'Não disponível';
             }
@@ -264,22 +264,20 @@ final class SistemaVersaoService
         $origem = ['git' => 'Repositório Git local', 'build' => 'Arquivo de build', 'indisponivel' => $nd][$inst['fonte']] ?? $nd;
 
         $bancoMotor = $nd;
-        $bancoHora = $nd;
         $conexao = 'Indisponível';
         try {
             $pdo ??= Database::conn();
             $bancoMotor = (string)$pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
             $driver = (string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
             $bancoMotor = ($driver === 'mysql' ? (stripos($bancoMotor, 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') : $driver . ' ') . preg_replace('/^5\.5\.5-/', '', $bancoMotor);
-            $h = $pdo->query('SELECT NOW()')->fetchColumn();
-            $bancoHora = is_string($h) ? (string)$h : $nd;
             $conexao = 'Conectado';
         } catch (\Throwable) {
             // sem banco: campos ficam "Não disponível" (sem detalhe do erro)
         }
 
         $app = class_exists('Config', false) ? Config::app() : [];
-        $agora = new DateTimeImmutable('now'); // fuso padrão da aplicação (o mesmo informado na linha acima)
+        // Relógios (política temporal da Frente D): instantes de UTC_TIMESTAMP()/DateHelper::agoraUtc(), apresentados em America/Campo_Grande.
+        $rel = self::relogios($conexao === 'Conectado' ? $pdo : null);
         $assets = [];
         foreach (['assets/tailwind.css', 'assets/admin.js'] as $a) {
             if (class_exists('Config', false)) {
@@ -307,11 +305,82 @@ final class SistemaVersaoService
             ['rotulo' => 'PHP', 'valor' => PHP_VERSION],
             ['rotulo' => 'Banco de dados', 'valor' => $bancoMotor],
             ['rotulo' => 'Conexão com o banco', 'valor' => $conexao],
-            ['rotulo' => 'Fuso horário da aplicação', 'valor' => date_default_timezone_get()],
-            ['rotulo' => 'Data/hora da aplicação', 'valor' => $agora->format('d/m/Y H:i:s')],
-            ['rotulo' => 'Data/hora do banco', 'valor' => $bancoHora],
+            ['rotulo' => 'Fuso horário de apresentação', 'valor' => $rel['fuso_apresentacao']],
+            ['rotulo' => 'Fuso horário interno do PHP', 'valor' => $rel['fuso_php']],
+            ['rotulo' => 'Fuso horário da sessão do banco', 'valor' => $rel['fuso_sessao_banco']],
+            ['rotulo' => 'Data/hora local da aplicação', 'valor' => $rel['local_app']],
+            ['rotulo' => 'Data/hora local do banco', 'valor' => $rel['local_banco']],
+            ['rotulo' => 'Data/hora UTC da aplicação', 'valor' => $rel['utc_app']],
+            ['rotulo' => 'Data/hora UTC do banco', 'valor' => $rel['utc_banco']],
+            ['rotulo' => 'Diferença entre os relógios (banco − aplicação)', 'valor' => $rel['diferenca'], 'atencao' => $rel['atencao']],
             ['rotulo' => 'Versões dos assets', 'valor' => $assets !== [] ? implode(' · ', $assets) : $nd],
         ];
+    }
+
+    /** Diferença máxima (segundos) entre o relógio da aplicação e o do banco antes de sinalizar atenção. */
+    public const LIMITE_RELOGIOS_S = 5.0;
+
+    /**
+     * Relógios do diagnóstico, em UMA consulta e só na página administrativa de informações técnicas (nunca no rodapé).
+     * Política temporal (DateHelper, Frente D): PHP em UTC; a apresentação é em America/Campo_Grande, por conversão explícita.
+     * O instante do banco vem de UTC_TIMESTAMP(6) (inequívoco): NOW() NÃO é usado, pois depende do fuso da sessão, e 'SYSTEM'
+     * nunca é tratado como UTC. A diferença compara os dois instantes em UTC e usa o ponto médio da consulta (latência).
+     *
+     * @param ?PDO $pdo conexão já aberta; null = banco indisponível
+     * @return array{fuso_apresentacao:string,fuso_php:string,fuso_sessao_banco:string,local_app:string,local_banco:string,utc_app:string,utc_banco:string,diferenca:string,atencao:bool}
+     */
+    public static function relogios(?PDO $pdo): array
+    {
+        $ind = 'Indisponível';
+        $fmt = 'd/m/Y H:i:s';
+        $utc = new DateTimeZone('UTC');
+        $t0 = DateHelper::agoraUtc();
+        $off = (new DateTimeZone(DateHelper::TZ_APRESENTACAO))->getOffset($t0); // calculado, nunca fixo
+        $sinal = $off < 0 ? '−' : '+';
+        $abs = abs($off);
+        $r = [
+            'fuso_apresentacao' => DateHelper::TZ_APRESENTACAO . sprintf(' (UTC%s%02d:%02d)', $sinal, intdiv($abs, 3600), intdiv($abs % 3600, 60)),
+            'fuso_php' => date_default_timezone_get(),
+            'fuso_sessao_banco' => $ind,
+            'local_app' => DateHelper::formatLocal($t0, $fmt),
+            'local_banco' => $ind,
+            'utc_app' => $t0->setTimezone($utc)->format($fmt),
+            'utc_banco' => $ind,
+            'diferenca' => $ind,
+            'atencao' => false,
+        ];
+        if ($pdo === null) {
+            return $r;
+        }
+        try {
+            $linha = $pdo->query('SELECT UTC_TIMESTAMP(6) AS u, @@session.time_zone AS s, @@system_time_zone AS y')->fetch(PDO::FETCH_ASSOC);
+            $t1 = DateHelper::agoraUtc();
+            $bruto = is_array($linha) ? (string)($linha['u'] ?? '') : '';
+            $banco = preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/', $bruto) ? new DateTimeImmutable($bruto, $utc) : null;
+            if ($banco === null) {
+                return $r;
+            }
+        } catch (\Throwable) {
+            return $r; // sem detalhe do erro
+        }
+        $sessao = trim((string)($linha['s'] ?? ''));
+        if (strtoupper($sessao) === 'SYSTEM') {
+            $sessao = 'SYSTEM (fuso do servidor: ' . trim((string)($linha['y'] ?? '')) . ')';
+        }
+        $r['fuso_sessao_banco'] = $sessao !== '' ? $sessao : $ind;
+        $r['local_banco'] = DateHelper::formatLocal($banco, $fmt);
+        $r['utc_banco'] = $banco->setTimezone($utc)->format($fmt);
+
+        $epoch = static fn(DateTimeInterface $d): float => (float)$d->format('U.u');
+        $medio = ($epoch($t0) + $epoch($t1)) / 2;
+        $dif = $epoch($banco) - $medio;
+        $latenciaMs = max(0.0, ($epoch($t1) - $epoch($t0)) * 1000);
+        $r['atencao'] = abs($dif) > self::LIMITE_RELOGIOS_S;
+        $sentido = abs($dif) < 0.05 ? '' : ($dif > 0 ? ', banco à frente' : ', banco atrás');
+        $r['diferenca'] = ($r['atencao'] ? 'Atenção: ' : '') . number_format(abs($dif), 1, ',', '') . ' s' . $sentido
+            . ($r['atencao'] ? ' (acima de ' . number_format(self::LIMITE_RELOGIOS_S, 0) . ' s)' : ' (dentro do limite de ' . number_format(self::LIMITE_RELOGIOS_S, 0) . ' s)')
+            . '; latência da consulta ' . number_format($latenciaMs, 0, ',', '') . ' ms';
+        return $r;
     }
 
     /** Texto da cópia: derivado SOMENTE da whitelist acima. @param list<array{rotulo:string,valor:string}> $linhas */

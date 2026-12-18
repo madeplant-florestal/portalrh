@@ -102,3 +102,10 @@ a migration **falha de propósito** (erro "Table ERRO_usuarios_notas_versao_vist
 `tests/sobre-sistema.spec.js` ignora **somente** (a) mensagens que citam `fonts.googleapis.com`/`fonts.gstatic.com` (Firefox: "downloadable font: download failed … source: https://fonts.gstatic.com/…"),
 (b) o texto exato "status of 429 (Too Many Requests)" do limitador da verificação manual e (c) cancelamento por navegação do favicon e do POST `/admin/novidades/marcar-lida`. Todo o resto falha o teste:
 erro JS, asset local, resposta ≥ 400 do mesmo host, requisição local abortada, CSP. Há teste com as fontes externas bloqueadas (a aplicação segue utilizável).
+
+## Relógios e fusos nas informações técnicas (2026-12-18.3)
+Segue a política temporal da Frente D (`DateHelper`): PHP em UTC, sessão do banco em `+00:00` (`Database::conn()`), apresentação em America/Campo_Grande por conversão explícita.
+`SistemaVersaoService::relogios()` (uma única consulta, só na aba técnica — nunca no rodapé) usa `SELECT UTC_TIMESTAMP(6), @@session.time_zone, @@system_time_zone`: o instante do banco é inequívoco
+(NÃO se usa `NOW()`, que depende da sessão, e `SYSTEM` nunca é tratado como UTC). Campos: fuso de apresentação (deslocamento calculado pelo `DateTimeZone`, não fixo), fuso interno do PHP, fuso da sessão do
+banco (valor real), data/hora local e UTC da aplicação e do banco, e a diferença banco − aplicação (ponto médio da consulta, para absorver a latência), com **atenção acima de 5 s** e "Indisponível" sem banco.
+Todas as demais datas do módulo (commit, detecção, tentativas, pendência) são ISO-8601 com offset explícito e passam por `DateHelper::formatLocal` (só convertem, nunca reinterpretam). Datas das notas são civis (sem conversão).

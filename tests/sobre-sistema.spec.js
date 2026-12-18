@@ -148,3 +148,33 @@ test('Aplicação utilizável com as fontes externas indisponíveis (bloqueadas)
 });
 
 test.afterAll(() => { if (ignoradas.length) console.log('Mensagens ignoradas (fontes externas):', [...new Set(ignoradas)].join(' | ')); });
+
+test('Informações técnicas: relógios em horário local e UTC, sem rolagem horizontal (desktop e mobile)', async ({ page }) => {
+  const erros = errosDeConsole(page);
+  const base = await getAppBase(page);
+  await login(page, base);
+  for (const [w, h] of [[1440, 900], [390, 844], [360, 800]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`${base}/admin/configuracoes/sobre?aba=tecnico`, { waitUntil: 'load' });
+    const secao = page.locator('[data-informacoes-tecnicas]');
+    for (const r of ['Fuso horário de apresentação', 'Fuso horário interno do PHP', 'Fuso horário da sessão do banco', 'Data/hora local da aplicação', 'Data/hora local do banco', 'Data/hora UTC da aplicação', 'Data/hora UTC do banco', 'Diferença entre os relógios']) {
+      await expect(secao.getByText(r, { exact: false }).first(), r).toBeVisible();
+    }
+    await expect(secao).toContainText('America/Campo_Grande (UTC−04:00)');
+    await expect(secao).toContainText(/Fuso horário interno do PHP\s*UTC/);
+    // horário local = UTC − 4 h (mesma data/hora, deslocamento calculado a partir do que a tela mostra)
+    const t = await secao.innerText();
+    const pega = (rot) => { const m = t.match(new RegExp(rot + '\\s*\\n?\\s*(\\d{2})/(\\d{2})/(\\d{4}) (\\d{2}):(\\d{2}):(\\d{2})')); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +m[6]) : null; };
+    const localApp = pega('Data/hora local da aplicação'), utcApp = pega('Data/hora UTC da aplicação');
+    const localBanco = pega('Data/hora local do banco'), utcBanco = pega('Data/hora UTC do banco');
+    expect(localApp).not.toBeNull();
+    expect(utcApp - localApp).toBe(4 * 3600 * 1000);
+    expect(utcBanco - localBanco).toBe(4 * 3600 * 1000);
+    expect(Math.abs(utcApp - utcBanco)).toBeLessThanOrEqual(5000);
+    const hs = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+    expect(hs, `${w}x${h}: rolagem horizontal`).toBe(false);
+    const dentro = await page.evaluate(() => [...document.querySelectorAll('[data-informacoes-tecnicas] dd')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1));
+    expect(dentro, `${w}x${h}: valores dentro da tela`).toBe(true);
+  }
+  expect(erros).toEqual([]);
+});

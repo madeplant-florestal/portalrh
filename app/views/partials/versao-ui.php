@@ -39,7 +39,7 @@ if (!function_exists('ui_data_hora')) {
             return 'Não disponível';
         }
         try {
-            return (new DateTimeImmutable($iso))->setTimezone(new DateTimeZone('America/Campo_Grande'))->format('d/m/Y \à\s H:i');
+            return DateHelper::formatLocal(new DateTimeImmutable($iso), 'd/m/Y \à\s H:i'); // ISO com offset explícito: só convertido
         } catch (\Throwable) {
             return 'Não disponível';
         }

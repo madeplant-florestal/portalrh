@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { credenciaisAdmin } = require('./support/credenciais-admin');
-const { esperadoComparativoAnoAnterior, nomeCabecalhoComparativo } = require('./support/pa-comparativo');
+const { calcularComparativo, esperadoComparativo, esperadoComparativoAnoAnterior, nomeCabecalhoComparativo } = require('./support/pa-comparativo');
 
 // People Analytics — Etapa C (2026-11): aba "Turnover e desligamentos" com tabelas consolidadas (empresa e setor),
 // linha de 3 cards e Entrevistas de Desligamento. Testa INTERAÇÃO e LAYOUT; os valores das tabelas são provados contra o
@@ -36,6 +36,63 @@ const painel = (page) => page.locator('#pa-painel-turnover');
 
 test.describe('People Analytics — aba Turnover consolidada', () => {
   test.skip(({ browserName, isMobile }) => browserName !== 'chromium' || isMobile, 'Interação validada no Chromium desktop (viewports desktop, tablet e celular no próprio teste).');
+
+  // Comparativos (cenário 24 da matriz do turnover histórico e demais): períodos e datas esperadas EXPLÍCITAS — o helper é conferido contra elas e a página
+  // contra as duas coisas, então um erro equivalente na aplicação e no helper não passa. `ano_anterior` e `anterior` são os valores de ?comparativo=.
+  const ROTULO_MODO = { ano_anterior: 'Mesmo período do ano anterior', anterior: 'Período imediatamente anterior' };
+  const comparativos = [
+    ['agosto/2026 × agosto/2025', 'periodo=mes&mes=8&ano=2026', 'ano_anterior', '01/08/2026 a 31/08/2026', '01/08/2025 a 31/08/2025'],
+    ['setembro/2026 × agosto/2026', 'periodo=mes&mes=9&ano=2026', 'anterior', '01/09/2026 a 30/09/2026', '01/08/2026 a 31/08/2026'],
+    ['janeiro/2026 × dezembro/2025 (virada de ano)', 'periodo=mes&mes=1&ano=2026', 'anterior', '01/01/2026 a 31/01/2026', '01/12/2025 a 31/12/2025'],
+    ['personalizado 05/03 a 14/03 — ano anterior', 'periodo=personalizado&data_inicio=2026-03-05&data_fim=2026-03-14', 'ano_anterior', '05/03/2026 a 14/03/2026', '05/03/2025 a 14/03/2025'],
+    ['personalizado 05/03 a 14/03 — imediatamente anterior', 'periodo=personalizado&data_inicio=2026-03-05&data_fim=2026-03-14', 'anterior', '05/03/2026 a 14/03/2026', '23/02/2026 a 04/03/2026'],
+    ['ano completo 2025 — ano anterior', 'periodo=ano_especifico&ano=2025', 'ano_anterior', '01/01/2025 a 31/12/2025', '01/01/2024 a 31/12/2024'],
+    ['ano completo 2025 — imediatamente anterior', 'periodo=ano_especifico&ano=2025', 'anterior', '01/01/2025 a 31/12/2025', '01/01/2024 a 31/12/2024'],
+    ['fevereiro/2024 (bissexto) — ano anterior (29/02 → 01/03, regra do PHP)', 'periodo=mes&mes=2&ano=2024', 'ano_anterior', '01/02/2024 a 29/02/2024', '01/02/2023 a 01/03/2023'],
+    ['fevereiro/2024 (bissexto) — imediatamente anterior', 'periodo=mes&mes=2&ano=2024', 'anterior', '01/02/2024 a 29/02/2024', '01/01/2024 a 31/01/2024'],
+    ['intervalo que atravessa 29/02 (15/02 a 10/03/2024)', 'periodo=personalizado&data_inicio=2024-02-15&data_fim=2024-03-10', 'ano_anterior', '15/02/2024 a 10/03/2024', '15/02/2023 a 10/03/2023'],
+    ['intervalo começando em 29/02 (29/02 a 10/03/2024)', 'periodo=personalizado&data_inicio=2024-02-29&data_fim=2024-03-10', 'ano_anterior', '29/02/2024 a 10/03/2024', '01/03/2023 a 10/03/2023'],
+    ['competência parcial (01/11 a 18/11/2026) — imediatamente anterior (18 dias)', 'periodo=personalizado&data_inicio=2026-11-01&data_fim=2026-11-18', 'anterior', '01/11/2026 a 18/11/2026', '14/10/2026 a 31/10/2026'],
+    ['competência parcial (01/11 a 18/11/2026) — ano anterior', 'periodo=personalizado&data_inicio=2026-11-01&data_fim=2026-11-18', 'ano_anterior', '01/11/2026 a 18/11/2026', '01/11/2025 a 18/11/2025'],
+    ['intervalo anterior atravessando a virada de ano (15/12/2025 a 15/01/2026)', 'periodo=personalizado&data_inicio=2025-12-15&data_fim=2026-01-15', 'anterior', '15/12/2025 a 15/01/2026', '13/11/2025 a 14/12/2025'],
+  ];
+
+  test('comparativos: datas esperadas explícitas nos dois modos (ano anterior e período imediatamente anterior)', async ({ page }) => {
+    const erros = errosDeConsole(page);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const appBase = await getAppBase(page);
+    await login(page, appBase);
+    for (const [nome, consulta, modo, periodo, comparado] of comparativos) {
+      // 1) o helper, calculando a partir do intervalo, bate com a data explícita (um helper errado reprova aqui)
+      expect(calcularComparativo(periodo.split(' a ')[0], periodo.split(' a ')[1], modo), `helper — ${nome}`).toBe(comparado);
+      await page.goto(`${appBase}/admin/dashboard?aba=turnover&comparativo=${modo}&${consulta}`, { waitUntil: 'domcontentloaded' });
+      // 2) a página mostra o período e o comparativo explícitos na linha de resumo dos filtros (sempre presente, com ou sem dados)
+      const resumo = (await page.locator('p', { hasText: 'comparando com' }).first().innerText()).replace(/\s+/g, ' ').trim();
+      expect(resumo, `resumo — ${nome}`).toContain(`${periodo} · comparando com ${ROTULO_MODO[modo]} (${comparado})`);
+      // 3) o helper aplicado ao período lido da página também concorda
+      expect(await esperadoComparativo(page, modo), `helper na página — ${nome}`).toBe(comparado);
+      // 4) cabeçalho "Comparativo" da tabela por setor (quando há dados no período): as duas datas exatas
+      const cabecalho = page.locator('[data-pa-tabela="setor"]').getByRole('columnheader', { name: nomeCabecalhoComparativo(comparado) });
+      if (await page.locator('[data-pa-tabela="setor"]').count() > 0) {
+        await expect(cabecalho, `cabeçalho — ${nome}`).toBeVisible();
+      }
+    }
+    expect(erros).toEqual([]);
+  });
+
+  test('comparativos: um comparativo propositalmente incorreto reprova a asserção', async ({ page }) => {
+    const appBase = await getAppBase(page);
+    await login(page, appBase);
+    await page.goto(`${appBase}/admin/dashboard?aba=turnover&comparativo=anterior&periodo=mes&mes=9&ano=2026`, { waitUntil: 'domcontentloaded' });
+    const tabela = page.locator('[data-pa-tabela="setor"]');
+    await expect(tabela.getByRole('columnheader', { name: nomeCabecalhoComparativo('01/08/2026 a 31/08/2026') })).toBeVisible();
+    // modo errado (ano anterior), uma data trocada e só a palavra NÃO podem passar
+    for (const errado of [calcularComparativo('01/09/2026', '30/09/2026', 'ano_anterior'), '01/08/2026 a 30/08/2026', '02/08/2026 a 31/08/2026']) {
+      await expect(tabela.getByRole('columnheader', { name: nomeCabecalhoComparativo(errado) })).toHaveCount(0);
+    }
+    await expect(tabela.getByRole('columnheader', { name: nomeCabecalhoComparativo(null) })).toHaveCount(0);
+    expect(await esperadoComparativo(page, 'ano_anterior')).not.toBe('01/08/2026 a 31/08/2026');
+  });
 
   test('cliques nas tabelas e nos cards filtram sem trocar de aba, com Gestor preservado', async ({ page }) => {
     const erros = errosDeConsole(page);

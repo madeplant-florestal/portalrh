@@ -31,6 +31,7 @@ $tabelas = [
 
 /** "arquivo::função" (ou "arquivo::*") => motivo. "(const)" = constante de classe cujo filtro é aplicado nos pontos de uso. */
 $excecoes = [
+    'services/BancoTalentosProcessoService.php::consultarVagas' => 'leitura OPERACIONAL de UMA vaga/lista de vagas elegíveis para o RH incluir um talento (revalida situação da solicitação); não é indicador nem leitura analítica',
     // --- sincronização, reconciliação e administração do espelho ---
     'services/MetadadosSyncService.php::originConflict' => 'sincronização do METADADOS: precisa ver TODOS os contratos para detectar mistura de origem',
     'repositories/ColaboradorMetadadosRepository.php::findByVinculo' => 'upsert do sincronizador, pela chave natural',

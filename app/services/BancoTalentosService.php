@@ -63,6 +63,7 @@ class BancoTalentosService
     public static function mascararCpf(string $cpf): string
     {
         $c = self::normalizarCpf($cpf);
+        // Máscara fixa: usada onde o CPF NUNCA deve aparecer completo (área do próprio candidato, e-mails). Telas do RH usam CpfApresentacao.
         return strlen($c) === 11 ? '***.***.***-' . substr($c, 9, 2) : '***';
     }
 

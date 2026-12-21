@@ -1,6 +1,9 @@
 <?php
 class ApiController
 {
+    /** Só para teste: corpo JSON no lugar de php://input. */
+    public static ?string $corpoParaTeste = null;
+
     public function checkCpf(): void
     {
         header('Content-Type: application/json');
@@ -11,8 +14,13 @@ class ApiController
             return;
         }
 
-        $input = json_decode(file_get_contents('php://input'), true);
+        $input = json_decode(self::$corpoParaTeste ?? (string)file_get_contents('php://input'), true);
+        $input = is_array($input) ? $input : [];
         $cpf = $input['cpf'] ?? '';
+        if (is_int($cpf)) { // número JSON perde zeros à esquerda: restaura (o cliente oficial envia texto)
+            $cpf = str_pad((string)$cpf, 11, '0', STR_PAD_LEFT);
+        }
+        $cpf = is_string($cpf) ? $cpf : '';
 
         // Remove formatação do CPF
         $cpf = preg_replace('/\D/', '', $cpf);
@@ -23,7 +31,10 @@ class ApiController
             return;
         }
 
-        $exists = Candidatura::cpfExists($cpf);
+        // Com vaga_id: duplicidade por CPF + vaga (a mesma pessoa pode concorrer a vagas diferentes). Sem vaga_id (clientes antigos): comportamento anterior.
+        $vagaId = (int)($input['vaga_id'] ?? 0);
+        // Sem vaga_id (cliente antigo/em cache): NÃO há mais checagem global — a pessoa pode concorrer a várias vagas; a barreira real é por vaga no envio.
+        $exists = $vagaId > 0 ? Candidatura::existeParaVaga($cpf, $vagaId) : false;
         echo json_encode(['exists' => $exists]);
     }
 }

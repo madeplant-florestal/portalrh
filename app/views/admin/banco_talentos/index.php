@@ -70,7 +70,7 @@ $ctl = 'rounded-ds-md border border-border bg-surface px-3 py-2 text-sm text-tex
         <?php foreach ($itens as $it): ?>
           <?php $sit = BancoTalentosService::situacao($it, $agora); ?>
           <tr class="border-b border-border align-top">
-            <th scope="row" class="px-3 py-2 text-left font-medium text-text-primary"><?= Security::e($it['nome']) ?><div class="text-xs font-normal text-text-secondary">CPF <?= Security::e(BancoTalentosService::mascararCpf((string)$it['cpf'])) ?></div></th>
+            <th scope="row" class="px-3 py-2 text-left font-medium text-text-primary"><?= Security::e($it['nome']) ?><div class="text-xs font-normal text-text-secondary">CPF <?= Security::e(CpfApresentacao::exibir((string)$it['cpf'])) ?></div></th>
             <td class="px-3 py-2 text-text-secondary"><?= Security::e((string)($it['cargos'] ?? '—')) ?></td>
             <td class="px-3 py-2 text-text-secondary"><?= Security::e($it['email']) ?><div class="text-xs"><?= Security::e($it['telefone']) ?></div></td>
             <td class="px-3 py-2"><?= $it['disponibilidade'] === 'disponivel' ? 'Disponível' : 'Indisponível' ?></td>
@@ -87,7 +87,7 @@ $ctl = 'rounded-ds-md border border-border bg-surface px-3 py-2 text-sm text-tex
         <?php $sit = BancoTalentosService::situacao($it, $agora); ?>
         <li class="rounded-ds-lg border border-border bg-surface p-4 shadow-resting">
           <p class="font-semibold text-text-primary"><?= Security::e($it['nome']) ?></p>
-          <p class="text-xs text-text-secondary">CPF <?= Security::e(BancoTalentosService::mascararCpf((string)$it['cpf'])) ?></p>
+          <p class="text-xs text-text-secondary">CPF <?= Security::e(CpfApresentacao::exibir((string)$it['cpf'])) ?></p>
           <?php if (!empty($it['cargos'])): ?><p class="mt-2 text-sm text-text-secondary"><?= Security::e($it['cargos']) ?></p><?php endif; ?>
           <p class="mt-2 text-sm"><span data-bt-situacao="<?= Security::e($sit['chave']) ?>"><?= Security::e($sit['rotulo']) ?></span> · <?= $it['disponibilidade'] === 'disponivel' ? 'Disponível' : 'Indisponível' ?></p>
           <a class="mt-3 inline-flex text-sm font-medium text-primary-700 hover:underline" href="<?= $base ?>/admin/banco-de-talentos/<?= (int)$it['id'] ?>">Ver cadastro</a>

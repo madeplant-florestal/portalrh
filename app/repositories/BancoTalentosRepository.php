@@ -302,22 +302,66 @@ class BancoTalentosRepository
         return [$where, $params];
     }
 
-    /** Coluna "Talentos disponíveis" do Kanban: ativos e disponíveis (nunca pendentes, inativos, retirados nem indisponíveis). */
-    public function paraKanban(int $limite): array
+    /**
+     * Coluna "Talentos disponíveis" do Kanban: ativos, disponíveis e DENTRO DA VALIDADE (nunca pendentes, inativos, retirados, indisponíveis
+     * nem vencidos). Com $vagaId (filtro do Kanban), quem já tem candidatura nessa vaga fica de fora. O CPF só serve de junção — nunca é devolvido.
+     * @return array<int,array<string,mixed>> inclui cargo_atribuido_id (se a migration 2026-12-21 existir) e em_vagas (candidaturas da pessoa)
+     */
+    public function paraKanban(int $limite, ?int $vagaId = null, string $q = '', bool $podeCpf = false, int $offset = 0): array
     {
+        [$where, $params] = $this->condicaoKanban($vagaId, $q, $podeCpf);
+        $atribuido = BancoTalentosProcessoService::disponivel() ? 'c.cargo_atribuido_id' : 'NULL';
         $st = $this->pdo->prepare(
-            'SELECT c.id, c.nome, c.created_at, c.expira_em,
+            'SELECT c.id, c.nome, c.created_at, c.expira_em, ' . $atribuido . ' AS cargo_atribuido_id,
+                    (SELECT COUNT(*) FROM candidaturas k WHERE CONVERT(k.cpf USING utf8mb4) COLLATE utf8mb4_general_ci = CONVERT(c.cpf USING utf8mb4) COLLATE utf8mb4_general_ci) AS em_vagas,
                     ' . $this->sqlInteresses() . ' AS cargos
              FROM banco_talentos_cadastros c
-             WHERE c.status = \'ativo\' AND c.disponibilidade = \'disponivel\' ORDER BY c.created_at DESC, c.id DESC LIMIT ' . (int)$limite
+             WHERE ' . $where . ' ORDER BY c.created_at DESC, c.id DESC LIMIT ' . (int)$limite . ' OFFSET ' . max(0, (int)$offset)
         );
-        $st->execute();
+        $st->execute($params);
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function totalKanban(): int
+    public function totalKanban(?int $vagaId = null, string $q = '', bool $podeCpf = false): int
     {
-        return (int)$this->pdo->query("SELECT COUNT(*) FROM banco_talentos_cadastros WHERE status = 'ativo' AND disponibilidade = 'disponivel'")->fetchColumn();
+        [$where, $params] = $this->condicaoKanban($vagaId, $q, $podeCpf);
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM banco_talentos_cadastros c WHERE ' . $where);
+        $st->execute($params);
+        return (int)$st->fetchColumn();
+    }
+
+    /** @return array{0:string,1:array} */
+    private function condicaoKanban(?int $vagaId, string $q = '', bool $podeCpf = false): array
+    {
+        $where = "c.status = 'ativo' AND c.disponibilidade = 'disponivel' AND c.expira_em >= UTC_TIMESTAMP()";
+        $params = [];
+        if ($vagaId !== null && $vagaId > 0) {
+            $where .= ' AND NOT EXISTS (SELECT 1 FROM candidaturas k WHERE CONVERT(k.cpf USING utf8mb4) COLLATE utf8mb4_general_ci = CONVERT(c.cpf USING utf8mb4) COLLATE utf8mb4_general_ci AND k.vaga_id = ?)';
+            $params[] = $vagaId;
+        }
+        $q = trim($q);
+        if ($q !== '') {
+            $digitos = preg_replace('/\D/', '', $q) ?? '';
+            if ($podeCpf && strlen($digitos) === 11) {
+                $where .= ' AND c.cpf = ?'; // CPF: busca EXATA, só para quem pode vê-lo (Admin/RH); com ou sem pontuação
+                $params[] = $digitos;
+            } else {
+                $like = '%' . addcslashes($q, '\\%_') . '%';
+                $sub = "EXISTS (SELECT 1 FROM banco_talentos_cargos_interesse ci JOIN cargos cg ON cg.id = ci.cargo_id WHERE ci.cadastro_id = c.id AND (cg.nome LIKE ? OR cg.descricao_oficial LIKE ?))";
+                $extra = [$like, $like];
+                if (BancoTalentosFuncaoRepository::disponivel()) {
+                    $sub .= " OR EXISTS (SELECT 1 FROM banco_talentos_interesses i JOIN banco_talentos_funcoes f ON f.id = i.funcao_id WHERE i.cadastro_id = c.id AND f.nome LIKE ?)";
+                    $extra[] = $like;
+                }
+                if (BancoTalentosProcessoService::disponivel()) {
+                    $sub .= " OR EXISTS (SELECT 1 FROM cargos ca WHERE ca.id = c.cargo_atribuido_id AND ca.nome LIKE ?)";
+                    $extra[] = $like;
+                }
+                $where .= ' AND (c.nome LIKE ? OR ' . $sub . ')';
+                $params = array_merge($params, [$like], $extra);
+            }
+        }
+        return [$where, $params];
     }
 
     /**

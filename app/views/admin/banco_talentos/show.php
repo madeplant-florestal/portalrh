@@ -8,6 +8,7 @@ $rotuloEvento = [
     'inativado_rh' => 'Inativado pelo RH', 'nota_rh' => 'Anotação do RH', 'acesso_solicitado' => 'Link de acesso solicitado', 'nova_tentativa_cpf' => 'Nova inscrição com o mesmo CPF',
     'funcoes_interesse' => 'Funções de interesse', 'reativado_rh' => 'Reativado pelo RH', 'pendente_substituido' => 'Inscrição pendente refeita (dados não confirmados substituídos)',
     'troca_email_solicitada' => 'Troca de e-mail solicitada (aguardando confirmação)', 'email_alterado' => 'E-mail alterado (confirmado no novo endereço)',
+    'cargo_atribuido' => 'Cargo atribuído', 'processo_seletivo' => 'Processo seletivo (Kanban)',
     'email_aceito_smtp' => 'E-mail aceito pelo SMTP (entrega não confirmada)', 'email_falhou' => 'E-mail não enviado',
 ];
 $rotuloAcao = ['concedido' => 'Concedido', 'renovado' => 'Renovado', 'retirado' => 'Retirado'];
@@ -22,9 +23,11 @@ $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
     <section class="<?= $card ?> lg:col-span-2">
       <h2 class="text-ds-h3 font-bold text-text-primary">Dados</h2>
       <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt class="text-text-secondary">CPF</dt><dd class="font-semibold"><?= Security::e(BancoTalentosService::mascararCpf((string)$c['cpf'])) ?></dd></div>
+        <div><dt class="text-text-secondary">CPF</dt><dd class="font-semibold"><span data-bt-cpf="1"><?= Security::e(CpfApresentacao::exibir((string)$c['cpf'])) ?></span>
+          <?php if (CpfApresentacao::podeVerCompleto()): ?><button type="button" class="ml-2 rounded-ds-md border border-border px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-surface-secondary" data-copiar-texto="[data-bt-cpf]" aria-label="Copiar CPF">Copiar</button><?php endif; ?></dd></div>
         <div><dt class="text-text-secondary">E-mail</dt><dd class="font-semibold"><?= Security::e($c['email']) ?></dd></div>
         <div><dt class="text-text-secondary">Telefone</dt><dd class="font-semibold"><?= Security::e($c['telefone']) ?></dd></div>
+        <?php if (!empty($c['cargo_atribuido_nome'])): ?><div><dt class="text-text-secondary">Cargo atribuído pelo RH</dt><dd class="font-semibold" data-bt-cargo-atribuido="1"><?= Security::e($c['cargo_atribuido_nome']) ?></dd></div><?php endif; ?>
         <div><dt class="text-text-secondary">Cadastrado em</dt><dd class="font-semibold"><?= Security::e($fmt($c['created_at'])) ?></dd></div>
         <?php if (!empty($funcoes)): ?><div class="sm:col-span-2" data-bt-funcoes-candidato="1"><dt class="text-text-secondary">Funções de interesse</dt>
           <dd class="mt-1 flex flex-wrap gap-2"><?php foreach ($funcoes as $fn): ?><span class="rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800"><?= Security::e($fn['nome']) ?><span class="font-normal text-text-secondary"><?= $fn['origem'] === 'migracao' ? ' (derivada de cargo)' : '' ?><?= !$fn['ativo'] ? ' (inativa)' : '' ?></span></span><?php endforeach; ?></dd></div><?php endif; ?>
@@ -50,6 +53,8 @@ $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
       </dl>
     </section>
   </div>
+
+  <?php if ($podeGerenciar && !empty($processo)) { require __DIR__ . '/_processo.php'; } ?>
 
   <?php if ($podeGerenciar): ?>
   <section class="<?= $card ?>" data-bt-intervencoes="1">
@@ -115,3 +120,4 @@ $card = 'rounded-ds-lg border border-border bg-surface p-5 shadow-resting';
     </section>
   </div>
 </div>
+<script src="<?= Security::e($base) ?>/assets/bt-processo.js?v=<?= urlencode(Config::assetVersion('assets/bt-processo.js')) ?>" defer></script>

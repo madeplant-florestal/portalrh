@@ -102,9 +102,9 @@
           CPF
           <span class="ml-1 cursor-help text-text-muted" title="Precisamos do seu CPF para evitar candidaturas duplicadas e garantir a integridade do processo seletivo">ℹ️</span>
         </label>
-        <input type="text" name="cpf" id="cpf" maxlength="14" required data-cpf-input="1" placeholder="000.000.000-00"
+        <input type="text" name="cpf" id="cpf" maxlength="14" required data-cpf-input="1" data-vaga-id="<?= (int)$vaga['id'] ?>" placeholder="000.000.000-00"
                class="mt-1.5 h-11 w-full rounded-ds-md border border-border bg-surface px-3 text-[14px] text-text-primary focus:border-focus focus:outline-none focus:ring-2 focus:ring-primary-100" />
-        <div id="cpf-error" data-cpf-error="exists" class="mt-1 hidden text-sm text-danger">Você já possui uma candidatura ativa. Aguarde o resultado antes de se candidatar novamente.</div>
+        <div id="cpf-error" data-cpf-error="exists" class="mt-1 hidden text-sm text-danger">Você já se candidatou a esta vaga. Acompanhe o resultado ou candidate-se a outra vaga.</div>
         <div id="cpf-invalid" data-cpf-error="invalid" class="mt-1 hidden text-sm text-danger">CPF inválido. Verifique os dígitos.</div>
       </div>
       <div>

@@ -71,9 +71,9 @@ class HomeController extends Controller
             echo 'CPF inválido (formato ou dígitos verificadores).';
             return;
         }
-        if (Candidatura::cpfExists($cpf)) {
+        if (Candidatura::existeParaVaga($cpf, (int)$id)) {
             http_response_code(422);
-            echo 'Você já possui uma candidatura ativa. Aguarde o resultado antes de se candidatar novamente.';
+            echo 'Você já se candidatou a esta vaga. Acompanhe o resultado ou candidate-se a outra vaga.';
             return;
         }
         // Upload seguro
@@ -85,17 +85,28 @@ class HomeController extends Controller
             return;
         }
         // Persistência
-        $cid = Candidatura::create([
-            'vaga_id' => (int)$id,
-            'nome' => $nome,
-            'email' => $email,
-            'telefone' => $telefone,
-            'cpf' => $cpf,
-            'cargo_pretendido' => $cargo,
-            'experiencia' => $exp,
-            'pdf_path' => $pdfName,
-            'status' => 'novo',
-        ]);
+        try {
+            $cid = Candidatura::create([
+                'vaga_id' => (int)$id,
+                'nome' => $nome,
+                'email' => $email,
+                'telefone' => $telefone,
+                'cpf' => $cpf,
+                'cargo_pretendido' => $cargo,
+                'experiencia' => $exp,
+                'pdf_path' => $pdfName,
+                'status' => 'novo',
+            ]);
+        } catch (PDOException $e) {
+            // Corrida entre a checagem acima e o INSERT: o UNIQUE (vaga + CPF) é a barreira final contra duas candidaturas na mesma vaga.
+            @unlink(STORAGE_PATH . DIRECTORY_SEPARATOR . 'resumes' . DIRECTORY_SEPARATOR . basename((string)$pdfName));
+            if ((string)$e->getCode() === '23000') {
+                http_response_code(422);
+                echo 'Você já se candidatou a esta vaga. Acompanhe o resultado ou candidate-se a outra vaga.';
+                return;
+            }
+            throw $e;
+        }
 
         // Notificação RH: responsabilidade exclusiva do evento recrutamento.candidatura.criada,
         // entregue via webhook (n8n monta e envia o e-mail institucional) — nunca via mail() nativo

@@ -477,9 +477,11 @@ try {
         return $h;
     };
     $htmlLista = $renderAdmin(fn() => (new AdminBancoTalentosController())->index(), ['q' => 'ZZBT']);
-    $check(str_contains($htmlLista, 'data-bt-admin-lista') && str_contains($htmlLista, 'ZZBT Candidato Atualizado') && !str_contains($htmlLista, $cpfA) && !str_contains($htmlLista, $mascara($cpfA)) && str_contains($htmlLista, BancoTalentosService::mascararCpf($cpfA)), '(F) listagem do RH: pesquisa por nome, CPF SEMPRE mascarado');
+    $check(str_contains($htmlLista, 'data-bt-admin-lista') && str_contains($htmlLista, 'ZZBT Candidato Atualizado') && !str_contains($htmlLista, $cpfA) && str_contains($htmlLista, $mascara($cpfA)), '(F) listagem do RH (Admin): pesquisa por nome, CPF completo FORMATADO (nunca só dígitos)');
     $porCpf = $renderAdmin(fn() => (new AdminBancoTalentosController())->index(), ['q' => $mascara($cpfA)]);
-    $check(str_contains($porCpf, 'ZZBT Candidato Atualizado') && !str_contains($porCpf, $cpfA), '(F) a busca aceita o CPF completo (com máscara) e não o devolve na tela');
+    $check(str_contains($porCpf, 'ZZBT Candidato Atualizado') && !str_contains($porCpf, $cpfA), '(F) a busca aceita o CPF completo (com máscara) e o exibe só formatado');
+    $porCpfLimpo = $renderAdmin(fn() => (new AdminBancoTalentosController())->index(), ['q' => $cpfA]);
+    $check(str_contains($porCpfLimpo, 'ZZBT Candidato Atualizado'), '(F) a busca também aceita o CPF só com dígitos');
     $porCargo = $renderAdmin(fn() => (new AdminBancoTalentosController())->index(), ['cargo_id' => (string)$ids[3], 'q' => 'ZZBT']);
     $outroCargo = $renderAdmin(fn() => (new AdminBancoTalentosController())->index(), ['cargo_id' => (string)$ids[0], 'q' => 'ZZBT Candidato Atualizado']);
     $check(str_contains($porCargo, 'ZZBT Candidato Atualizado') && str_contains($outroCargo, '0 cadastro(s) encontrado(s)'), '(F) filtro por cargo de interesse');
@@ -580,7 +582,7 @@ try {
     preg_match('/data-talentos-column="1".*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>/s', $kanban, $colunaHtml);
     $check(!str_contains($colunaHtml[0] ?? '', 'data-kanban-card') && !str_contains($colunaHtml[0] ?? '', 'data-stage-id') && str_contains($colunaHtml[0] ?? '', 'Não são candidaturas'), '(G) a coluna não aceita nem origina arrastes (sem data-kanban-*/stage) e deixa claro que não são candidaturas');
     $comVaga = $renderAdmin(fn() => (new AdminPipelineController())->index(), ['vaga_id' => (string)$vagaId]);
-    $check(!str_contains($comVaga, 'data-talentos-column') && !str_contains($comVaga, 'ZZBT Candidato Atualizado'), '(G) com filtro por vaga a coluna NÃO aparece');
+    $check(str_contains($comVaga, 'data-talentos-column') && str_contains($comVaga, 'ZZBT Candidato Atualizado'), '(G) com filtro por vaga a coluna continua (talento sem candidatura nessa vaga)');
     $service->definirDisponibilidade($idA, 'indisponivel');
     $kanban2 = $renderAdmin(fn() => (new AdminPipelineController())->index());
     $check(!str_contains($kanban2, 'ZZBT Candidato Atualizado'), '(G) indisponível sai da coluna do Kanban');

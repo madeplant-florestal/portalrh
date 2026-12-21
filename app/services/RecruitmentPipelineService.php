@@ -104,76 +104,7 @@ class RecruitmentPipelineService
                 }
             }
 
-            if ($metadata !== []) {
-                Candidatura::upsertStageMetadata($candidateId, $metadata, $pdo);
-            }
-
-            $stmt = $pdo->prepare('UPDATE candidaturas SET stage_id = ? WHERE id = ?');
-            $stmt->execute([$newStageId, $candidateId]);
-
-            $stmt = $pdo->prepare(
-                'INSERT INTO pipeline_movements (candidatura_id, stage_anterior_id, stage_novo_id, usuario_id)
-                 VALUES (?, ?, ?, ?)'
-            );
-            $stmt->execute([$candidateId, $oldStageId > 0 ? $oldStageId : null, $newStageId, $userId]);
-            $movementId = (int)$pdo->lastInsertId();
-
-            $oldStageName = (string)($candidate['stage_nome'] ?? 'Desconhecido');
-            $oldStageSlug = $candidate['stage_slug'] ?? null;
-
-            if ($this->isAdmissionStageName($newStageName) && (int)($candidate['indicacao_colaborador'] ?? 0) === 1) {
-                $stmt = $pdo->prepare(
-                    'UPDATE candidaturas
-                     SET indicacao_data_contratacao = COALESCE(indicacao_data_contratacao, NOW()),
-                         indicacao_data_fim_experiencia = COALESCE(indicacao_data_fim_experiencia, DATE_ADD(?, INTERVAL 90 DAY))
-                     WHERE id = ?'
-                );
-                $stmt->execute([DateHelper::hojeOperacionalSql(), $candidateId]);
-            }
-
-            $observacoesTrimmed = trim((string)$observacoes);
-            $historicoNota = $observacoesTrimmed !== '' ? $observacoesTrimmed : 'Mudança de etapa via Pipeline';
-            if ($newStageSlug === 'reprovado' && $observacoesTrimmed !== '') {
-                // 'observacoes' é reaproveitado como motivo interno da reprovação nesta transição
-                // específica — nunca sai no payload do webhook (ver RecruitmentEventDispatcher).
-                $historicoNota = 'Motivo da reprovação: ' . $observacoesTrimmed;
-            }
-
-            $stmt = $pdo->prepare(
-                'INSERT INTO candidatura_historico (candidatura_id, status_anterior, status_novo, observacoes, usuario_id)
-                 VALUES (?, ?, ?, ?, ?)'
-            );
-            $stmt->execute([$candidateId, $oldStageName, $newStageName, $historicoNota, $userId]);
-
-            if ($observacoesTrimmed !== '') {
-                // Atualiza o "retrato atual" de observações da candidatura (mesma convenção já usada em
-                // updateStatusNotes()). O texto anterior não se perde: cada transição fica preservada
-                // integralmente em candidatura_historico.observacoes, consultável via getHistorico().
-                $stmt = $pdo->prepare('UPDATE candidaturas SET observacoes = ? WHERE id = ?');
-                $stmt->execute([$observacoesTrimmed, $candidateId]);
-            }
-
-            $updatedCandidate = Candidatura::find($candidateId) ?? $candidate;
-            $actor = $userId ? User::findById((int)$userId) : null;
-            $queuedEventId = $this->dispatcher->dispatchCandidateStageChanged([
-                'candidate' => $updatedCandidate,
-                'movement_id' => $movementId,
-                'stage_from' => $oldStageId > 0 ? [
-                    'id' => $oldStageId,
-                    'slug' => $oldStageSlug,
-                    'name' => $oldStageName,
-                ] : null,
-                'stage_to' => [
-                    'id' => $newStageId,
-                    'slug' => $newStageSlug,
-                    'name' => $newStageName,
-                ],
-                'actor' => [
-                    'id' => $userId,
-                    'name' => $actor?->nome ?? 'Sistema',
-                ],
-                'occurred_at' => (new DateTimeImmutable())->format(DATE_ATOM),
-            ], $pdo, false);
+            $queuedEventId = $this->aplicarMovimentacao($pdo, $candidateId, $candidate, $oldStageId, $newStageId, $newStageSlug, $newStageName, $metadata, $userId);
 
             $pdo->commit();
         } catch (Throwable $e) {
@@ -201,6 +132,145 @@ class RecruitmentPipelineService
         }
 
         return ['ok' => true];
+    }
+
+    /**
+     * Escritas da movimentação (metadados, etapa, movimento, histórico, evento persistido) — SEM transação própria: roda dentro da transação
+     * de quem chama (moveCandidateToStage ou moverEmTransacaoExterna). Nenhum efeito externo aqui: o evento só é ENFILEIRADO (linha em
+     * webhook_events); a entrega fica para depois do commit.
+     * @return int|null id do evento enfileirado
+     */
+    private function aplicarMovimentacao(PDO $pdo, int $candidateId, array $candidate, int $oldStageId, int $newStageId, string $newStageSlug, string $newStageName, array $metadata, ?int $userId): ?int
+    {
+        $observacoes = $metadata['observacoes'] ?? null;
+        if ($metadata !== []) {
+            Candidatura::upsertStageMetadata($candidateId, $metadata, $pdo);
+        }
+
+        $stmt = $pdo->prepare('UPDATE candidaturas SET stage_id = ? WHERE id = ?');
+        $stmt->execute([$newStageId, $candidateId]);
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO pipeline_movements (candidatura_id, stage_anterior_id, stage_novo_id, usuario_id)
+             VALUES (?, ?, ?, ?)'
+        );
+        $stmt->execute([$candidateId, $oldStageId > 0 ? $oldStageId : null, $newStageId, $userId]);
+        $movementId = (int)$pdo->lastInsertId();
+
+        $oldStageName = (string)($candidate['stage_nome'] ?? 'Desconhecido');
+        $oldStageSlug = $candidate['stage_slug'] ?? null;
+
+        if ($this->isAdmissionStageName($newStageName) && (int)($candidate['indicacao_colaborador'] ?? 0) === 1) {
+            $stmt = $pdo->prepare(
+                'UPDATE candidaturas
+                 SET indicacao_data_contratacao = COALESCE(indicacao_data_contratacao, NOW()),
+                     indicacao_data_fim_experiencia = COALESCE(indicacao_data_fim_experiencia, DATE_ADD(?, INTERVAL 90 DAY))
+                 WHERE id = ?'
+            );
+            $stmt->execute([DateHelper::hojeOperacionalSql(), $candidateId]);
+        }
+
+        $observacoesTrimmed = trim((string)$observacoes);
+        $historicoNota = $observacoesTrimmed !== '' ? $observacoesTrimmed : 'Mudança de etapa via Pipeline';
+        if ($newStageSlug === 'reprovado' && $observacoesTrimmed !== '') {
+            // 'observacoes' é reaproveitado como motivo interno da reprovação nesta transição
+            // específica — nunca sai no payload do webhook (ver RecruitmentEventDispatcher).
+            $historicoNota = 'Motivo da reprovação: ' . $observacoesTrimmed;
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO candidatura_historico (candidatura_id, status_anterior, status_novo, observacoes, usuario_id)
+             VALUES (?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([$candidateId, $oldStageName, $newStageName, $historicoNota, $userId]);
+
+        if ($observacoesTrimmed !== '') {
+            // Atualiza o "retrato atual" de observações da candidatura (mesma convenção já usada em
+            // updateStatusNotes()). O texto anterior não se perde: cada transição fica preservada
+            // integralmente em candidatura_historico.observacoes, consultável via getHistorico().
+            $stmt = $pdo->prepare('UPDATE candidaturas SET observacoes = ? WHERE id = ?');
+            $stmt->execute([$observacoesTrimmed, $candidateId]);
+        }
+
+        $updatedCandidate = Candidatura::find($candidateId) ?? $candidate;
+        $actor = $userId ? User::findById((int)$userId) : null;
+        $queuedEventId = $this->dispatcher->dispatchCandidateStageChanged([
+            'candidate' => $updatedCandidate,
+            'movement_id' => $movementId,
+            'stage_from' => $oldStageId > 0 ? [
+                'id' => $oldStageId,
+                'slug' => $oldStageSlug,
+                'name' => $oldStageName,
+            ] : null,
+            'stage_to' => [
+                'id' => $newStageId,
+                'slug' => $newStageSlug,
+                'name' => $newStageName,
+            ],
+            'actor' => [
+                'id' => $userId,
+                'name' => $actor?->nome ?? 'Sistema',
+            ],
+            'occurred_at' => (new DateTimeImmutable())->format(DATE_ATOM),
+        ], $pdo, false);
+
+        return $queuedEventId;
+    }
+
+    /**
+     * Movimenta (ou posiciona pela primeira vez, etapa anterior nula) DENTRO de uma transação já aberta por quem chama: sem begin/commit/rollback
+     * aqui e sem entrega de evento. Quem chama faz o commit e, SÓ DEPOIS, chama entregarEventoEnfileirado().
+     * Pré-condição: os ensure* (DDL) já rodaram antes do begin (Candidatura::find / construtor).
+     * @return array{ok:bool,error?:string,message?:string,missing_fields?:string[],queued_event_id?:?int,noop?:bool}
+     */
+    public function moverEmTransacaoExterna(PDO $pdo, int $candidateId, int $newStageId, ?int $userId, array $metadata): array
+    {
+        if (!$pdo->inTransaction()) {
+            throw new LogicException('moverEmTransacaoExterna exige transação aberta.');
+        }
+        $lock = $pdo->prepare('SELECT stage_id FROM candidaturas WHERE id = ? FOR UPDATE');
+        $lock->execute([$candidateId]);
+        $row = $lock->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return ['ok' => false, 'error' => 'not_found', 'message' => 'Candidatura não encontrada.'];
+        }
+        $oldStageId = $row['stage_id'] !== null ? (int)$row['stage_id'] : 0;
+        $stmt = $pdo->prepare('SELECT id, nome, slug FROM pipeline_stages WHERE id = ?');
+        $stmt->execute([$newStageId]);
+        $stage = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$stage) {
+            return ['ok' => false, 'error' => 'not_found', 'message' => 'Etapa de destino não encontrada.'];
+        }
+        if ($oldStageId === $newStageId) {
+            return ['ok' => true, 'noop' => true, 'queued_event_id' => null];
+        }
+        $faltam = RecruitmentStageMetadataValidator::missingFields((string)$stage['slug'], $metadata, $metadata['observacoes'] ?? null);
+        if ($faltam !== []) {
+            return ['ok' => false, 'error' => 'validation', 'missing_fields' => $faltam, 'message' => RecruitmentStageMetadataValidator::buildMessage($faltam)];
+        }
+        $candidate = Candidatura::find($candidateId); // mesma conexão: enxerga a candidatura criada nesta transação
+        if (!$candidate) {
+            return ['ok' => false, 'error' => 'not_found', 'message' => 'Candidatura não encontrada.'];
+        }
+        $evento = $this->aplicarMovimentacao($pdo, $candidateId, $candidate, $oldStageId, $newStageId, (string)$stage['slug'], (string)$stage['nome'], $metadata, $userId);
+        return ['ok' => true, 'queued_event_id' => $evento];
+    }
+
+    /** Entrega o evento enfileirado. Chamar SOMENTE após o commit; falha de entrega não desfaz nada (fica registrada/reprocessável). */
+    public function entregarEventoEnfileirado(?int $eventId, int $candidateId): void
+    {
+        if (($eventId ?? 0) <= 0) {
+            return;
+        }
+        try {
+            $this->dispatcher->deliverQueuedEvent((int)$eventId);
+        } catch (Throwable $e) {
+            Logger::warning('Evento de recrutamento enfileirado, mas a entrega imediata falhou.', [
+                'webhook_event_id' => $eventId,
+                'candidate_id' => $candidateId,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function isAdmissionStageName(string $value): bool

@@ -23,7 +23,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
   <div class="grid gap-6 md:grid-cols-2">
       <div>
           <?php if (!empty($c['cpf'])): ?>
-            <p class="text-text-secondary"><strong>CPF:</strong> <?= substr($c['cpf'], 0, 3) . '.' . substr($c['cpf'], 3, 3) . '.' . substr($c['cpf'], 6, 3) . '-' . substr($c['cpf'], 9, 2) ?></p>
+            <p class="text-text-secondary"><strong>CPF:</strong> <span data-cpf-completo="1"><?= Security::e(CpfApresentacao::exibir((string)$c['cpf'])) ?></span></p>
           <?php endif; ?>
           <p class="mt-2"><strong>Cargo pretendido:</strong> <?= Security::e($c['cargo_pretendido'] ?? $c['vaga_titulo'] ?? '') ?></p>
           <p class="mt-2"><strong>E-mail:</strong> <?= Security::e($c['email']) ?></p>

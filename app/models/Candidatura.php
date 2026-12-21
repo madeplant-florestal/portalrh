@@ -392,9 +392,9 @@ class Candidatura
             if (!$exists) {
                 // Para migrações em bancos já existentes, adiciona como NULL para evitar falhas
                 $db->exec('ALTER TABLE candidaturas ADD COLUMN cpf VARCHAR(11) NULL');
-                // Opcional: tentar criar índice único se possível
+                // Regra vigente: uma candidatura por CPF E VAGA (nunca unicidade global de CPF) + índice de busca por CPF
                 try {
-                    $db->exec('ALTER TABLE candidaturas ADD UNIQUE INDEX uq_candidaturas_cpf (cpf)');
+                    $db->exec('ALTER TABLE candidaturas ADD UNIQUE INDEX uq_candidaturas_vaga_cpf (vaga_id, cpf), ADD INDEX idx_candidaturas_cpf (cpf)');
                 } catch (\Throwable $e2) { /* ignora se já existir ou se houver duplicatas */ }
             }
         } catch (\Throwable $e) {
@@ -452,14 +452,45 @@ class Candidatura
         return $m[$code]['text'] ?? '#111111';
     }
 
-    public static function cpfExists(string $cpf): bool
+    /** A pessoa (CPF) já tem candidatura NESTA vaga? Regra vigente: uma candidatura por CPF e vaga (vagas diferentes são permitidas). */
+    public static function existeParaVaga(string $cpf, int $vagaId): bool
     {
+        if (preg_match('/^\d{11}$/', $cpf) !== 1 || $vagaId <= 0) {
+            return false; // CPF ausente/vazio/fora do padrão não casa com nada (nem com legado inválido)
+        }
         self::ensureCpfColumn();
-        $sql = 'SELECT COUNT(*) as count FROM candidaturas WHERE cpf = ? LIMIT 1';
-        $stmt = Database::conn()->prepare($sql);
-        $stmt->execute([$cpf]);
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-        return (int)($result['count'] ?? 0) > 0;
+        $stmt = Database::conn()->prepare('SELECT COUNT(*) FROM candidaturas WHERE cpf = ? AND vaga_id = ?');
+        $stmt->execute([$cpf, $vagaId]);
+        return (int)$stmt->fetchColumn() > 0;
+    }
+
+    /** Id da candidatura da pessoa (CPF) numa vaga, ou null. */
+    public static function idPorCpfVaga(string $cpf, int $vagaId): ?int
+    {
+        if (preg_match('/^\d{11}$/', $cpf) !== 1 || $vagaId <= 0) {
+            return null;
+        }
+        $stmt = Database::conn()->prepare('SELECT id FROM candidaturas WHERE cpf = ? AND vaga_id = ? LIMIT 1');
+        $stmt->execute([$cpf, $vagaId]);
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int)$id;
+    }
+
+    /**
+     * Candidatura criada pelo RH a partir do Banco de Talentos. Sem etapa (stage_id NULL): quem a posiciona é o
+     * RecruitmentPipelineService (movimento com etapa anterior nula, histórico e metadados). Dados vêm do cadastro do talento.
+     * Lança PDOException (1062) se o CPF já tiver candidatura nesta vaga — o chamador trata.
+     */
+    public static function criarDoBancoDeTalentos(array $d): int
+    {
+        self::ensureStageColumn();
+        self::ensureIndicacaoColumns();
+        $stmt = Database::conn()->prepare(
+            'INSERT INTO candidaturas (vaga_id, nome, email, telefone, cpf, cargo_pretendido, experiencia, pdf_path, status, banco_talentos_id, stage_id)
+             VALUES (?,?,?,?,?,?,?,?,?,?,NULL)'
+        );
+        $stmt->execute([(int)$d['vaga_id'], $d['nome'], $d['email'], $d['telefone'], $d['cpf'], $d['cargo_pretendido'], $d['experiencia'], $d['pdf_path'], 'novo', (int)$d['banco_talentos_id']]);
+        return (int)Database::conn()->lastInsertId();
     }
 
     public static function updateIndicacaoColaborador(int $id, bool $indicado, ?string $colaboradorNome = null): bool

@@ -253,7 +253,7 @@
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
         },
-        body: JSON.stringify({ cpf: cpfDigits }),
+        body: JSON.stringify({ cpf: cpfDigits, vaga_id: Number(cpfInput.dataset.vagaId || 0) || undefined }),
       });
 
       if (!res.ok) {

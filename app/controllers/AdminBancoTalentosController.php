@@ -5,8 +5,8 @@
  *
  * Autorização: papel admin/RH (como o Kanban de candidatos; viewer/gestor são INCOMPATÍVEIS na política central) + permissão explícita
  * `banco_talentos.visualizar` (leitura, currículo) / `banco_talentos.gerenciar` (intervenções). Admin e RH usam o bypass central de
- * Authorization — nenhuma permissão é concedida automaticamente a ninguém. Dado pessoal é nominal: CPF sempre mascarado na tela
- * (a busca aceita o CPF completo); download de currículo só por esta rota autorizada e auditado. Nenhuma exclusão física.
+ * Authorization — nenhuma permissão é concedida automaticamente a ninguém. Dado pessoal é nominal: CPF completo só para Admin/RH
+ * (CpfApresentacao; esta área já é só deles) e a busca aceita o CPF com ou sem pontuação; download de currículo só por esta rota autorizada e auditado. Nenhuma exclusão física.
  */
 class AdminBancoTalentosController extends Controller
 {
@@ -61,12 +61,18 @@ class AdminBancoTalentosController extends Controller
             echo 'Cadastro não encontrado';
             return;
         }
+        if (!empty($c['cargo_atribuido_id'])) {
+            $st = $repo->pdo()->prepare('SELECT nome FROM cargos WHERE id = ?');
+            $st->execute([(int)$c['cargo_atribuido_id']]);
+            $c['cargo_atribuido_nome'] = $st->fetchColumn() ?: null;
+        }
         $this->view->render('admin/banco_talentos/show', [
             'funcoes' => BancoTalentosFuncaoRepository::disponivel() ? (new BancoTalentosFuncaoRepository())->interessesDoCadastro((int)$c['id']) : [],
             'c' => $c, 'cargos' => $repo->cargosDoCadastro((int)$c['id']), 'consentimentos' => $repo->consentimentos((int)$c['id']),
             'historico' => $repo->historico((int)$c['id']), 'avisos' => $repo->avisos((int)$c['id']),
             'situacao' => BancoTalentosService::situacao($c), 'csrf' => Security::csrfToken(),
             'podeGerenciar' => Authorization::temPermissao('banco_talentos.gerenciar'),
+            'processo' => BancoTalentosProcessoService::disponivel() ? $this->dadosProcesso($c) : null,
             'flash' => $_SESSION['bt_admin_flash'] ?? null,
         ], 'layouts/app-shell');
         unset($_SESSION['bt_admin_flash']);
@@ -340,6 +346,42 @@ class AdminBancoTalentosController extends Controller
         redirect('/admin/banco-de-talentos/funcoes' . ($funcaoId !== null ? '/' . $funcaoId : $consulta));
     }
 
+    /** Gestão do processo seletivo (formulário do detalhe): cargo e/ou vaga + etapa. */
+    public function processo(string $id): void
+    {
+        $usuario = $this->acao($id, 'banco_talentos.gerenciar');
+        $r = $this->executarProcesso((int)$id, $_POST, $usuario);
+        $_SESSION['bt_admin_flash'] = ($r['ok'] ? '' : 'Não foi salvo: ') . $r['message'];
+        redirect('/admin/banco-de-talentos/' . (int)$id);
+    }
+
+    /** Mesma ação para o Kanban (arrastar/“Movimentar”): corpo JSON, resposta JSON. */
+    public function processoJson(string $id): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.gerenciar');
+        $in = json_decode(file_get_contents('php://input'), true);
+        $in = is_array($in) ? $in : [];
+        if (!Security::csrfCheck((string)($in['csrf'] ?? ''))) {
+            http_response_code(400);
+            echo json_encode(['error' => 'CSRF inválido']);
+            return;
+        }
+        $r = $this->executarProcesso((int)$id, $in, (int)($_SESSION['user_id'] ?? 0));
+        if ($r['ok']) {
+            echo json_encode(['success' => true, 'message' => $r['message'], 'candidatura_id' => $r['candidatura_id'] ?? null]);
+            return;
+        }
+        $erro = (string)($r['error'] ?? '');
+        http_response_code(match (true) {
+            $erro === 'nao_encontrado' => 404,
+            $erro === 'exception' => 500,
+            $erro === 'inelegivel' || $erro === 'conflict' => 409,
+            default => 422, // validação (campos da etapa, vaga/cargo/etapa inválidos, e-mail/telefone do cadastro)
+        });
+        echo json_encode(['error' => $r['message'], 'missing_fields' => $r['missing_fields'] ?? []]);
+    }
+
     // ---- internos --------------------------------------------------------------------------------------------------------------
 
     /** Gate de uma ação POST (papel + permissão + CSRF + cadastro existente). @return int id do usuário */
@@ -358,6 +400,43 @@ class AdminBancoTalentosController extends Controller
             exit;
         }
         return (int)($_SESSION['user_id'] ?? 0);
+    }
+
+    /** @return array{ok:bool,message:string,error?:string,missing_fields?:array,candidatura_id?:int} */
+    private function executarProcesso(int $id, array $in, int $usuarioId): array
+    {
+        $int = static fn($v): ?int => ($n = (int)$v) > 0 ? $n : null;
+        $metadata = [];
+        foreach (['interview_date', 'interview_time', 'interview_location', 'interview_link', 'test_name', 'deadline', 'admission_date', 'admission_notes', 'observacoes', 'confirm'] as $k) {
+            if (isset($in[$k]) && is_scalar($in[$k])) {
+                $metadata[$k] = trim((string)$in[$k]);
+            }
+        }
+        if (isset($in['metadata']) && is_array($in['metadata'])) { // formato do Kanban
+            foreach ($in['metadata'] as $k => $v) {
+                if (is_string($k) && is_scalar($v)) {
+                    $metadata[$k] = trim((string)$v);
+                }
+            }
+        }
+        $r = (new BancoTalentosProcessoService())->aplicar($id, $int($in['cargo_id'] ?? 0), $int($in['vaga_id'] ?? 0), $int($in['stage_id'] ?? 0), $metadata, $usuarioId);
+        if ($r['ok']) {
+            AuditLog::log($usuarioId ?: null, null, 'banco_talentos.processo', 'cadastro_id=' . $id . (isset($r['candidatura_id']) ? ' candidatura_id=' . (int)$r['candidatura_id'] : ''), Security::clientIp());
+        }
+        return $r;
+    }
+
+    /** Dados do bloco "Gestão do processo seletivo" (só para quem gerencia). */
+    private function dadosProcesso(array $c): ?array
+    {
+        if (!Authorization::temPermissao('banco_talentos.gerenciar')) {
+            return null;
+        }
+        $s = new BancoTalentosProcessoService();
+        return [
+            'cargos' => $s->opcoesCargos(), 'vagas' => $s->opcoesVagas(), 'etapas' => $s->opcoesEtapas(),
+            'candidaturas' => $s->candidaturasDoCpf((string)$c['cpf']), 'elegivel' => BancoTalentosProcessoService::elegivel($c),
+        ];
     }
 
     private function concluir(int $id, string $mensagem, string $acaoAuditoria): void

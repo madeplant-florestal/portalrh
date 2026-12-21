@@ -157,6 +157,7 @@ try {
     $router->get('/admin/novidades', [AdminSobreController::class, 'novidades']);
     $router->post('/admin/novidades/marcar-lida', [AdminSobreController::class, 'marcarLida']);
     $router->get('/admin/pipeline', [AdminPipelineController::class, 'index']);
+    $router->get('/admin/pipeline/talentos', [AdminPipelineController::class, 'talentos']);
     // Banco de Talentos (BT-01) — gestão pelo RH (admin/RH + banco_talentos.visualizar|gerenciar).
     $router->get('/admin/banco-de-talentos', [AdminBancoTalentosController::class, 'index']);
     $router->get('/admin/banco-de-talentos/funcoes', [AdminBancoTalentosController::class, 'funcoes']);
@@ -174,6 +175,8 @@ try {
     $router->post('/admin/banco-de-talentos/funcoes/{id}/desvincular', [AdminBancoTalentosController::class, 'funcaoDesvincular']);
     $router->get('/admin/banco-de-talentos/{id}', [AdminBancoTalentosController::class, 'show']);
     $router->get('/admin/banco-de-talentos/{id}/curriculo', [AdminBancoTalentosController::class, 'curriculo']);
+    $router->post('/admin/banco-de-talentos/{id}/processo', [AdminBancoTalentosController::class, 'processo']);
+    $router->post('/admin/banco-de-talentos/{id}/processo-json', [AdminBancoTalentosController::class, 'processoJson']);
     $router->post('/admin/banco-de-talentos/{id}/disponibilidade', [AdminBancoTalentosController::class, 'disponibilidade']);
     $router->post('/admin/banco-de-talentos/{id}/inativar', [AdminBancoTalentosController::class, 'inativar']);
     $router->post('/admin/banco-de-talentos/{id}/reativar', [AdminBancoTalentosController::class, 'reativar']);

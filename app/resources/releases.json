@@ -2,6 +2,18 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.21.1",
+      "data": "2026-12-21",
+      "titulo": "Banco de Talentos no processo seletivo",
+      "resumo": "O RH passa a mover os talentos pelo Kanban, definir cargo e vaga e acompanhar a mesma pessoa em vários processos seletivos.",
+      "alteracoes": [
+        {"modulo": "Recrutamento", "tipo": "novidade", "descricao": "Os talentos disponíveis podem ser movimentados pelo Kanban de recrutamento: arraste o cartão ou use o botão Movimentar e escolha a vaga e a etapa."},
+        {"modulo": "Recrutamento", "tipo": "melhoria", "descricao": "O RH atribui o cargo e a vaga do talento diretamente na ficha. Vagas ainda não publicadas, de solicitações aprovadas, aparecem identificadas como não publicadas."},
+        {"modulo": "Recrutamento", "tipo": "melhoria", "descricao": "A mesma pessoa pode participar de diferentes processos seletivos ao mesmo tempo, cada um com o seu próprio histórico."},
+        {"modulo": "Recrutamento", "tipo": "melhoria", "descricao": "Melhorias na identificação e pesquisa de candidatos: busca por nome, cargo ou função e, para Administrador e RH, também por documento, contador de talentos exibidos e botão para carregar mais."}
+      ]
+    },
+    {
       "versao": "2026.12.18.3",
       "data": "2026-12-18",
       "titulo": "Horário local na página Sobre o sistema",

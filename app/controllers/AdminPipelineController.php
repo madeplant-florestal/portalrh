@@ -42,14 +42,23 @@ class AdminPipelineController extends Controller
         $vagas = Vaga::all();
         $setores = Candidatura::setoresDisponiveis();
 
-        // Banco de Talentos (BT-01): coluna própria de cadastros espontâneos DISPONÍVEIS, só na visão geral (sem filtro por vaga) e só para quem
-        // tem banco_talentos.visualizar. Independente das etapas/candidaturas (nunca vira candidatura). Qualquer falha (ex.: migration ainda não
+        // Banco de Talentos (BT-01): coluna própria de cadastros espontâneos DISPONÍVEIS (com filtro de vaga, sem quem já está nela) e só para
+        // quem tem banco_talentos.visualizar. Só vira candidatura quando o RH movimenta o talento para uma vaga/etapa. Qualquer falha (ex.: migration ainda não
         // aplicada) apenas omite a coluna — o Kanban de candidaturas segue idêntico.
         $talentos = null;
-        if (!$vagaId && Authorization::temPermissao('banco_talentos.visualizar') && BancoTalentosRepository::disponivel()) {
+        if (Authorization::temPermissao('banco_talentos.visualizar') && BancoTalentosRepository::disponivel()) {
             try {
                 $repoTalentos = new BancoTalentosRepository();
-                $talentos = ['itens' => $repoTalentos->paraKanban(50), 'total' => $repoTalentos->totalKanban()];
+                $podeCpf = CpfApresentacao::podeVerCompleto();
+                $talentos = ['itens' => $repoTalentos->paraKanban(self::TALENTOS_POR_PAGINA, $vagaId ?: null, '', $podeCpf), 'total' => $repoTalentos->totalKanban($vagaId ?: null, '', $podeCpf), 'porPagina' => self::TALENTOS_POR_PAGINA, 'podeCpf' => $podeCpf];
+                // Movimentar (arrastar/botão) = banco_talentos.gerenciar + admin/rh (o endpoint exige os dois). Sem isso a coluna é só leitura.
+                $talentos['podeMovimentar'] = Authorization::temPermissao('banco_talentos.gerenciar') && BancoTalentosProcessoService::disponivel();
+                if ($talentos['podeMovimentar']) {
+                    $proc = new BancoTalentosProcessoService();
+                    $talentos['cargos'] = $proc->opcoesCargos();
+                    $talentos['vagas'] = $proc->opcoesVagas();
+                    $talentos['etapas'] = $proc->opcoesEtapas();
+                }
             } catch (Throwable $e) {
                 Logger::warning('Kanban: coluna do Banco de Talentos omitida', ['erro' => $e->getMessage()]);
                 $talentos = null;
@@ -68,6 +77,39 @@ class AdminPipelineController extends Controller
             // Só exibição: mover cards segue exigindo admin/rh (move()); quem entrou pela permissão pipeline.visualizar vê o quadro sem arrastar.
             'podeMovimentar' => !empty($_SESSION['user_is_supervisor']) || in_array(Auth::role(), ['admin', 'rh'], true),
         ], 'layouts/app-shell');
+    }
+
+    private const TALENTOS_POR_PAGINA = 50;
+
+    /**
+     * Coluna "Talentos disponíveis": página seguinte/busca (JSON com o HTML dos cartões — mesma partial da página, tudo escapado).
+     * Paginação no servidor; busca por nome, cargo/função e, só Admin/RH, CPF EXATO (nunca devolvido). Sem currículos.
+     */
+    public function talentos(): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        Authorization::requirePermissao('banco_talentos.visualizar');
+        header('Content-Type: application/json; charset=utf-8');
+        if (!BancoTalentosRepository::disponivel()) {
+            http_response_code(503);
+            echo json_encode(['error' => 'Banco de Talentos indisponível']);
+            return;
+        }
+        $q = mb_substr(Security::sanitizeString($_GET['q'] ?? ''), 0, 120);
+        $vagaId = (int)($_GET['vaga_id'] ?? 0) ?: null;
+        $pagina = max(1, min(1000, (int)($_GET['pagina'] ?? 1)));
+        $podeCpf = CpfApresentacao::podeVerCompleto();
+        $repo = new BancoTalentosRepository();
+        $total = $repo->totalKanban($vagaId, $q, $podeCpf);
+        $itens = $repo->paraKanban(self::TALENTOS_POR_PAGINA, $vagaId, $q, $podeCpf, ($pagina - 1) * self::TALENTOS_POR_PAGINA);
+        $talPode = Authorization::temPermissao('banco_talentos.gerenciar') && BancoTalentosProcessoService::disponivel();
+        $base = Config::app()['base_url'] ?? '';
+        ob_start();
+        foreach ($itens as $t) {
+            require APP_PATH . '/views/admin/pipeline/_talento_card.php';
+        }
+        $html = (string)ob_get_clean();
+        echo json_encode(['html' => $html, 'total' => $total, 'mostrados' => min($total, ($pagina - 1) * self::TALENTOS_POR_PAGINA + count($itens)), 'tem_mais' => $pagina * self::TALENTOS_POR_PAGINA < $total]);
     }
 
     public function move(): void

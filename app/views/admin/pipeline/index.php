@@ -102,30 +102,21 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
         </div>
     <?php endforeach; ?>
     <?php if (!empty($talentos)): ?>
-        <?php // Coluna do Banco de Talentos (BT-01): fora das colunas de etapa de propósito (sem data-kanban-column/-card) — não aceita nem origina arrastes. ?>
+        <?php // Coluna do Banco de Talentos: fora das colunas de etapa de propósito (sem data-kanban-column/-card — o drag das candidaturas não a enxerga). Quem gerencia arrasta o cartão para uma etapa ou usa "Movimentar" (assets/kanban-talentos.js). ?>
+        <?php $talPode = !empty($talentos['podeMovimentar']) && ($podeMovimentar ?? true); ?>
         <div class="kanban-column-shell flex h-full flex-col rounded-xl border-t-4 bg-surface-secondary shadow-sm" data-talentos-column="1" style="border-color: #3B4822">
-            <div class="sticky top-0 z-10 flex items-center justify-between rounded-t-xl border-b bg-white p-3">
-                <h3 class="font-semibold text-text-primary">Talentos disponíveis</h3>
-                <span class="bg-border text-text-secondary text-xs px-2 py-1 rounded-full" data-talentos-count="1"><?= (int)$talentos['total'] ?></span>
+            <div class="sticky top-0 z-10 rounded-t-xl border-b bg-white p-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="font-semibold text-text-primary">Talentos disponíveis</h3>
+                    <span class="bg-border text-text-secondary text-xs px-2 py-1 rounded-full" data-talentos-count="1" title="exibidos / total"><span data-talentos-mostrados="1"><?= min((int)$talentos['total'], count($talentos['itens'])) ?></span>/<span data-talentos-total="1"><?= (int)$talentos['total'] ?></span></span>
+                </div>
+                <input type="search" maxlength="120" placeholder="<?= !empty($talentos['podeCpf']) ? 'Nome, cargo, função ou CPF' : 'Nome, cargo ou função' ?>" aria-label="Pesquisar talentos" data-talentos-busca="1" data-talentos-vaga="<?= (int)($selectedVaga ?: 0) ?>" class="mt-2 h-9 w-full rounded-lg border border-border bg-white px-3 text-xs">
             </div>
-            <div class="kanban-column flex-1 space-y-3 overflow-y-auto p-2">
-                <p class="px-1 text-[11px] text-text-muted">Banco de Talentos · cadastros espontâneos, sem vaga. Não são candidaturas.</p>
-                <?php if (empty($talentos['itens'])): ?>
-                    <div class="rounded-lg border border-dashed border-border bg-white/70 px-4 py-6 text-center text-xs text-text-muted">Nenhum talento disponível.</div>
-                <?php endif; ?>
-                <?php foreach ($talentos['itens'] as $t): ?>
-                    <div class="rounded-lg border border-border bg-white p-3 shadow-sm transition-shadow hover:shadow-md" data-talento-card="1">
-                        <h4 class="w-full truncate text-sm font-medium text-text-primary" title="<?= Security::e($t['nome']) ?>"><?= Security::e($t['nome']) ?></h4>
-                        <?php if (!empty($t['cargos'])): ?><p class="mt-1 line-clamp-2 text-xs text-text-secondary"><?= Security::e($t['cargos']) ?></p><?php endif; ?>
-                        <div class="mt-3 flex items-center justify-between gap-3">
-                            <a href="<?= $base ?>/admin/banco-de-talentos/<?= (int)$t['id'] ?>" class="text-xs font-medium text-primary-700 hover:text-primary-800 hover:underline">Ver cadastro</a>
-                            <span class="text-xs text-text-muted"><?= DateHelper::formatLocal($t['created_at'], 'd/m') ?></span>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-                <?php if ((int)$talentos['total'] > count($talentos['itens'])): ?>
-                    <a href="<?= $base ?>/admin/banco-de-talentos?situacao=ativos&amp;disponibilidade=disponivel" class="block rounded-lg border border-dashed border-border bg-white/70 px-3 py-2 text-center text-xs font-medium text-primary-700 hover:underline">Ver todos (<?= (int)$talentos['total'] ?>)</a>
-                <?php endif; ?>
+            <div class="kanban-column flex-1 space-y-3 overflow-y-auto p-2" data-talentos-rolagem="1">
+                <p class="px-1 text-[11px] text-text-muted">Banco de Talentos · Não são candidaturas até o RH movimentar o talento para uma vaga<?= $talPode ? ' (arraste para uma etapa ou use “Movimentar”)' : '' ?>.</p>
+                <div class="<?= empty($talentos['itens']) ? '' : 'hidden ' ?>rounded-lg border border-dashed border-border bg-white/70 px-4 py-6 text-center text-xs text-text-muted" data-talentos-vazio="1">Nenhum talento disponível.</div>
+                <div data-talentos-lista="1" class="space-y-3"><?php foreach ($talentos['itens'] as $t): require APP_PATH . '/views/admin/pipeline/_talento_card.php'; endforeach; ?></div>
+                <button type="button" class="<?= (int)$talentos['total'] > count($talentos['itens']) ? '' : 'hidden ' ?>w-full rounded-lg border border-dashed border-border bg-white/70 px-3 py-2 text-center text-xs font-medium text-primary-700 hover:underline" data-talentos-mais="1">Carregar mais</button>
             </div>
         </div>
     <?php endif; ?>
@@ -144,69 +135,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
       </div>
 
       <div class="mt-4 space-y-4">
-        <div class="hidden grid gap-4 sm:grid-cols-2" data-stage-modal-group="entrevista">
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Data da entrevista *</label>
-            <input type="text" data-stage-modal-field="interview_date" placeholder="DD/MM/AAAA" data-mask-date="1" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Horário da entrevista *</label>
-            <input type="time" data-stage-modal-field="interview_time" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Local da entrevista</label>
-            <input type="text" data-stage-modal-field="interview_location" placeholder="Sala, endereço ou observação" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Link da entrevista</label>
-            <input type="url" data-stage-modal-field="interview_link" placeholder="https://..." class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-          <p class="sm:col-span-2 text-xs text-text-secondary">Preencha local ou link da entrevista (pelo menos um é obrigatório).</p>
-        </div>
-
-        <div class="hidden grid gap-4 sm:grid-cols-2" data-stage-modal-group="testes">
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Nome do teste *</label>
-            <input type="text" data-stage-modal-field="test_name" placeholder="Ex.: Teste comportamental" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Prazo do teste *</label>
-            <input type="text" data-stage-modal-field="deadline" placeholder="DD/MM/AAAA" data-mask-date="1" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-        </div>
-
-        <div class="hidden space-y-4" data-stage-modal-group="admissao">
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Data de admissão *</label>
-            <input type="text" data-stage-modal-field="admission_date" placeholder="DD/MM/AAAA" data-mask-date="1" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Observações da admissão *</label>
-            <textarea data-stage-modal-field="admission_notes" rows="3" placeholder="Documentos, pendências ou orientações da admissão" class="mt-1 w-full rounded border px-3 py-2 text-sm"></textarea>
-          </div>
-        </div>
-
-        <div class="hidden space-y-4" data-stage-modal-group="reprovado">
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Motivo da reprovação (uso interno) *</label>
-            <textarea data-stage-modal-field="observacoes" rows="3" placeholder="Este texto nunca é enviado ao candidato" class="mt-1 w-full rounded border px-3 py-2 text-sm"></textarea>
-          </div>
-          <label class="flex items-center gap-2 text-sm text-text-primary">
-            <input type="checkbox" data-stage-modal-field="confirm" class="rounded border-border text-primary-700 focus:ring-primary-100">
-            Confirmo que desejo reprovar este candidato.
-          </label>
-        </div>
-
-        <div class="hidden space-y-4" data-stage-modal-group="banco-de-talentos">
-          <div>
-            <label class="block text-sm font-medium text-text-primary">Observação (opcional)</label>
-            <textarea data-stage-modal-field="observacoes" rows="3" class="mt-1 w-full rounded border px-3 py-2 text-sm"></textarea>
-          </div>
-          <label class="flex items-center gap-2 text-sm text-text-primary">
-            <input type="checkbox" data-stage-modal-field="confirm" class="rounded border-border text-primary-700 focus:ring-primary-100">
-            Confirmo que desejo mover este candidato para o Banco de Talentos.
-          </label>
-        </div>
+        <?php $modo = 'modal'; require APP_PATH . '/views/admin/partials/_etapa_campos.php'; ?>
       </div>
 
       <div class="mt-6 flex justify-end gap-3">
@@ -216,3 +145,45 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
     </div>
   </div>
 </div>
+
+<?php if (!empty($talentos['podeMovimentar'])): $campo = 'mt-1 w-full rounded border px-3 py-2 text-sm'; ?>
+<div class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" data-talento-modal="1" data-vaga-selecionada="<?= (int)($selectedVaga ?: 0) ?>" role="dialog" aria-modal="true" aria-labelledby="talento-modal-titulo">
+  <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+    <h3 id="talento-modal-titulo" class="text-lg font-semibold text-text-primary">Movimentar talento</h3>
+    <p class="mt-1 text-sm text-text-secondary"><strong data-talento-modal-nome="1"></strong> — a candidatura é criada na vaga escolhida (ou a existente é movida). Nada é enviado ao candidato.</p>
+    <div class="mt-3 hidden rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger" data-talento-modal-erro="1"></div>
+    <div class="mt-4 space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-text-primary" for="talento-vaga">Vaga *</label>
+        <input type="search" placeholder="Pesquisar vaga…" data-bt-filtro-select="#talento-vaga" class="<?= $campo ?>">
+        <select id="talento-vaga" data-talento-campo="vaga_id" class="<?= $campo ?>">
+          <option value="">Escolha a vaga</option>
+          <?php foreach ($talentos['vagas'] as $v): ?><option value="<?= (int)$v['id'] ?>"><?= Security::e($v['titulo'] . (!empty($v['setor_nome']) ? ' · ' . $v['setor_nome'] : '') . (empty($v['publicada']) ? ' — NÃO PUBLICADA (rascunho)' : '')) ?></option><?php endforeach; ?>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-text-primary" for="talento-etapa">Etapa *</label>
+        <select id="talento-etapa" data-talento-campo="stage_id" class="<?= $campo ?>">
+          <option value="">Escolha a etapa</option>
+          <?php foreach ($talentos['etapas'] as $e): ?><option value="<?= (int)$e['id'] ?>" data-slug="<?= Security::e($e['slug']) ?>"><?= Security::e($e['nome']) ?></option><?php endforeach; ?>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-text-primary" for="talento-cargo">Cargo atribuído (opcional)</label>
+        <input type="search" placeholder="Pesquisar cargo…" data-bt-filtro-select="#talento-cargo" class="<?= $campo ?>">
+        <select id="talento-cargo" data-talento-campo="cargo_id" class="<?= $campo ?>">
+          <option value="">— manter —</option>
+          <?php foreach ($talentos['cargos'] as $cg): ?><option value="<?= (int)$cg['id'] ?>"><?= Security::e($cg['nome']) ?></option><?php endforeach; ?>
+        </select>
+      </div>
+      <div class="space-y-4" data-talento-modal-campos="1"><?php $modo = 'form'; require APP_PATH . '/views/admin/partials/_etapa_campos.php'; ?></div>
+    </div>
+    <div class="mt-6 flex justify-end gap-3">
+      <button type="button" class="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-text-primary hover:bg-surface-secondary" data-talento-modal-cancelar="1">Cancelar</button>
+      <button type="button" class="rounded-xl bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-800" data-talento-modal-confirmar="1">Confirmar movimentação</button>
+    </div>
+  </div>
+</div>
+<script src="<?= Security::e($base) ?>/assets/bt-processo.js?v=<?= urlencode(Config::assetVersion('assets/bt-processo.js')) ?>" defer></script>
+<script src="<?= Security::e($base) ?>/assets/kanban-talentos.js?v=<?= urlencode(Config::assetVersion('assets/kanban-talentos.js')) ?>" defer></script>
+<?php endif; ?>

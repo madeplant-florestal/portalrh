@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS candidaturas (
   nome VARCHAR(120) NOT NULL,
   email VARCHAR(120) NOT NULL,
   telefone VARCHAR(40) NOT NULL,
-  cpf VARCHAR(11) NOT NULL UNIQUE,
+  cpf VARCHAR(11) NOT NULL,
   cargo_pretendido VARCHAR(120) NOT NULL,
   experiencia TEXT NOT NULL,
   pdf_path VARCHAR(255) NOT NULL,
@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS candidaturas (
   indicacao_metodo_pagamento VARCHAR(50) DEFAULT NULL,
   indicacao_pagamento_registrado_em DATETIME DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_candidaturas_vaga_cpf (vaga_id, cpf),
+  KEY idx_candidaturas_cpf (cpf),
   CONSTRAINT fk_cand_vaga FOREIGN KEY (vaga_id) REFERENCES vagas(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

@@ -2,6 +2,15 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.22.5",
+      "data": "2026-12-22",
+      "titulo": "Manutenção técnica",
+      "resumo": "Atualização de componentes internos de montagem do visual do Portal, sem mudança de telas ou funcionalidades.",
+      "alteracoes": [
+        {"modulo": "Portal", "tipo": "melhoria", "descricao": "Atualização de rotina das ferramentas internas usadas para gerar o visual do Portal. Nenhuma tela, regra ou dado foi alterado."}
+      ]
+    },
+    {
       "versao": "2026.12.22.4",
       "data": "2026-12-22",
       "titulo": "Vagas confidenciais",

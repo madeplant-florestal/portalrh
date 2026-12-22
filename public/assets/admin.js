@@ -893,6 +893,153 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   };
 
+  // Seletor pesquisável do colaborador substituído (Solicitação de Vaga): usado na criação e na retificação pelo RH.
+  const ROTULOS_DATA_SAIDA = { DESLIGADO: 'Data de desligamento', ATIVO: 'Data prevista de desligamento', TRANSFERIDO: 'Data de transferência' };
+  const criarSeletorSubstituido = ({ select, busca, info, nota, data, setor, rotuloData, motivos }) => {
+    let seq = 0;
+    let timer = null;
+    const atualizarNota = () => {
+      if (!nota) return;
+      const transferido = select?.selectedOptions[0]?.getAttribute('data-situacao') === 'TRANSFERIDO';
+      nota.classList.toggle('hidden', !transferido);
+      nota.textContent = transferido ? 'Situação: Transferido. A saída é por transferência, não por desligamento — informe a data prevista da saída do Setor.' : '';
+    };
+    let motivoAutomatico = false;
+    const situacaoAtual = () => select?.selectedOptions[0]?.getAttribute('data-situacao') || '';
+    // O rótulo da data e o motivo da saída acompanham a situação do contrato escolhido (nada da seleção anterior sobrevive).
+    const aplicarSituacao = () => {
+      const situacao = situacaoAtual();
+      if (rotuloData) rotuloData.textContent = ROTULOS_DATA_SAIDA[situacao] || 'Data de desligamento';
+      if (!motivos || motivos.length === 0) return;
+      const fixo = situacao === 'DESLIGADO' ? 'desligamento' : (situacao === 'TRANSFERIDO' ? 'transferencia' : '');
+      const eraAutomatico = motivoAutomatico;
+      motivoAutomatico = fixo !== '';
+      motivos.forEach((r) => {
+        if (fixo) {
+          r.disabled = r.value !== fixo;
+          r.checked = r.value === fixo;
+        } else {
+          if (eraAutomatico) r.checked = false; // a marcação veio da situação anterior (não de uma escolha do usuário)
+          r.disabled = false;
+        }
+        r.closest('label')?.classList.toggle('is-disabled', r.disabled);
+      });
+      (Array.from(motivos).find((r) => r.checked) || motivos[0]).dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const aplicarData = () => {
+      atualizarNota();
+      aplicarSituacao();
+      if (!select || !data) return;
+      const demissao = select.selectedOptions[0]?.getAttribute('data-demissao-br') || '';
+      if (demissao) {
+        data.value = demissao;
+        data.readOnly = true;
+        data.dataset.auto = '1';
+      } else {
+        data.readOnly = false;
+        if (data.dataset.auto === '1') data.value = '';
+        data.dataset.auto = '0';
+      }
+    };
+    const limpar = () => {
+      if (!select) return;
+      seq += 1; // descarta respostas em andamento
+      select.innerHTML = '';
+      select.appendChild(new Option('Selecione', ''));
+      select.value = '';
+      if (busca) busca.value = '';
+      if (info) info.textContent = '';
+      if (data) {
+        data.readOnly = false;
+        data.value = '';
+        data.dataset.auto = '0';
+      }
+      motivoAutomatico = false;
+      if (motivos) motivos.forEach((r) => { r.disabled = false; r.checked = false; r.closest('label')?.classList.remove('is-disabled'); });
+      atualizarNota();
+      aplicarSituacao();
+    };
+    const rotulo = (i) => `${i.nome} · Matrícula ${i.matricula || '—'} · ${i.cargo || 'Cargo não informado'} · ${i.situacao_rotulo}`;
+    const carregar = () => {
+      if (!select || select.disabled) return;
+      const setorId = String(setor() || '');
+      const atual = select.value;
+      const atualOpt = select.selectedOptions[0];
+      if (!setorId) {
+        select.innerHTML = '';
+        select.appendChild(new Option('Selecione o Setor da vaga primeiro', ''));
+        if (info) info.textContent = '';
+        return;
+      }
+      const minha = ++seq;
+      const q = busca ? busca.value.trim() : '';
+      fetch(buildUrl(`/admin/solicitacoes-vaga/substituicao/colaboradores?setor_id=${encodeURIComponent(setorId)}&q=${encodeURIComponent(q)}`), { credentials: 'same-origin' })
+        .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+        .then((x) => {
+          if (minha !== seq) return;
+          if (!x.ok || !x.d || !x.d.ok) throw new Error('falha');
+          select.innerHTML = '';
+          select.appendChild(new Option('Selecione', ''));
+          let achouAtual = false;
+          x.d.itens.forEach((i) => {
+            const opt = new Option(rotulo(i), String(i.metadados_id));
+            opt.setAttribute('data-demissao-br', i.demissao_br || '');
+            opt.setAttribute('data-situacao', i.situacao || '');
+            if (String(i.metadados_id) === atual) { opt.selected = true; achouAtual = true; }
+            select.appendChild(opt);
+          });
+          if (atual && !achouAtual && atualOpt) { // mantém a escolha já feita mesmo que a busca atual não a mostre
+            const manter = new Option(atualOpt.textContent, atual);
+            manter.setAttribute('data-demissao-br', atualOpt.getAttribute('data-demissao-br') || '');
+            manter.setAttribute('data-situacao', atualOpt.getAttribute('data-situacao') || '');
+            manter.selected = true;
+            select.appendChild(manter);
+          }
+          if (!atual) select.value = ''; // nunca seleciona o primeiro registro
+          if (info) {
+            info.textContent = x.d.setor_sem_codigo
+              ? 'Este Setor ainda não possui vínculo oficial com o METADADOS; procure o RH.'
+              : (x.d.itens.length === 0 ? 'Nenhum colaborador encontrado neste Setor.' : (x.d.total > x.d.itens.length ? `Mostrando ${x.d.itens.length} de ${x.d.total}. Refine a pesquisa por nome ou matrícula.` : `${x.d.itens.length} colaborador(es) neste Setor.`));
+          }
+          atualizarNota();
+        })
+        .catch(() => {
+          if (minha === seq && info) info.textContent = 'Não foi possível carregar os colaboradores agora. Tente novamente em instantes.';
+        });
+    };
+    if (select && busca) {
+      busca.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(carregar, 300); });
+      select.addEventListener('change', aplicarData);
+    }
+    return { limpar, carregar };
+  };
+
+  const initCorrecaoSubstituidoForm = () => {
+    const secao = document.querySelector('[data-solicitacao-correcao-substituido="1"]');
+    if (!secao) return;
+    const select = secao.querySelector('[data-solicitacao-substituido="1"]');
+    const seletor = criarSeletorSubstituido({
+      select,
+      busca: secao.querySelector('[data-solicitacao-substituido-busca="1"]'),
+      info: secao.querySelector('[data-solicitacao-substituido-info="1"]'),
+      nota: secao.querySelector('[data-solicitacao-substituido-nota="1"]'),
+      data: secao.querySelector('[data-solicitacao-data-desligamento="1"]'),
+      rotuloData: secao.querySelector('[data-solicitacao-data-rotulo="1"]'),
+      motivos: secao.querySelectorAll('[data-solicitacao-motivo-saida="1"]'),
+      setor: () => secao.getAttribute('data-setor-id') || '',
+    });
+    const outrosCampo = secao.querySelector('[data-solicitacao-motivo-outros="1"]');
+    secao.querySelectorAll('[data-solicitacao-motivo-saida="1"]').forEach((r) => r.addEventListener('change', () => {
+      const outros = secao.querySelector('[data-solicitacao-motivo-saida="1"]:checked')?.value === 'outros';
+      if (outrosCampo) { outrosCampo.classList.toggle('hidden', !outros); if (!outros) outrosCampo.value = ''; }
+    }));
+    const detalhes = secao.querySelector('details');
+    let carregado = false;
+    const abrir = () => { if (!carregado) { carregado = true; seletor.carregar(); } };
+    if (detalhes) detalhes.addEventListener('toggle', () => { if (detalhes.open) abrir(); });
+    if (window.location.hash === '#correcao-substituido' && detalhes) { detalhes.open = true; abrir(); }
+  };
+
   const initSolicitacaoVagaForm = () => {
     const root = document.querySelector('[data-solicitacao-vaga-form="1"]');
     const payloadNode = document.querySelector('[data-solicitacao-payload="1"]');
@@ -1153,9 +1300,29 @@ if (typeof module !== 'undefined' && module.exports) {
       updateGestorOptions();
     };
 
-    const updateTipoVaga = () => {
+    // Colaborador substituído: lista vinda do servidor (contratos do METADADOS no Setor da vaga, escopo validado no backend), pesquisa por nome/matrícula.
+    const substSelect = root.querySelector('[data-solicitacao-substituido="1"]');
+    const substBusca = root.querySelector('[data-solicitacao-substituido-busca="1"]');
+    const subst = criarSeletorSubstituido({
+      select: substSelect,
+      busca: substBusca,
+      info: root.querySelector('[data-solicitacao-substituido-info="1"]'),
+      nota: root.querySelector('[data-solicitacao-substituido-nota="1"]'),
+      data: root.querySelector('[data-solicitacao-data-desligamento="1"]'),
+      rotuloData: root.querySelector('[data-solicitacao-data-rotulo="1"]'),
+      motivos: root.querySelectorAll('[data-solicitacao-motivo-saida="1"]'),
+      setor: () => String(setorSelect.value || ''),
+    });
+    const limparSubstituido = subst.limpar;
+    const carregarSubstituidos = subst.carregar;
+
+    const updateTipoVaga = (evento) => {
       const selected = root.querySelector('[data-solicitacao-tipo-vaga="1"]:checked')?.value || '';
       toggleFieldset(substituicaoWrap, selected === 'substituicao');
+      if (evento && evento.type === 'change') { // troca do tipo de vaga: nada do colaborador anterior sobrevive
+        limparSubstituido();
+        if (selected === 'substituicao') carregarSubstituidos();
+      }
     };
 
     const updateOrcamento = () => {
@@ -1169,6 +1336,8 @@ if (typeof module !== 'undefined' && module.exports) {
     };
 
     setorSelect.addEventListener('change', () => {
+      // O colaborador substituído pertence ao Setor da vaga: trocar o Setor limpa a escolha e a data dependente.
+      if (substSelect && !substSelect.disabled) { limparSubstituido(); carregarSubstituidos(); }
       // Troca de Setor sempre limpa o Cargo previamente selecionado — a matriz é por Setor, um
       // Cargo válido no Setor anterior pode não existir (ou existir por coincidência) no novo.
       cargoSelect.value = '';
@@ -1264,6 +1433,7 @@ if (typeof module !== 'undefined' && module.exports) {
       updateMachineRequirement();
     }
     updateTipoVaga();
+    if (substSelect && !substSelect.disabled && substBusca) carregarSubstituidos();
     updateOrcamento();
     updateMotivoSaida();
   };
@@ -1611,6 +1781,7 @@ if (typeof module !== 'undefined' && module.exports) {
     initInputMasks();
     initCollaboratorImport();
     initSolicitacaoVagaForm();
+    initCorrecaoSubstituidoForm();
     initVagaCargoForm();
     initMovimentacaoPessoalForm();
     initMensagemForm();

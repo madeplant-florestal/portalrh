@@ -29,6 +29,7 @@ $excecoes = [
     'AdminSetoresController::export' => 'Exporta o catálogo de setores (sem pessoa)',
     'AdminSolicitacoesVagaController::create' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
     'AdminSolicitacoesVagaController::store' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
+    'AdminSolicitacoesVagaController::colaboradoresSubstituicao' => 'Leitura JSON do colaborador substituído: exige solicitacao_vaga.criar (exigirPermissaoDoGestor) + canCreate e valida escopo/setor/situação no servidor (SolicitacaoVagaSubstituicaoService); nunca devolve CPF',
     'AdminSolicitacoesVagaController::solicitanteContexto' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
     'AdminSolicitacoesVagaController::show' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
     'AdminSolicitacoesVagaController::addNota' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
@@ -58,6 +59,7 @@ $gestorAutorizado = [
     'AdminSobreController::novidades', // notas de versão: informativas, abertas a todo perfil autenticado (sem dado técnico)
     'AdminSolicitacoesVagaController::index', 'AdminSolicitacoesVagaController::create', 'AdminSolicitacoesVagaController::store',
     'AdminSolicitacoesVagaController::show', 'AdminSolicitacoesVagaController::addNota',
+    'AdminSolicitacoesVagaController::colaboradoresSubstituicao',
     'AdminSolicitacoesVagaKanbanController::index', 'AdminSolicitacoesVagaKanbanController::move',
     // Etapa 2C.2C: dashboard AGREGADO de Integração (permissão própria + escopo + k>=5). Aprovação de líder: handleApproval (privado) aceita gestor só na etapa de líder.
     'AdminDashboardIntegracaoAgregadoController::index', 'AdminDashboardIntegracaoAgregadoController::dados',

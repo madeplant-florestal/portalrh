@@ -271,11 +271,13 @@ try {
     $router->get('/admin/solicitacoes-vaga/kanban', [AdminSolicitacoesVagaKanbanController::class, 'index']);
     $router->get('/admin/solicitacoes-vaga/nova', [AdminSolicitacoesVagaController::class, 'create']);
     $router->post('/admin/solicitacoes-vaga/nova', [AdminSolicitacoesVagaController::class, 'store']);
+    $router->get('/admin/solicitacoes-vaga/substituicao/colaboradores', [AdminSolicitacoesVagaController::class, 'colaboradoresSubstituicao']);
     $router->get('/admin/solicitacoes-vaga/solicitante-contexto/{usuarioId}', [AdminSolicitacoesVagaController::class, 'solicitanteContexto']);
     $router->get('/admin/solicitacoes-vaga/{id}', [AdminSolicitacoesVagaController::class, 'show']);
     $router->post('/admin/solicitacoes-vaga/{id}/aprovar-lider', [AdminSolicitacoesVagaController::class, 'approveLeader']);
     $router->post('/admin/solicitacoes-vaga/{id}/aprovar-rh', [AdminSolicitacoesVagaController::class, 'approveRh']);
     $router->post('/admin/solicitacoes-vaga/{id}/controle-rh', [AdminSolicitacoesVagaController::class, 'updateRh']);
+    $router->post('/admin/solicitacoes-vaga/{id}/substituido', [AdminSolicitacoesVagaController::class, 'corrigirSubstituido']);
     $router->post('/admin/solicitacoes-vaga/{id}/anotacao', [AdminSolicitacoesVagaController::class, 'addNota']);
     // Rede de segurança / disparo manual da geração do rascunho da vaga (solicitação já aprovada).
     $router->post('/admin/solicitacoes-vaga/{id}/gerar-vaga', [AdminSolicitacoesVagaController::class, 'gerarVaga']);

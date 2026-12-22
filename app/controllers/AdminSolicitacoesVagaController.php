@@ -130,6 +130,34 @@ class AdminSolicitacoesVagaController extends Controller
         echo json_encode(['ok' => true, 'contexto' => $contexto], JSON_UNESCAPED_UNICODE);
     }
 
+    /**
+     * Colaboradores que podem ser SUBSTITUÍDOS no Setor da vaga (JSON). Mesmo controle de acesso de create()/store(); o escopo setorial do Gestor,
+     * o Setor, a situação contratual e a exclusão analítica são aplicados no servidor (SolicitacaoVagaSubstituicaoService) — o front só exibe.
+     */
+    public function colaboradoresSubstituicao(): void
+    {
+        Auth::requireRole(['admin', 'rh', 'gestor', 'viewer']);
+        $this->exigirPermissaoDoGestor('solicitacao_vaga.criar');
+        header('Content-Type: application/json; charset=UTF-8');
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        if (!$this->canCreate($userId, Auth::role(), !empty($_SESSION['user_is_supervisor']))) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Sem permissão.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        $setorId = ctype_digit((string)($_GET['setor_id'] ?? '')) ? (int)$_GET['setor_id'] : 0;
+        $busca = mb_substr(Security::sanitizeString($_GET['q'] ?? ''), 0, 80);
+        try {
+            $r = SolicitacaoVagaSubstituicaoService::buscar($userId, $setorId, $busca);
+        } catch (Throwable $e) {
+            Logger::exception($e, 'ERROR', ['contexto' => 'Solicitação de Vaga: busca de colaboradores para substituição']);
+            http_response_code(503);
+            echo json_encode(['ok' => false, 'error' => 'Lista de colaboradores temporariamente indisponível.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        echo json_encode(['ok' => true] + $r, JSON_UNESCAPED_UNICODE);
+    }
+
     public function show(string $id): void
     {
         Auth::requireRole(['admin', 'rh', 'gestor', 'viewer']);
@@ -190,6 +218,27 @@ class AdminSolicitacoesVagaController extends Controller
         }
 
         redirect('/admin/solicitacoes-vaga/' . (int)$id . '?ok=' . urlencode('Controle interno de RH atualizado com sucesso.'));
+    }
+
+    /** Retificação do colaborador substituído (Admin/RH, inclusive solicitação aprovada): ver SolicitacaoVaga::corrigirColaboradorSubstituido. */
+    public function corrigirSubstituido(string $id): void
+    {
+        Auth::requireRole(['admin', 'rh']);
+        if (!in_array(Auth::role(), ['admin', 'rh'], true)) { // requireRole libera supervisor de qualquer papel; aqui só Admin/RH
+            http_response_code(403);
+            echo 'Acesso negado.';
+            return;
+        }
+        if (!Security::csrfCheck($_POST['csrf'] ?? '')) {
+            http_response_code(400);
+            echo 'CSRF inválido';
+            return;
+        }
+        $result = SolicitacaoVaga::corrigirColaboradorSubstituido((int)$id, $_POST, (int)($_SESSION['user_id'] ?? 0), Auth::role(), Security::clientIp());
+        if (!($result['ok'] ?? false)) {
+            redirect('/admin/solicitacoes-vaga/' . (int)$id . '?erro=' . urlencode((string)($result['error'] ?? 'Falha ao corrigir o colaborador substituído.')) . '#correcao-substituido');
+        }
+        redirect('/admin/solicitacoes-vaga/' . (int)$id . '?ok=' . urlencode('Colaborador substituído corrigido e registrado na auditoria.'));
     }
 
     public function addNota(string $id): void
@@ -333,6 +382,7 @@ class AdminSolicitacoesVagaController extends Controller
             'gestor_solicitante_colaborador_id' => '',
             'tipo_vaga' => '',
             'colaborador_substituido_id' => '',
+            'substituido_metadados_id' => '',
             'data_desligamento' => '',
             'motivo_saida' => '',
             'motivo_saida_outros' => '',

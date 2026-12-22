@@ -893,6 +893,14 @@ class SolicitacaoVaga
         $pdo->beginTransaction();
 
         try {
+            if (!empty($normalized['substituido_metadados_id'])) {
+                // Materializa (idempotente, por metadados_id) a extensão local do contrato escolhido: a FK referencia colaboradores(id).
+                $local = ColaboradorExtensaoLocalService::obterOuCriar((int)$normalized['substituido_metadados_id']);
+                if (empty($local['ok']) || empty($local['id'])) {
+                    throw new InvalidArgumentException((string)($local['error'] ?? 'Não foi possível vincular o colaborador substituído.'));
+                }
+                $normalized['colaborador_substituido_id'] = (int)$local['id'];
+            }
             $stmt = $pdo->prepare(
                 "INSERT INTO solicitacoes_vaga (
                     setor_id, quantidade_vagas, cargo_id, maquina_operada_encrypted,
@@ -1171,6 +1179,125 @@ class SolicitacaoVaga
         }
     }
 
+    /**
+     * Data e motivo da saída coerentes com a SITUAÇÃO do contrato escolhido (nada da seleção anterior sobrevive):
+     *   DESLIGADO → data = demissão oficial, motivo = desligamento; TRANSFERIDO → motivo = transferência, data informada (não é desligamento);
+     *   ATIVO → data prevista informada e motivo escolhido pelo solicitante.
+     * A data de saída nunca é anterior à admissão do contrato e sempre anterior ao início previsto da vaga.
+     * @param array<string,mixed> $contrato linha de SolicitacaoVagaSubstituicaoService::elegivel()
+     * @return array{data:string,motivo:string,outros:string}
+     */
+    private static function regrasDeSaida(array $contrato, array $input, string $dataPrevistaInicio): array
+    {
+        $situacao = (string)($contrato['situacao'] ?? '');
+        $data = $contrato['demissao'] ?? DateHelper::toDatabaseDate($input['data_desligamento'] ?? '');
+        if (!$data) {
+            $rotulo = $situacao === ContratoSituacaoService::TRANSFERIDO ? 'transferência' : 'desligamento';
+            throw new InvalidArgumentException('Informe a data de ' . $rotulo . ' no formato DD/MM/AAAA.');
+        }
+        if (!empty($contrato['admissao']) && $data < (string)$contrato['admissao']) {
+            throw new InvalidArgumentException('A data de saída não pode ser anterior à admissão do colaborador (' . DateHelper::formatBrazilianDate((string)$contrato['admissao']) . ').');
+        }
+        if ($data >= $dataPrevistaInicio) {
+            throw new InvalidArgumentException('A data de saída do colaborador substituído deve ser anterior à data prevista de início.');
+        }
+        if ($situacao === ContratoSituacaoService::DESLIGADO) {
+            return ['data' => $data, 'motivo' => 'desligamento', 'outros' => ''];
+        }
+        if ($situacao === ContratoSituacaoService::TRANSFERIDO) {
+            return ['data' => $data, 'motivo' => 'transferencia', 'outros' => ''];
+        }
+        $motivo = self::requiredEnum($input['motivo_saida'] ?? '', ['desligamento', 'promocao', 'transferencia', 'outros'], 'Motivo da saída');
+        $outros = trim((string)($input['motivo_saida_outros'] ?? ''));
+        if ($motivo === 'outros' && $outros === '') {
+            throw new InvalidArgumentException('Descreva o motivo da saída quando a opção "Outros" for selecionada.');
+        }
+        return ['data' => $data, 'motivo' => $motivo, 'outros' => $motivo === 'outros' ? $outros : ''];
+    }
+
+    /**
+     * Retificação PELO RH do colaborador substituído (e da data correspondente), inclusive em solicitação já aprovada.
+     * Só Admin/RH (papel, não supervisor), com justificativa. Mexe SOMENTE em colaborador_substituido_id, data_desligamento e motivo_saida (coerente com a situação do novo contrato): status, aprovações,
+     * vaga vinculada, pipeline e Kanban ficam intactos e nada é notificado. Valores anterior/novo + justificativa vão para solicitacao_vaga_auditoria.
+     * @return array{ok:bool,error?:string}
+     */
+    public static function corrigirColaboradorSubstituido(int $solicitacaoId, array $input, int $actorUserId, string $actorRole, ?string $ip = null): array
+    {
+        self::ensureSchema();
+        if (!in_array(strtolower(trim($actorRole)), ['admin', 'rh'], true)) {
+            return ['ok' => false, 'error' => 'Apenas Admin e RH podem corrigir o colaborador substituído.'];
+        }
+        $justificativa = trim((string)($input['justificativa'] ?? ''));
+        $tamanho = function_exists('mb_strlen') ? mb_strlen($justificativa) : strlen($justificativa);
+        if ($tamanho < 10 || $tamanho > 500) {
+            return ['ok' => false, 'error' => 'Informe a justificativa da correção (10 a 500 caracteres).'];
+        }
+        $metadadosRaw = $input['substituido_metadados_id'] ?? '';
+        if (!is_scalar($metadadosRaw) || !ctype_digit((string)$metadadosRaw) || (int)$metadadosRaw <= 0) {
+            return ['ok' => false, 'error' => 'Selecione o novo colaborador substituído.'];
+        }
+        $pdo = Database::conn();
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT id FROM solicitacoes_vaga WHERE id = ? FOR UPDATE');
+            $stmt->execute([$solicitacaoId]);
+            $record = $stmt->fetchColumn() === false ? null : self::findRaw($solicitacaoId);
+            if (!$record) {
+                throw new InvalidArgumentException('Solicitação não encontrada.');
+            }
+            if ((string)$record['tipo_vaga'] !== 'substituicao') {
+                throw new InvalidArgumentException('Esta solicitação não é de substituição.');
+            }
+            $contrato = SolicitacaoVagaSubstituicaoService::elegivel($actorUserId, (int)$record['setor_id'], (int)$metadadosRaw);
+            if ($contrato === null) {
+                throw new InvalidArgumentException('Colaborador indisponível: precisa ser um colaborador ativo, desligado ou transferido do Setor da solicitação.');
+            }
+            ['data' => $data, 'motivo' => $motivo, 'outros' => $motivoOutros] = self::regrasDeSaida($contrato, $input, (string)$record['data_prevista_inicio']);
+            $local = ColaboradorExtensaoLocalService::obterOuCriar((int)$contrato['metadados_id']);
+            if (!($local['ok'] ?? false)) {
+                throw new InvalidArgumentException((string)($local['error'] ?? 'Não foi possível preparar o colaborador selecionado.'));
+            }
+            $novoId = (int)$local['id'];
+            $antigoId = $record['colaborador_substituido_id'] !== null ? (int)$record['colaborador_substituido_id'] : null;
+            $dataAntiga = $record['data_desligamento'] !== null ? (string)$record['data_desligamento'] : null;
+            $motivoAntigo = $record['motivo_saida'] !== null ? (string)$record['motivo_saida'] : null;
+            $outrosAntigo = Cipher::decrypt($record['motivo_saida_outros_encrypted'] ?? null) ?? '';
+            if ($antigoId === $novoId && $dataAntiga === $data && $motivoAntigo === $motivo && $outrosAntigo === $motivoOutros) {
+                throw new InvalidArgumentException('Nada a corrigir: colaborador e data são os mesmos já registrados.');
+            }
+            $descricao = static function (?int $localId) use ($pdo): ?string {
+                if ($localId === null) {
+                    return null;
+                }
+                $q = $pdo->prepare('SELECT c.nome, cm.numero_contrato FROM colaboradores c LEFT JOIN colaboradores_metadados cm ON cm.id = c.metadados_id WHERE c.id = ?');
+                $q->execute([$localId]);
+                $r = $q->fetch(PDO::FETCH_ASSOC);
+                return $r ? (string)$r['nome'] . ($r['numero_contrato'] !== null && $r['numero_contrato'] !== '' ? ' (matrícula ' . $r['numero_contrato'] . ')' : '') : ('#' . $localId);
+            };
+            $pdo->prepare('UPDATE solicitacoes_vaga SET colaborador_substituido_id = ?, data_desligamento = ?, motivo_saida = ?, motivo_saida_outros_encrypted = ? WHERE id = ?')
+                ->execute([$novoId, $data, $motivo, self::encryptNullable($motivoOutros), $solicitacaoId]);
+            $evento = 'substituido_corrigido_rh';
+            self::logAudit($solicitacaoId, $actorUserId, $evento, 'colaborador_substituido_id', $antigoId, $novoId, $ip);
+            self::logAudit($solicitacaoId, $actorUserId, $evento, 'colaborador_substituido', $descricao($antigoId), $descricao($novoId), $ip);
+            self::logAudit($solicitacaoId, $actorUserId, $evento, 'data_desligamento', $dataAntiga, $data, $ip);
+            self::logAudit($solicitacaoId, $actorUserId, $evento, 'motivo_saida', $motivoAntigo . ($outrosAntigo !== '' ? ': ' . $outrosAntigo : ''), $motivo . ($motivoOutros !== '' ? ': ' . $motivoOutros : ''), $ip);
+            self::logAudit($solicitacaoId, $actorUserId, $evento, 'justificativa', null, $justificativa, $ip);
+            $pdo->commit();
+            return ['ok' => true];
+        } catch (InvalidArgumentException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => $e->getMessage()];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            Logger::error('Falha ao corrigir colaborador substituído', ['solicitacao_id' => $solicitacaoId, 'erro' => $e->getMessage()]);
+            return ['ok' => false, 'error' => 'Não foi possível corrigir o colaborador substituído agora.'];
+        }
+    }
+
     public static function userCanEditRh(?string $role, bool $isSupervisor): bool
     {
         $role = strtolower(trim((string)$role));
@@ -1389,28 +1516,34 @@ class SolicitacaoVaga
         $dataDesligamento = null;
         $motivoSaida = null;
         $motivoSaidaOutros = '';
+        $substituidoMetadadosId = null;
         if ($tipoVaga === 'substituicao') {
-            $colaboradorSubstituidoId = self::requiredEntityId($input['colaborador_substituido_id'] ?? null, 'colaboradores', 'Nome do colaborador substituído');
-            self::exigirColaboradorDoSetorDoGestor($actorUserId, $colaboradorSubstituidoId, 'Colaborador substituído');
-            $dataDesligamento = DateHelper::toDatabaseDate($input['data_desligamento'] ?? '');
-            if (!$dataDesligamento) {
-                throw new InvalidArgumentException('Informe a data do desligamento no formato DD/MM/AAAA.');
+            $metadadosRaw = $input['substituido_metadados_id'] ?? '';
+            if (is_scalar($metadadosRaw) && trim((string)$metadadosRaw) !== '') {
+                // Fonte oficial (colaboradores_metadados): escopo + setor da vaga + situação (ATIVO/DESLIGADO) validados no servidor. O ID local
+                // (FK para colaboradores) só é obtido/materializado na gravação, dentro da transação — nunca se grava um id de metadados na FK.
+                if (!ctype_digit((string)$metadadosRaw)) {
+                    throw new InvalidArgumentException('Colaborador substituído inválido.');
+                }
+                $contratoSubst = SolicitacaoVagaSubstituicaoService::elegivel($actorUserId, $setorId, (int)$metadadosRaw);
+                if ($contratoSubst === null) {
+                    throw new InvalidArgumentException('Colaborador substituído indisponível: precisa ser um colaborador ativo, desligado ou transferido do Setor da vaga, dentro do seu escopo.');
+                }
+                $substituidoMetadadosId = (int)$contratoSubst['metadados_id'];
+                $colaboradorSubstituidoId = null; // resolvido em create()
+                $contratoSaida = $contratoSubst;
+            } else {
+                // Compatibilidade (chamadores antigos): id LOCAL de colaboradores, com a mesma checagem de escopo de sempre.
+                $colaboradorSubstituidoId = self::requiredEntityId($input['colaborador_substituido_id'] ?? null, 'colaboradores', 'Nome do colaborador substituído');
+                // Mesmas regras do caminho novo: o colaborador local precisa estar ligado a um contrato oficial elegível (Setor da vaga, escopo, situação).
+                $metadadosLegado = ColaboradorMetadadosElegibilidadeService::metadadosIdDoColaboradorLocal($colaboradorSubstituidoId);
+                $contratoLegado = $metadadosLegado === null ? null : SolicitacaoVagaSubstituicaoService::elegivel($actorUserId, $setorId, $metadadosLegado);
+                if ($contratoLegado === null) {
+                    throw new InvalidArgumentException('Colaborador substituído indisponível: precisa ser um colaborador ativo, desligado ou transferido do Setor da vaga, dentro do seu escopo.');
+                }
+                $contratoSaida = $contratoLegado;
             }
-            if ($dataDesligamento >= $dataPrevistaInicio) {
-                throw new InvalidArgumentException('A data de desligamento do colaborador substituído deve ser anterior à data prevista de início.');
-            }
-            $motivoSaida = self::requiredEnum(
-                $input['motivo_saida'] ?? '',
-                ['desligamento', 'promocao', 'transferencia', 'outros'],
-                'Motivo da saída'
-            );
-            $motivoSaidaOutros = trim((string)($input['motivo_saida_outros'] ?? ''));
-            if ($motivoSaida === 'outros' && $motivoSaidaOutros === '') {
-                throw new InvalidArgumentException('Descreva o motivo da saída quando a opção "Outros" for selecionada.');
-            }
-            if ($motivoSaida !== 'outros') {
-                $motivoSaidaOutros = '';
-            }
+            ['data' => $dataDesligamento, 'motivo' => $motivoSaida, 'outros' => $motivoSaidaOutros] = self::regrasDeSaida($contratoSaida, $input, (string)$dataPrevistaInicio);
         }
 
         return [
@@ -1423,6 +1556,7 @@ class SolicitacaoVaga
             'gestor_solicitante_colaborador_id' => $gestorColaboradorId,
             'tipo_vaga' => $tipoVaga,
             'colaborador_substituido_id' => $colaboradorSubstituidoId,
+            'substituido_metadados_id' => $substituidoMetadadosId,
             'data_desligamento' => $dataDesligamento,
             'motivo_saida' => $motivoSaida,
             'motivo_saida_outros' => $motivoSaidaOutros,

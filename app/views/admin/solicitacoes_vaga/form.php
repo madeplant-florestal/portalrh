@@ -286,18 +286,36 @@ $payload = [
           <h4 class="font-medium text-warning">Campos obrigatórios para substituição</h4>
           <div class="grid gap-4 lg:grid-cols-2">
             <div>
-              <label class="block text-sm font-medium text-text-primary">Nome do colaborador substituído</label>
-              <select name="colaborador_substituido_id" class="mt-1 w-full rounded border px-3 py-2" data-solicitacao-colaborador-substituido="1">
-                <option value="">Selecione</option>
-                <?php foreach ($colaboradores as $colaborador): ?>
-                  <option value="<?= (int)$colaborador['id'] ?>" <?= (int)($form['colaborador_substituido_id'] ?? 0) === (int)$colaborador['id'] ? 'selected' : '' ?>>
-                    <?= Security::e($colaborador['nome'] . ' - ' . $colaborador['cargo_nome']) ?>
-                  </option>
-                <?php endforeach; ?>
+              <?php
+              // Colaborador substituído: contratos do METADADOS no Setor da vaga (busca no servidor; escopo do Gestor validado lá). Começa SEMPRE vazio.
+              $substEscolhido = null;
+              if (!$isShow && ctype_digit((string)($form['substituido_metadados_id'] ?? '')) && (int)$form['substituido_metadados_id'] > 0 && ctype_digit((string)($form['setor_id'] ?? ''))) {
+                  try {
+                      $substEscolhido = SolicitacaoVagaSubstituicaoService::elegivel((int)($currentUserId ?? 0), (int)$form['setor_id'], (int)$form['substituido_metadados_id']);
+                  } catch (Throwable $e) {
+                      $substEscolhido = null;
+                  }
+              }
+              ?>
+              <label class="block text-sm font-medium text-text-primary" for="solicitacao-substituido">Colaborador substituído</label>
+              <?php if (!$isShow): ?>
+                <input type="search" maxlength="80" placeholder="Pesquisar por nome ou matrícula…" aria-label="Pesquisar colaborador substituído" class="mt-1 w-full rounded border px-3 py-2 text-sm" data-solicitacao-substituido-busca="1" autocomplete="off">
+              <?php endif; ?>
+              <select id="solicitacao-substituido" name="substituido_metadados_id" class="mt-1 w-full rounded border px-3 py-2" data-solicitacao-substituido="1" data-url="<?= Security::e(($base ?? '') . '/admin/solicitacoes-vaga/substituicao/colaboradores') ?>">
+                <?php if ($isShow): ?>
+                  <option value=""><?= Security::e((string)($record['substituido_nome'] ?? '—')) ?></option>
+                <?php else: ?>
+                  <option value="">Selecione</option>
+                  <?php if ($substEscolhido !== null): ?>
+                    <option value="<?= (int)$substEscolhido['metadados_id'] ?>" data-demissao-br="<?= Security::e($substEscolhido['demissao_br']) ?>" selected><?= Security::e(SolicitacaoVagaSubstituicaoService::rotulo($substEscolhido)) ?></option>
+                  <?php endif; ?>
+                <?php endif; ?>
               </select>
+              <p class="mt-1 text-xs text-text-secondary" data-solicitacao-substituido-info="1" role="status"></p>
+              <p class="mt-1 hidden text-xs font-medium text-info" data-solicitacao-substituido-nota="1" role="status"></p>
             </div>
             <div>
-              <label class="block text-sm font-medium text-text-primary">Data do desligamento</label>
+              <label class="block text-sm font-medium text-text-primary" data-solicitacao-data-rotulo="1">Data de desligamento</label>
               <input type="text" name="data_desligamento" value="<?= Security::e($form['data_desligamento'] ?? '') ?>" class="mt-1 w-full rounded border px-3 py-2" placeholder="DD/MM/AAAA" data-mask-date="1" data-solicitacao-data-desligamento="1">
             </div>
           </div>
@@ -775,6 +793,56 @@ $payload = [
           <?php endforeach; ?>
         </div>
       </section>
+
+      <?php if ($isShow && in_array($currentRole, ['admin', 'rh'], true) && ($record['tipo_vaga'] ?? '') === 'substituicao'): ?>
+        <section id="correcao-substituido" class="rounded-xl border bg-white p-5 shadow-sm" data-solicitacao-correcao-substituido="1" data-setor-id="<?= (int)$record['setor_id'] ?>">
+          <h3 class="text-lg font-semibold text-text-primary">Corrigir colaborador substituído</h3>
+          <p class="mt-1 text-sm text-text-secondary">
+            Atual: <strong><?= Security::e((string)($record['substituido_nome'] ?? '—')) ?></strong>
+            · Data do desligamento: <strong><?= Security::e((string)($record['data_desligamento_br'] ?? '—')) ?></strong>.
+            A correção não altera aprovações, status, vaga vinculada nem pipeline; fica registrada na auditoria com a justificativa.
+          </p>
+          <details class="mt-3">
+            <summary class="inline-flex cursor-pointer rounded-lg border px-4 py-2 text-sm font-semibold text-text-primary">Corrigir colaborador substituído</summary>
+            <form action="<?= $base ?>/admin/solicitacoes-vaga/<?= (int)$record['id'] ?>/substituido" method="post" class="mt-4 space-y-4" novalidate>
+              <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
+              <div class="grid gap-4 lg:grid-cols-2">
+                <div>
+                  <label class="block text-sm font-medium text-text-primary" for="correcao-substituido-select">Novo colaborador substituído</label>
+                  <input type="search" maxlength="80" placeholder="Pesquisar por nome ou matrícula…" aria-label="Pesquisar colaborador substituído" class="mt-1 w-full rounded border px-3 py-2 text-sm" data-solicitacao-substituido-busca="1">
+                  <select id="correcao-substituido-select" name="substituido_metadados_id" class="mt-1 w-full rounded border px-3 py-2" data-solicitacao-substituido="1" required>
+                    <option value="">Selecione</option>
+                  </select>
+                  <p class="mt-1 text-xs text-text-secondary" data-solicitacao-substituido-info="1" role="status"></p>
+                  <p class="mt-1 hidden text-xs font-medium text-info" data-solicitacao-substituido-nota="1" role="status"></p>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-text-primary" for="correcao-substituido-data" data-solicitacao-data-rotulo="1">Data de desligamento</label>
+                  <input id="correcao-substituido-data" type="text" name="data_desligamento" class="mt-1 w-full rounded border px-3 py-2" placeholder="DD/MM/AAAA" data-mask-date="1" data-solicitacao-data-desligamento="1">
+                </div>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-text-primary">Motivo da saída</label>
+                <div class="form-choice-group is-inline is-compact mt-2">
+                  <?php foreach ($motivoSaidaLabels as $value => $label): ?>
+                    <label class="form-choice-card text-sm">
+                      <input type="radio" name="motivo_saida" value="<?= $value ?>" data-solicitacao-motivo-saida="1">
+                      <span><?= Security::e($label) ?></span>
+                    </label>
+                  <?php endforeach; ?>
+                </div>
+                <input type="text" name="motivo_saida_outros" maxlength="255" placeholder="Complemento do motivo (obrigatório em Outros)" class="mt-2 hidden w-full rounded border px-3 py-2" data-solicitacao-motivo-outros="1">
+                <p class="mt-1 text-xs text-text-secondary">O motivo acompanha a situação: Desligado = desligamento; Transferido = transferência; Ativo = você escolhe.</p>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-text-primary" for="correcao-substituido-justificativa">Justificativa da correção *</label>
+                <textarea id="correcao-substituido-justificativa" name="justificativa" rows="3" maxlength="500" required class="mt-1 w-full rounded border px-3 py-2" placeholder="Explique por que o colaborador substituído está sendo corrigido (10 a 500 caracteres)."></textarea>
+              </div>
+              <button type="submit" class="rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800">Salvar correção</button>
+            </form>
+          </details>
+        </section>
+      <?php endif; ?>
 
       <section class="rounded-xl border bg-white p-5 shadow-sm">
         <h3 class="text-lg font-semibold text-text-primary">Auditoria</h3>

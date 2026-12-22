@@ -2,6 +2,17 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.22.3",
+      "data": "2026-12-22",
+      "titulo": "Colaborador substituído nas solicitações de vaga",
+      "resumo": "Na solicitação de substituição, a lista passa a mostrar todos os colaboradores do setor da vaga, e o RH pode corrigir o colaborador informado.",
+      "alteracoes": [
+        {"modulo": "Solicitações de Vaga", "tipo": "correcao", "descricao": "O campo Colaborador substituído agora lista todos os colaboradores ativos, desligados e transferidos do setor da vaga (e não apenas um), com pesquisa por nome ou matrícula. O Gestor vê somente os setores que gerencia."},
+        {"modulo": "Solicitações de Vaga", "tipo": "melhoria", "descricao": "O colaborador transferido aparece identificado como Transferido e não é tratado como desligado. O desligamento oficial preenche a data automaticamente; para ativo ou transferido, informe a data prevista de saída."},
+        {"modulo": "Solicitações de Vaga", "tipo": "novidade", "descricao": "O RH e o Admin podem corrigir o colaborador substituído (e a data) mesmo em solicitações já aprovadas, com justificativa obrigatória. A correção fica registrada na auditoria e não altera aprovação, status nem a vaga."}
+      ]
+    },
+    {
       "versao": "2026.12.22.2",
       "data": "2026-12-22",
       "titulo": "Correção no Banco de Talentos e no Kanban",

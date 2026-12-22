@@ -82,7 +82,8 @@ $removeItems = @(
   "tailwind.config.js",
   "postcss.config.js",
   "playwright.config.js",
-  "deploy.ps1"
+  "deploy.ps1",
+  "scripts\verificar-pacote.ps1"
 )
 foreach ($item in $removeItems) {
   $target = Join-Path $destApp $item
@@ -118,6 +119,12 @@ if (Test-Path $publicUploadsTarget) {
   Remove-Item $publicUploadsTarget -Recurse -Force
 }
 New-Item -ItemType Directory -Path $publicUploadsTarget -Force | Out-Null
+
+# 4.2) Segurança: o pacote NUNCA leva configuração local nem segredo (app/config/local.php, .env, chaves, logs, temporários).
+# Remove o que é exclusivamente local e RECUSA gerar o ZIP se sobrar qualquer item local ou valor secreto conhecido do local.php real
+# (o local.php do repositório só é LIDO para essa comparação; nunca é copiado nem alterado). Ver scripts/verificar-pacote.ps1.
+Write-Host "Verificando configuração local/segredos no pacote..." -ForegroundColor Yellow
+& (Join-Path $repoRoot "scripts\verificar-pacote.ps1") -Pasta $destApp -ConfigLocal (Join-Path $repoRoot "app\config\local.php") -Limpar
 
 # 5) Compactar em ZIP
 $zipPath = Join-Path $destRoot ("$PackageName.zip")

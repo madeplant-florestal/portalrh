@@ -52,7 +52,7 @@ final class CandidaturaAcessoSetorialService
             $colSetor = 'v.setor_id';
         }
         $stmt = Database::conn()->prepare(
-            "SELECT c.id, c.vaga_id, {$colSetor} AS setor_id FROM candidaturas c INNER JOIN vagas v ON v.id = c.vaga_id WHERE c.id = ? AND {$where} LIMIT 1"
+            "SELECT c.id, c.vaga_id, {$colSetor} AS setor_id FROM candidaturas c INNER JOIN vagas v ON v.id = c.vaga_id WHERE c.id = ? AND {$where} AND " . VagaVisibilidadeService::sqlVisivelAoUsuario('v') . " LIMIT 1"
         );
         $stmt->execute($params);
         $r = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -76,7 +76,7 @@ final class CandidaturaAcessoSetorialService
         $linha = Candidatura::acharEscopo($escopo, $candidaturaId);
         if ($linha === null && $escopo->ehGlobal()) {
             // Global sem schema de setor: usa a mesma projeção mínima sem depender de vagas.setor_id.
-            $stmt = Database::conn()->prepare('SELECT c.id, c.vaga_id, c.nome, c.status, c.stage_id, c.created_at, v.titulo AS vaga_titulo FROM candidaturas c INNER JOIN vagas v ON v.id = c.vaga_id WHERE c.id = ? LIMIT 1');
+            $stmt = Database::conn()->prepare('SELECT c.id, c.vaga_id, c.nome, c.status, c.stage_id, c.created_at, v.titulo AS vaga_titulo FROM candidaturas c INNER JOIN vagas v ON v.id = c.vaga_id WHERE c.id = ? AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') . ' LIMIT 1');
             $stmt->execute([$candidaturaId]);
             $linha = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         }

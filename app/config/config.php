@@ -41,6 +41,7 @@ return [
     ],
     'security' => [
         'csrf_key' => 'csrf_token',
+        'vagas_confidenciais_chave' => '', // VC-01: chave (>= 32 caracteres aleatórios) que protege os links das vagas confidenciais; defina SÓ em app/config/local.php; vazio = links confidenciais desativados
         'session_name' => 'RHMADEPLANTSESSID',
         'supervisor_email' => 'admin@seu-dominio.com.br',
         'supervisor_password' => '', // defina SOMENTE em app/config/local.php (não versionado); vazio = "garantir Supervisor" recusado

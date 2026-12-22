@@ -41,6 +41,10 @@ try {
 
     $router->get('/vagas', [HomeController::class, 'index']);
     $router->get('/vaga/{id}', [HomeController::class, 'vaga']);
+    // VC-01: vagas confidenciais — acesso externo SÓ pelo link exclusivo (sem login do candidato)
+    $router->get('/oportunidade/{token}', [OportunidadeController::class, 'ver']);
+    $router->post('/oportunidade/{token}/candidatar', [OportunidadeController::class, 'candidatar']);
+    $router->post('/oportunidade/{token}/check-cpf', [OportunidadeController::class, 'checkCpf']);
     // API pública somente-leitura das vagas abertas (consumida por madeplant.com.br/trabalhe-conosco).
     // Mesma fonte de /vagas (Vaga::allActive()); só GET — qualquer outro método cai no 404 do Router.
     $router->get('/api/public/vagas', [PublicVagasApiController::class, 'index']);
@@ -266,6 +270,12 @@ try {
     // Publica um rascunho de vaga (originado de Solicitação de Vaga aprovada) — a partir daí
     // aparece na página pública.
     $router->post('/admin/vagas/{id}/publicar', [AdminVagasController::class, 'publicar']);
+    // VC-01: gerenciamento do link exclusivo das vagas confidenciais (Admin/RH)
+    $router->post('/admin/vagas/{id}/link/copiar', [AdminVagasController::class, 'linkCopiar']);
+    $router->get('/admin/vagas/{id}/link/formulario', [AdminVagasController::class, 'linkFormulario']);
+    $router->post('/admin/vagas/{id}/link/suspender', [AdminVagasController::class, 'linkSuspender']);
+    $router->post('/admin/vagas/{id}/link/reativar', [AdminVagasController::class, 'linkReativar']);
+    $router->post('/admin/vagas/{id}/link/regenerar', [AdminVagasController::class, 'linkRegenerar']);
     $router->get('/admin/vagas/{id}/talentos', [AdminVagasController::class, 'talentos']);
     $router->get('/admin/solicitacoes-vaga', [AdminSolicitacoesVagaController::class, 'index']);
     $router->get('/admin/solicitacoes-vaga/kanban', [AdminSolicitacoesVagaKanbanController::class, 'index']);

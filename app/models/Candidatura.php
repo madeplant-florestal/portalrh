@@ -93,7 +93,7 @@ class Candidatura
         RecruitmentWebhookSchemaService::ensureSchema();
         self::ensureStageColumn();
         self::ensureIndicacaoColumns();
-        $sql = 'SELECT c.*, v.titulo AS vaga_titulo, v.empresa_id AS vaga_empresa_id, e.nome AS vaga_empresa_nome,
+        $sql = 'SELECT c.*, v.titulo AS vaga_titulo, v.empresa_id AS vaga_empresa_id, e.nome AS vaga_empresa_nome' . VagaVisibilidadeService::colunaSelect() . ',
                        s.nome as stage_nome, s.slug as stage_slug, s.cor as stage_cor,
                        m.interview_date, m.interview_time, m.interview_location, m.interview_link,
                        m.admission_date, m.admission_notes, m.test_name, m.deadline,
@@ -105,7 +105,7 @@ class Candidatura
                 LEFT JOIN candidatura_stage_metadata m ON m.candidatura_id = c.id
                 LEFT JOIN solicitacoes_vaga sv ON sv.id = v.solicitacao_vaga_id
                 LEFT JOIN setores st ON st.id = sv.setor_id
-                WHERE 1=1';
+                WHERE ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v'); // VC-01: candidatura de vaga confidencial só para Admin/RH
         $params = [];
         if (!empty($filters['vaga_id'])) { $sql .= ' AND c.vaga_id = ?'; $params[] = (int)$filters['vaga_id']; }
         // Setor da vaga (via Solicitação de Vaga) — SETOR_NAO_INFORMADO nunca é escondido do RH,
@@ -127,13 +127,17 @@ class Candidatura
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public static function find(int $id): ?array
+    /**
+     * VC-01: por padrão respeita a política da SESSÃO (candidatura de vaga confidencial = só Admin/RH). `$ignorarVisibilidade` é só para o
+     * fluxo público de candidatura recém-gravada e para integrações internas que já validaram o acesso.
+     */
+    public static function find(int $id, bool $ignorarVisibilidade = false): ?array
     {
         PipelineStage::ensureRecruitmentLifecycle();
         RecruitmentWebhookSchemaService::ensureSchema();
         self::ensureStageColumn();
         self::ensureIndicacaoColumns();
-        $sql = 'SELECT c.*, v.titulo AS vaga_titulo, v.empresa_id AS vaga_empresa_id, e.nome AS vaga_empresa_nome,
+        $sql = 'SELECT c.*, v.titulo AS vaga_titulo, v.empresa_id AS vaga_empresa_id, e.nome AS vaga_empresa_nome' . VagaVisibilidadeService::colunaSelect() . ',
                        s.nome as stage_nome, s.slug as stage_slug, s.cor as stage_cor,
                        m.interview_date, m.interview_time, m.interview_location, m.interview_link,
                        m.admission_date, m.admission_notes, m.test_name, m.deadline
@@ -142,7 +146,7 @@ class Candidatura
                 LEFT JOIN empresas e ON e.id = v.empresa_id
                 LEFT JOIN pipeline_stages s ON s.id = c.stage_id
                 LEFT JOIN candidatura_stage_metadata m ON m.candidatura_id = c.id
-                WHERE c.id = ? LIMIT 1';
+                WHERE c.id = ?' . ($ignorarVisibilidade ? '' : ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v')) . ' LIMIT 1';
         $stmt = Database::conn()->prepare($sql);
         $stmt->execute([$id]);
         $data = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -222,7 +226,7 @@ class Candidatura
                 INNER JOIN vagas v ON v.id = c.vaga_id'
             . ($temSetor && !$contar ? ' LEFT JOIN setores st ON st.id = v.setor_id' : '')
             . ($contar ? '' : ' LEFT JOIN pipeline_stages s ON s.id = c.stage_id')
-            . ' WHERE ' . $condEscopo
+            . ' WHERE ' . $condEscopo . ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') // VC-01
             // Etapa 3.2C.1 (complemento): para quem não é global, vaga em RASCUNHO (nunca publicada: ativo = 0 e sem publicada_em) não expõe
             // nada — nem candidaturas, nem título em busca/filtro/paginação/contador. Admin/RH (global) seguem vendo tudo.
             . ($escopo->ehGlobal() ? '' : ' AND NOT (v.ativo = 0 AND v.publicada_em IS NULL)');
@@ -612,7 +616,7 @@ class Candidatura
         $page = max(1, $page);
         $perPage = max(1, min(100, $perPage));
         $offset = ($page - 1) * $perPage;
-        $where = ['c.indicacao_colaborador = 1'];
+        $where = ['c.indicacao_colaborador = 1', VagaVisibilidadeService::sqlVisivelAoUsuario('v')]; // VC-01: vaga confidencial só para Admin/RH
         $params = [];
 
         $q = trim((string)($filters['q'] ?? ''));
@@ -695,7 +699,7 @@ class Candidatura
         PipelineStage::ensureRecruitmentLifecycle();
         self::ensureStageColumn();
         self::ensureIndicacaoColumns();
-        $where = ['c.indicacao_colaborador = 1'];
+        $where = ['c.indicacao_colaborador = 1', VagaVisibilidadeService::sqlVisivelAoUsuario('v')]; // VC-01: vaga confidencial só para Admin/RH
         $params = [];
         $payment = trim((string)($filters['pagamento'] ?? ''));
         if ($payment === 'pendente') {
@@ -716,7 +720,7 @@ class Candidatura
         RecruitmentWebhookSchemaService::ensureSchema();
         self::ensureStageColumn();
         self::ensureIndicacaoColumns();
-        $where = ['c.indicacao_colaborador = 1'];
+        $where = ['c.indicacao_colaborador = 1', VagaVisibilidadeService::sqlVisivelAoUsuario('v')]; // VC-01: vaga confidencial só para Admin/RH
         $params = [];
 
         $q = trim((string)($filters['q'] ?? ''));

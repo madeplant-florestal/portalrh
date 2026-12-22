@@ -131,8 +131,50 @@ $editing = !empty($vaga);
         </div>
       <?php endif; ?>
     </div>
+    <?php if (!empty($visibilidadeSuportada)): ?>
+    <fieldset class="rounded-ds-md border border-border p-4" data-vaga-visibilidade="1">
+      <legend class="px-1 text-sm font-semibold text-text-primary">Visibilidade da vaga</legend>
+      <select name="visibilidade" class="mt-1 h-11 w-full rounded-ds-md border border-border bg-surface px-3 text-[14px] sm:w-72" data-visibilidade-select="1" data-visibilidade-original="<?= Security::e((string)$visibilidadeAtual) ?>">
+        <option value="publica" <?= $visibilidadeAtual !== 'confidencial' ? 'selected' : '' ?>>Pública — aparece no site</option>
+        <option value="confidencial" <?= $visibilidadeAtual === 'confidencial' ? 'selected' : '' ?>>Confidencial — só por link exclusivo</option>
+      </select>
+      <p class="mt-2 text-xs text-text-secondary">Vaga confidencial não aparece no site, em buscas nem na API pública. Só quem recebe o link exclusivo consegue se candidatar, e só Admin e RH enxergam a vaga e as candidaturas dentro do Portal.</p>
+      <?php if (empty($visibilidadeProntoLinks['ok'])): ?>
+        <p class="mt-2 rounded border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-primary"><?= Security::e((string)$visibilidadeProntoLinks['erro']) ?> Enquanto isso, não é possível tornar vagas confidenciais.</p>
+      <?php endif; ?>
+      <div data-visibilidade-aviso="1" class="mt-2 hidden text-xs text-text-secondary">
+        <?php if (!empty($visibilidadeComSolicitacao)): ?>
+          <strong>Atenção:</strong> esta vaga nasceu de uma Solicitação de Vaga. A solicitação continua visível para o solicitante, os aprovadores e os Gestores do setor; a vaga e as candidaturas não.
+        <?php else: ?>
+          O link exclusivo é criado automaticamente ao salvar e fica disponível na listagem de vagas.
+        <?php endif; ?>
+      </div>
+      <?php if (!empty($visibilidadeComSolicitacao)): ?>
+      <div class="mt-3 hidden rounded border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-semibold text-text-primary" role="alert" data-visibilidade-origem="1">
+        A solicitação de origem permanece visível aos usuários autorizados no fluxo de aprovação. Para processos totalmente sigilosos, crie uma vaga diretamente pelo RH.
+      </div>
+      <label class="mt-2 hidden items-start gap-2 text-sm" data-visibilidade-confirmar-origem="1">
+        <input type="checkbox" name="confirmar_origem_solicitacao" value="1" class="mt-1" />
+        <span>Li o aviso e confirmo que a solicitação de origem continuará visível no fluxo de aprovação.</span>
+      </label>
+      <?php endif; ?>
+      <label class="mt-3 hidden items-start gap-2 text-sm" data-visibilidade-confirmar="1">
+        <input type="checkbox" name="confirmar_visibilidade" value="1" class="mt-1" />
+        <span data-confirmar-texto="1" data-texto-publica="Confirmo que esta vaga será divulgada publicamente no site e que o link exclusivo deixará de funcionar." data-texto-confidencial="Confirmo a mudança para confidencial<?= !empty($visibilidadeVagaPublicada) ? ' (a vaga está publicada: ela sai do site)' : '' ?>.">Confirmo a mudança de visibilidade.</span>
+      </label>
+      <?php if (!empty($visibilidadeHistorico)): ?>
+        <details class="mt-3 text-xs text-text-secondary"><summary class="cursor-pointer font-semibold">Histórico de visibilidade e link</summary>
+          <ul class="mt-2 space-y-1">
+            <?php foreach ($visibilidadeHistorico as $h): ?>
+              <li><?= Security::e((string)$h['criado_em']) ?> — <?= Security::e((string)$h['evento']) ?><?= !empty($h['detalhe']) ? ' (' . Security::e((string)$h['detalhe']) . ')' : '' ?></li>
+            <?php endforeach; ?>
+          </ul>
+        </details>
+      <?php endif; ?>
+    </fieldset>
+    <?php endif; ?>
     <label class="inline-flex items-center space-x-2">
-      <input type="checkbox" name="ativo" <?= !empty($vaga['ativo']) ? 'checked' : '' ?> />
+      <input type="checkbox" name="ativo" <?= VagaVisibilidadeService::estaAberta($vaga) ? 'checked' : '' ?> />
       <span class="text-sm">Ativo</span>
     </label>
     <div class="responsive-form-actions pt-2">
@@ -153,3 +195,6 @@ $editing = !empty($vaga);
   </section>
   <?php endif; ?>
 </div>
+<?php if (!empty($visibilidadeSuportada)): ?>
+<script src="<?= Security::e($base) ?>/assets/vagas-confidenciais.js?v=<?= urlencode(Config::assetVersion('assets/vagas-confidenciais.js')) ?>" defer></script>
+<?php endif; ?>

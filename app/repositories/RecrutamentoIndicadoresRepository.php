@@ -61,8 +61,8 @@ class RecrutamentoIndicadoresRepository
         $sql = 'SELECT c.id, c.vaga_id, c.stage_id, c.created_at
                 FROM candidaturas c
                 INNER JOIN vagas v ON v.id = c.vaga_id
-                WHERE ' . implode(' AND ', $where) . '
-                ORDER BY c.created_at ASC';
+                WHERE ' . implode(' AND ', $where) . ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') . '
+                ORDER BY c.created_at ASC'; // VC-01: indicadores nunca contam vaga confidencial para quem não é Admin/RH
 
         $stmt = $this->connection()->prepare($sql);
         $stmt->execute($params);
@@ -162,7 +162,7 @@ class RecrutamentoIndicadoresRepository
     public function resumirAnunciosEPosicoes(?int $empresaId): array
     {
         $where = [
-            'v.ativo = 1',
+            VagaVisibilidadeService::sqlAberta('v'), // VC-01: pública = ativo 1; confidencial = recebimento_confidencial 1 (e só Admin/RH a enxergam, abaixo)
             "(v.solicitacao_vaga_id IS NULL OR (sv.status_fluxo = '" . SolicitacaoVaga::STATUS_APROVADA . "'"
                 . " AND st.slug NOT IN ('fechada', 'cancelada') AND sv.cancelada_em IS NULL AND "
                 . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusaoProcesso(SolicitacaoVaga::COLUNAS_COLABORADOR_PROCESSO) . '))',
@@ -180,7 +180,7 @@ class RecrutamentoIndicadoresRepository
              LEFT JOIN solicitacao_vaga_stages st ON st.id = sv.situacao_kanban_id
              LEFT JOIN setores se ON se.id = sv.setor_id
              LEFT JOIN cargos c ON c.id = sv.cargo_id
-             WHERE ' . implode(' AND ', $where)
+             WHERE ' . implode(' AND ', $where) . ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v')
         );
         $stmt->execute($params);
 
@@ -288,7 +288,7 @@ class RecrutamentoIndicadoresRepository
                 FROM pesquisas_experiencia pe
                 INNER JOIN candidaturas c ON c.id = pe.candidatura_id
                 INNER JOIN vagas v ON v.id = c.vaga_id
-                WHERE ' . implode(' AND ', $where);
+                WHERE ' . implode(' AND ', $where) . ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v');
         $stmt = $this->connection()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -304,7 +304,7 @@ class RecrutamentoIndicadoresRepository
     /** Vagas para o filtro — todas (fechadas/inativas também podem ter candidaturas históricas). */
     public function opcoesVagas(): array
     {
-        $sql = 'SELECT id, titulo FROM vagas ORDER BY created_at DESC';
+        $sql = 'SELECT v.id, v.titulo FROM vagas v WHERE ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') . ' ORDER BY v.created_at DESC';
         return $this->connection()->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
 }

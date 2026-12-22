@@ -8,10 +8,12 @@
 <!-- Faixa institucional do topo: sangra até a borda (isFullBleed) -->
 <section class="relative overflow-hidden" style="background: linear-gradient(160deg, #2E3919 0%, #3B4822 100%);">
   <div class="relative mx-auto max-w-6xl px-4 py-10 sm:py-14">
+    <?php if (empty($modoConfidencial)): ?>
     <a href="<?= $base ?>/vagas" class="inline-flex items-center gap-1.5 text-ds-label font-medium text-white/80 hover:text-white">
       <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg>
       Voltar às vagas
     </a>
+    <?php endif; ?>
     <?php if (trim((string)$vaga['area']) !== ''): ?>
       <p class="mt-5 text-ds-label font-semibold uppercase tracking-widest text-primary-100/80"><?= Security::e($vaga['area']) ?></p>
     <?php endif; ?>
@@ -77,7 +79,7 @@
   <div id="candidatura" class="mt-10 scroll-mt-6 rounded-ds-lg border border-border bg-surface p-6 shadow-resting sm:p-8">
     <h2 class="text-ds-h3 font-bold text-text-primary">Candidate-se para esta vaga</h2>
     <p class="mt-1 text-ds-body text-text-secondary">Preencha seus dados e anexe seu currículo em PDF. Leva menos de 3 minutos.</p>
-    <form class="mt-6 space-y-5" action="<?= $base ?>/candidatar/<?= (int)$vaga['id'] ?>" method="post" enctype="multipart/form-data">
+    <form class="mt-6 space-y-5" action="<?= $base ?><?= Security::e($acaoCandidatura ?? ('/candidatar/' . (int)$vaga['id'])) ?>" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="<?= Security::e($csrf) ?>">
       <div>
         <label class="block text-ds-label font-semibold text-text-primary">Nome completo</label>
@@ -102,7 +104,7 @@
           CPF
           <span class="ml-1 cursor-help text-text-muted" title="Precisamos do seu CPF para evitar candidaturas duplicadas e garantir a integridade do processo seletivo">ℹ️</span>
         </label>
-        <input type="text" name="cpf" id="cpf" maxlength="14" required data-cpf-input="1" data-vaga-id="<?= (int)$vaga['id'] ?>" placeholder="000.000.000-00"
+        <input type="text" name="cpf" id="cpf" maxlength="14" required data-cpf-input="1" <?= !empty($urlCheckCpf) ? 'data-check-url="' . Security::e($urlCheckCpf) . '"' : 'data-vaga-id="' . (int)$vaga['id'] . '"' ?> placeholder="000.000.000-00"
                class="mt-1.5 h-11 w-full rounded-ds-md border border-border bg-surface px-3 text-[14px] text-text-primary focus:border-focus focus:outline-none focus:ring-2 focus:ring-primary-100" />
         <div id="cpf-error" data-cpf-error="exists" class="mt-1 hidden text-sm text-danger">Você já se candidatou a esta vaga. Acompanhe o resultado ou candidate-se a outra vaga.</div>
         <div id="cpf-invalid" data-cpf-error="invalid" class="mt-1 hidden text-sm text-danger">CPF inválido. Verifique os dígitos.</div>

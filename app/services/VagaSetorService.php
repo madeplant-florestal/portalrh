@@ -229,6 +229,7 @@ final class VagaSetorService
                 LEFT JOIN solicitacoes_vaga s ON s.id = v.solicitacao_vaga_id
                 LEFT JOIN setores ss ON ss.id = s.setor_id
                 ' . ($suporta ? 'LEFT JOIN setores sa ON sa.id = v.setor_id' : 'LEFT JOIN setores sa ON 1 = 0') . '
+                WHERE ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') . '
                 ORDER BY v.id';
         $vagas = $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
         $porNome = [];

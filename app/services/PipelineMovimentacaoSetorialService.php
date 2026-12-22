@@ -118,7 +118,7 @@ final class PipelineMovimentacaoSetorialService
         }
         $params = [$candidaturaId];
         $cond = $escopo->sqlSetorId('v.setor_id', $params);
-        $stmt = Database::conn()->prepare('SELECT c.id FROM candidaturas c INNER JOIN vagas v ON v.id = c.vaga_id WHERE c.id = ? AND ' . $cond . ' LIMIT 1' . ($sobLock ? ' FOR UPDATE' : ''));
+        $stmt = Database::conn()->prepare('SELECT c.id FROM candidaturas c INNER JOIN vagas v ON v.id = c.vaga_id WHERE c.id = ? AND ' . $cond . ' AND ' . VagaVisibilidadeService::sqlSomentePublicas('v') . ' LIMIT 1' . ($sobLock ? ' FOR UPDATE' : ''));
         $stmt->execute($params);
         if ($stmt->fetchColumn() === false) {
             return $this->negar('not_found', 'Candidatura não encontrada.'); // inexistente = fora do escopo = vaga sem setor

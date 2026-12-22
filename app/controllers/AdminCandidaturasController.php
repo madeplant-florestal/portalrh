@@ -397,7 +397,7 @@ class AdminCandidaturasController extends Controller
         Auth::requireRole(['admin', 'rh']);
         $documento = CandidaturaDocumento::find((int)$docId);
         // Nunca confiar só no id do documento: precisa pertencer à candidatura da URL.
-        if (!$documento || (int)$documento['candidatura_id'] !== (int)$id) {
+        if (!$documento || (int)$documento['candidatura_id'] !== (int)$id || !VagaVisibilidadeService::usuarioPodeVerCandidatura((int)$id)) { // VC-01: documento de vaga confidencial só para Admin/RH
             http_response_code(404); echo 'Documento não encontrado'; return;
         }
         $dir = STORAGE_PATH . DIRECTORY_SEPARATOR . 'candidatura_documentos';
@@ -501,6 +501,11 @@ class AdminCandidaturasController extends Controller
         if (!Security::csrfCheck($_POST['csrf'] ?? '')) {
             http_response_code(400);
             echo 'Falha na verificação de segurança (CSRF).';
+            return;
+        }
+        if (!VagaVisibilidadeService::usuarioPodeVerCandidatura((int)$id)) { // VC-01
+            http_response_code(404);
+            echo 'Candidatura não encontrada.';
             return;
         }
         $checked = isset($_POST['indicacao_colaborador']) && (string)$_POST['indicacao_colaborador'] === '1';

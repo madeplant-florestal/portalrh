@@ -2,6 +2,18 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.22.4",
+      "data": "2026-12-22",
+      "titulo": "Vagas confidenciais",
+      "resumo": "O RH pode marcar uma vaga como confidencial: ela não aparece no site e só recebe candidaturas por um link exclusivo.",
+      "alteracoes": [
+        {"modulo": "Vagas", "tipo": "novidade", "descricao": "Nova opção Visibilidade no cadastro da vaga (Pública ou Confidencial). Vaga confidencial não aparece no site, nas buscas nem na lista pública de vagas."},
+        {"modulo": "Vagas", "tipo": "novidade", "descricao": "Cada vaga confidencial tem um link exclusivo para o RH divulgar. Na lista de vagas é possível copiar o link, ver o formulário, suspender a divulgação, reativar e gerar um novo link (o anterior deixa de funcionar na hora)."},
+        {"modulo": "Recrutamento", "tipo": "melhoria", "descricao": "Somente Admin e RH enxergam vagas confidenciais, as candidaturas e o Kanban delas, que aparecem com um cadeado. Gestor e Viewer não veem esses dados nem os contadores deles."},
+        {"modulo": "Recrutamento", "tipo": "melhoria", "descricao": "Candidaturas de vagas confidenciais não são enviadas para automações externas (webhooks)."}
+      ]
+    },
+    {
       "versao": "2026.12.22.3",
       "data": "2026-12-22",
       "titulo": "Colaborador substituído nas solicitações de vaga",

@@ -24,6 +24,22 @@ class AdminVagasController extends Controller
         }
         $setorial = $acesso['modo'] === RecrutamentoLeituraSetorialService::MODO_SETORIAL;
         $vagas = $setorial ? Vaga::listarSetorial($acesso['escopo']) : Vaga::all();
+        // VC-01: filtro de visibilidade (só Admin/RH, que são quem enxerga confidenciais) e situação do link de cada vaga confidencial.
+        $filtroVisibilidade = '';
+        $linksPorVaga = [];
+        $suporteConfidencial = !$setorial && VagaVisibilidadeService::schemaSuporta() && VagaVisibilidadeService::podeGerenciar();
+        if ($suporteConfidencial) {
+            $f = (string)($_GET['visibilidade'] ?? '');
+            $filtroVisibilidade = in_array($f, [VagaVisibilidadeService::PUBLICA, VagaVisibilidadeService::CONFIDENCIAL], true) ? $f : '';
+            if ($filtroVisibilidade !== '') {
+                $vagas = array_values(array_filter($vagas, static fn(array $v): bool => ($v['visibilidade'] ?? 'publica') === $filtroVisibilidade));
+            }
+            foreach ($vagas as $v) {
+                if (($v['visibilidade'] ?? '') === VagaVisibilidadeService::CONFIDENCIAL) {
+                    $linksPorVaga[(int)$v['id']] = VagaLinkConfidencialService::linkDaVaga((int)$v['id']);
+                }
+            }
+        }
         $podeTalentos = !$setorial && $this->podeVerTalentos();
         $vagaCriada = $podeTalentos ? (int)($_SESSION['vaga_criada_id'] ?? 0) : 0;
         unset($_SESSION['vaga_criada_id']);
@@ -32,6 +48,10 @@ class AdminVagasController extends Controller
             'vagaCriada' => $vagaCriada,
             'vagas' => $vagas,
             'somenteLeitura' => $setorial,
+            'suporteConfidencial' => $suporteConfidencial,
+            'filtroVisibilidade' => $filtroVisibilidade,
+            'linksPorVaga' => $linksPorVaga,
+            'prontoLinks' => $suporteConfidencial ? VagaLinkConfidencialService::prontoParaLinks() : ['ok' => false, 'erro' => null],
             // Gestor sem Setor gerenciado: a lista vem vazia (escopo vazio nunca é global) — a tela explica o motivo.
             'semSetorGerenciado' => $setorial && $acesso['escopo']->codigos() === [],
             'flashSuccess' => Security::sanitizeString($_GET['ok'] ?? ''),
@@ -49,7 +69,7 @@ class AdminVagasController extends Controller
             'empresas' => $this->empresaRepository->allOptions(),
             'beneficiosCatalogo' => Beneficio::allActive(),
             'beneficioIdsSelecionados' => [],
-        ] + $this->setorView(null) + $this->cargoView(null), 'layouts/app-shell');
+        ] + $this->setorView(null) + $this->cargoView(null) + $this->visibilidadeView(null), 'layouts/app-shell');
     }
 
     public function store(): void
@@ -65,6 +85,10 @@ class AdminVagasController extends Controller
             'empresa_id' => $_POST['empresa_id'] ?? null,
             'ativo' => isset($_POST['ativo']) ? 1 : 0,
         ];
+        $comVisibilidade = VagaVisibilidadeService::schemaSuporta() && VagaVisibilidadeService::podeGerenciar();
+        if ($comVisibilidade) {
+            $data['visibilidade'] = VagaVisibilidadeService::normalizar($_POST['visibilidade'] ?? '');
+        }
         $beneficioIds = array_map('intval', $_POST['beneficio_ids'] ?? []);
         $postadoSetor = $_POST['setor_id'] ?? '';
         $postadoCargo = $_POST['cargo_id'] ?? '';
@@ -76,11 +100,19 @@ class AdminVagasController extends Controller
                 'empresas' => $this->empresaRepository->allOptions(),
                 'beneficiosCatalogo' => Beneficio::allActive(),
                 'beneficioIdsSelecionados' => $beneficioIds,
-            ] + $this->setorView(null, $postadoSetor) + $this->cargoView(null, $postadoCargo), 'layouts/app-shell');
+            ] + $this->setorView(null, $postadoSetor) + $this->cargoView(null, $postadoCargo) + $this->visibilidadeView(null), 'layouts/app-shell');
         };
         if (!$data['titulo'] || !$data['descricao'] || !$data['requisitos']) {
             $renderErro('Preencha os campos obrigatórios');
             return;
+        }
+        // VC-01: vaga confidencial só nasce se o link exclusivo puder ser criado (chave + base_url configuradas) — nunca fica "confidencial sem link".
+        if (($data['visibilidade'] ?? '') === VagaVisibilidadeService::CONFIDENCIAL) {
+            $pronto = VagaLinkConfidencialService::prontoParaLinks();
+            if (!$pronto['ok']) {
+                $renderErro((string)$pronto['erro']);
+                return;
+            }
         }
         // Etapa 3.2A: setor responsável OBRIGATÓRIO e validado no servidor (nunca só pelo HTML): o id do POST é revalidado contra o cadastro oficial.
         $svc = new VagaSetorService();
@@ -101,6 +133,16 @@ class AdminVagasController extends Controller
             $this->assertEmpresaValida($data['empresa_id']);
             $data['setor_id'] = $validacaoSetor['setor_id'];
             $vagaId = Vaga::create($data);
+            if (($data['visibilidade'] ?? '') === VagaVisibilidadeService::CONFIDENCIAL) {
+                $uid = (int)($_SESSION['user_id'] ?? 0) ?: null;
+                VagaVisibilidadeService::auditar($vagaId, 'vaga_confidencial_criada', $uid, 'ativo=' . (int)$data['ativo']);
+                $link = VagaLinkConfidencialService::garantirLink($vagaId, $uid);
+                if (!$link['ok']) {
+                    // sem link a vaga não pode ficar publicada: nunca expor por engano
+                    Database::conn()->prepare('UPDATE vagas SET ativo = 0, recebimento_confidencial = 0 WHERE id = ?')->execute([$vagaId]);
+                    throw new RuntimeException('A vaga foi salva como rascunho confidencial, mas o link exclusivo não pôde ser criado: ' . (string)$link['erro']);
+                }
+            }
             $_SESSION['vaga_criada_id'] = $vagaId; // a listagem oferece a consulta de talentos compatíveis
             Vaga::syncBeneficios($vagaId, $beneficioIds);
             if ($validacaoSetor['setor_id'] !== null) {
@@ -125,7 +167,7 @@ class AdminVagasController extends Controller
             'beneficiosCatalogo' => Beneficio::allActive(),
             'beneficioIdsSelecionados' => Vaga::beneficioIdsSelecionados((int)$vaga['id']),
             'talentos' => $this->resumoTalentos($vaga),
-        ] + $this->setorView($vaga) + $this->cargoView($vaga), 'layouts/app-shell');
+        ] + $this->setorView($vaga) + $this->cargoView($vaga) + $this->visibilidadeView($vaga), 'layouts/app-shell');
     }
 
     public function update(string $id): void
@@ -144,6 +186,14 @@ class AdminVagasController extends Controller
         $beneficioIds = array_map('intval', $_POST['beneficio_ids'] ?? []);
         $atual = Vaga::find((int)$id);
         if (!$atual) { http_response_code(404); echo 'Vaga não encontrada'; return; }
+        // VC-01: visibilidade só muda por Admin/RH; mudar com a vaga publicada exige confirmação explícita (sai do/entra no site).
+        $visibilidadeAtual = (string)($atual['visibilidade'] ?? VagaVisibilidadeService::PUBLICA);
+        $visibilidadeNova = $visibilidadeAtual;
+        if (VagaVisibilidadeService::schemaSuporta() && VagaVisibilidadeService::podeGerenciar() && isset($_POST['visibilidade'])) {
+            $visibilidadeNova = VagaVisibilidadeService::normalizar($_POST['visibilidade']);
+            $data['visibilidade'] = $visibilidadeNova;
+        }
+        $mudouVisibilidade = $visibilidadeNova !== $visibilidadeAtual;
         $postadoSetor = $_POST['setor_id'] ?? '';
         $svc = new VagaSetorService();
         // Etapa 3.2A: o setor ATUAL vem do banco (nunca do POST); trocar o setor de vaga com candidaturas exige confirmação explícita;
@@ -152,6 +202,24 @@ class AdminVagasController extends Controller
         try {
             if (!$validacaoSetor['ok']) {
                 throw new InvalidArgumentException((string)$validacaoSetor['error']);
+            }
+            if ($mudouVisibilidade) {
+                if ($visibilidadeNova === VagaVisibilidadeService::PUBLICA && empty($_POST['confirmar_visibilidade'])) {
+                    // sempre exige confirmação: a vaga passa a ser divulgada publicamente (e o link exclusivo é invalidado)
+                    throw new InvalidArgumentException('Ao tornar a vaga pública ela será divulgada publicamente no site e o link exclusivo deixará de funcionar. Marque a confirmação para continuar.');
+                }
+                if ($visibilidadeNova === VagaVisibilidadeService::CONFIDENCIAL && VagaVisibilidadeService::estaAberta($atual) && empty($_POST['confirmar_visibilidade'])) {
+                    throw new InvalidArgumentException('Esta vaga está publicada: ao torná-la confidencial ela sai do site e a divulgação passa a ser só pelo link exclusivo. Marque a confirmação para continuar.');
+                }
+                if ($visibilidadeNova === VagaVisibilidadeService::CONFIDENCIAL && !empty($atual['solicitacao_vaga_id']) && empty($_POST['confirmar_origem_solicitacao'])) {
+                    throw new InvalidArgumentException('A solicitação de origem permanece visível aos usuários autorizados no fluxo de aprovação. Para processos totalmente sigilosos, crie uma vaga diretamente pelo RH. Marque a confirmação para continuar.');
+                }
+                if ($visibilidadeNova === VagaVisibilidadeService::CONFIDENCIAL) {
+                    $pronto = VagaLinkConfidencialService::prontoParaLinks();
+                    if (!$pronto['ok']) {
+                        throw new InvalidArgumentException((string)$pronto['erro']);
+                    }
+                }
             }
             $this->assertEmpresaValida($data['empresa_id']);
             if (VagaSetorService::schemaSuportaSetor()) {
@@ -170,7 +238,7 @@ class AdminVagasController extends Controller
                 $data['cargo_id'] = $validacaoCargo['cargo_id'];
             }
             // Ativação (rascunho/inativa -> ativa): a autorização do cargo LOCAL é revalidada na mesma transação que grava (linha travada).
-            $ativando = (int)$data['ativo'] === 1 && (int)($atual['ativo'] ?? 0) !== 1;
+            $ativando = (int)$data['ativo'] === 1 && !VagaVisibilidadeService::estaAberta($atual);
             RecruitmentWebhookSchemaService::ensureSchema(); // DDL (se houver) antes da transação: ele faria commit implícito
             $pdo = Database::conn();
             $pdo->beginTransaction();
@@ -189,6 +257,18 @@ class AdminVagasController extends Controller
                 }
                 if (!Vaga::update((int)$id, $data)) { throw new RuntimeException('Falha ao atualizar'); }
                 Vaga::syncBeneficios((int)$id, $beneficioIds);
+                $uid = (int)($_SESSION['user_id'] ?? 0) ?: null;
+                if ($visibilidadeNova === VagaVisibilidadeService::CONFIDENCIAL) {
+                    $link = VagaLinkConfidencialService::garantirLink((int)$id, $uid);
+                    if (!$link['ok']) {
+                        throw new RuntimeException((string)$link['erro']);
+                    }
+                } elseif ($mudouVisibilidade) {
+                    VagaLinkConfidencialService::revogarTodos((int)$id, $uid, 'vaga voltou a ser pública');
+                }
+                if ($mudouVisibilidade) {
+                    VagaVisibilidadeService::auditar((int)$id, 'visibilidade_alterada', $uid, $visibilidadeAtual . ' -> ' . $visibilidadeNova);
+                }
                 $pdo->commit();
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) { $pdo->rollBack(); }
@@ -201,6 +281,7 @@ class AdminVagasController extends Controller
             $data['id'] = (int)$id;
             $data['setor_id'] = $atual['setor_id'] ?? null;
             $data['solicitacao_vaga_id'] = $atual['solicitacao_vaga_id'] ?? null;
+            $data['visibilidade'] = $visibilidadeAtual;
             $this->view->render('admin/vagas/form', [
                 'csrf' => Security::csrfToken(),
                 'vaga' => $data,
@@ -208,7 +289,7 @@ class AdminVagasController extends Controller
                 'empresas' => $this->empresaRepository->allOptions(),
                 'beneficiosCatalogo' => Beneficio::allActive(),
                 'beneficioIdsSelecionados' => $beneficioIds,
-            ] + $this->setorView($data, $postadoSetor) + $this->cargoView($atual, $_POST['cargo_id'] ?? null) + ['setorMudancaPendente' => !empty($validacaoSetor['mudou'])], 'layouts/app-shell');
+            ] + $this->setorView($data, $postadoSetor) + $this->visibilidadeView($atual) + $this->cargoView($atual, $_POST['cargo_id'] ?? null) + ['setorMudancaPendente' => !empty($validacaoSetor['mudou'])], 'layouts/app-shell');
         }
     }
 
@@ -217,6 +298,11 @@ class AdminVagasController extends Controller
         // Bloco 4 (2026-10, pedido do RH): ver AdminAvaliacoesController::delete().
         Auth::requireRole(['admin', 'rh']);
         if (!Security::csrfCheck($_POST['csrf'] ?? '')) { http_response_code(400); echo 'CSRF inválido'; return; }
+        if (!VagaVisibilidadeService::usuarioPodeVerVagaId((int)$id)) { http_response_code(404); echo 'Vaga não encontrada'; return; } // VC-01
+        $uid = (int)($_SESSION['user_id'] ?? 0) ?: null;
+        if (VagaVisibilidadeService::vagaIdEhConfidencial((int)$id)) {
+            VagaVisibilidadeService::auditar((int)$id, 'vaga_confidencial_excluida', $uid);
+        }
         Vaga::delete((int)$id);
         redirect('/admin/vagas');
     }
@@ -230,6 +316,7 @@ class AdminVagasController extends Controller
         Auth::requireRole(['admin', 'rh']);
         if (!Security::csrfCheck($_POST['csrf'] ?? '')) { http_response_code(400); echo 'CSRF inválido'; return; }
 
+        if (!VagaVisibilidadeService::usuarioPodeVerVagaId((int)$id)) { http_response_code(404); echo 'Vaga não encontrada'; return; } // VC-01
         $result = (new SolicitacaoVagaPublicacaoService())->publicar(
             (int)$id,
             (int)($_SESSION['user_id'] ?? 0) ?: null,
@@ -240,6 +327,90 @@ class AdminVagasController extends Controller
         }
         $msg = ($result['ja_publicada'] ?? false) ? 'Esta vaga já estava publicada.' : 'Vaga publicada. Já está no site.';
         redirect('/admin/vagas?ok=' . urlencode($msg));
+    }
+
+    // ---- VC-01: gerenciamento do link exclusivo (Admin/RH; POST + CSRF; o token nunca vai no HTML da listagem) ----
+
+    private function guardaLink(string $id): ?array
+    {
+        Auth::requireRole(['admin', 'rh']);
+        if (!VagaVisibilidadeService::podeGerenciar()) { http_response_code(403); echo 'Acesso negado'; return null; } // supervisor de outra role não entra
+        $vaga = Vaga::find((int)$id);
+        if (!$vaga || ($vaga['visibilidade'] ?? '') !== VagaVisibilidadeService::CONFIDENCIAL) { http_response_code(404); echo 'Vaga não encontrada'; return null; }
+        return $vaga;
+    }
+
+    /** Devolve a URL do link para o botão "Copiar link" (JSON, sem cache). */
+    public function linkCopiar(string $id): void
+    {
+        $vaga = $this->guardaLink($id);
+        if ($vaga === null) { return; }
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store, private');
+        if (!Security::csrfCheck($_POST['csrf'] ?? '')) { http_response_code(400); echo json_encode(['ok' => false, 'erro' => 'Sessão expirada. Recarregue a página.']); return; }
+        $link = VagaLinkConfidencialService::linkDaVaga((int)$vaga['id']);
+        if ($link === null) { echo json_encode(['ok' => false, 'erro' => 'Esta vaga ainda não tem link. Use "Gerar novo link".']); return; }
+        $url = VagaLinkConfidencialService::urlParaCopiar((int)$vaga['id']);
+        if ($url === null) { echo json_encode(['ok' => false, 'erro' => 'Não foi possível recuperar o link. Gere um novo link.']); return; }
+        VagaVisibilidadeService::auditar((int)$vaga['id'], 'link_copiado', (int)($_SESSION['user_id'] ?? 0) ?: null);
+        echo json_encode(['ok' => true, 'url' => $url, 'situacao' => $link['situacao']]);
+    }
+
+    /** Abre o formulário público do link (para o RH conferir). Só enquanto o link está ativo e a vaga publicada. */
+    public function linkFormulario(string $id): void
+    {
+        $vaga = $this->guardaLink($id);
+        if ($vaga === null) { return; }
+        header('Cache-Control: no-store, private');
+        $link = VagaLinkConfidencialService::linkDaVaga((int)$vaga['id']);
+        $url = VagaLinkConfidencialService::urlParaCopiar((int)$vaga['id']);
+        if ($link === null || $link['situacao'] !== VagaLinkConfidencialService::ATIVO || !VagaVisibilidadeService::estaAberta($vaga) || $url === null) {
+            redirect('/admin/vagas?erro=' . urlencode('O formulário só abre com o link ativo e a vaga publicada.'));
+        }
+        header('Referrer-Policy: no-referrer');
+        header('Location: ' . $url, true, 302);
+    }
+
+    public function linkSuspender(string $id): void { $this->alterarLink($id, 'suspender'); }
+    public function linkReativar(string $id): void { $this->alterarLink($id, 'reativar'); }
+    public function linkRegenerar(string $id): void { $this->alterarLink($id, 'regenerar'); }
+
+    private function alterarLink(string $id, string $acao): void
+    {
+        $vaga = $this->guardaLink($id);
+        if ($vaga === null) { return; }
+        if (!Security::csrfCheck($_POST['csrf'] ?? '')) { http_response_code(400); echo 'CSRF inválido'; return; }
+        $uid = (int)($_SESSION['user_id'] ?? 0) ?: null;
+        $vagaId = (int)$vaga['id'];
+        if ($acao === 'regenerar') {
+            $r = VagaLinkConfidencialService::regenerar($vagaId, $uid);
+            $okMsg = 'Novo link gerado. O link anterior deixou de funcionar.';
+        } elseif ($acao === 'suspender') {
+            $r = VagaLinkConfidencialService::alterarSituacao($vagaId, VagaLinkConfidencialService::SUSPENSO, $uid);
+            $okMsg = 'Divulgação suspensa. O link não aceita candidaturas até ser reativado.';
+        } else {
+            $r = VagaLinkConfidencialService::alterarSituacao($vagaId, VagaLinkConfidencialService::ATIVO, $uid);
+            $okMsg = 'Divulgação reativada. O mesmo link voltou a funcionar.';
+        }
+        redirect('/admin/vagas?' . ($r['ok'] ? 'ok=' . urlencode($okMsg) : 'erro=' . urlencode((string)$r['erro'])));
+    }
+
+    /** Dados do campo "Visibilidade" do formulário (só Admin/RH, e só com a migration aplicada). */
+    private function visibilidadeView(?array $vaga): array
+    {
+        $suporta = VagaVisibilidadeService::schemaSuporta() && VagaVisibilidadeService::podeGerenciar();
+        if (!$suporta) {
+            return ['visibilidadeSuportada' => false];
+        }
+        $id = isset($vaga['id']) ? (int)$vaga['id'] : 0;
+        return [
+            'visibilidadeSuportada' => true,
+            'visibilidadeAtual' => (string)($vaga['visibilidade'] ?? VagaVisibilidadeService::PUBLICA),
+            'visibilidadeHistorico' => $id > 0 ? VagaVisibilidadeService::historico($id, 10) : [],
+            'visibilidadeProntoLinks' => VagaLinkConfidencialService::prontoParaLinks(),
+            'visibilidadeVagaPublicada' => $id > 0 && VagaVisibilidadeService::estaAberta($vaga),
+            'visibilidadeComSolicitacao' => !empty($vaga['solicitacao_vaga_id']),
+        ];
     }
 
     /**

@@ -137,7 +137,7 @@ class SolicitacaoVagaPublicacaoService
                 $this->pdo->rollBack();
                 return ['ok' => false, 'error' => 'Vaga não encontrada.'];
             }
-            if ((int)$vaga['ativo'] === 1) {
+            if (VagaVisibilidadeService::estaAberta($vaga)) {
                 $this->pdo->rollBack();
                 return ['ok' => true, 'ja_publicada' => true];
             }
@@ -146,7 +146,9 @@ class SolicitacaoVagaPublicacaoService
                 $this->pdo->rollBack();
                 return ['ok' => false, 'error' => (string)$autorizacao['error'], 'autorizacao_revogada' => true];
             }
-            $this->pdo->prepare('UPDATE vagas SET ativo = 1, publicada_em = COALESCE(publicada_em, NOW()) WHERE id = ?')
+            // VC-01: vaga confidencial abre por `recebimento_confidencial` (ativo continua 0 — o banco recusa confidencial com ativo = 1)
+            $confidencial = VagaVisibilidadeService::ehConfidencial($vaga);
+            $this->pdo->prepare('UPDATE vagas SET ' . ($confidencial ? 'recebimento_confidencial = 1' : 'ativo = 1') . ', publicada_em = COALESCE(publicada_em, NOW()) WHERE id = ?')
                 ->execute([$vagaId]);
 
             if ($vaga['solicitacao_vaga_id'] !== null) {
@@ -174,7 +176,7 @@ class SolicitacaoVagaPublicacaoService
 
     private function vagaDaSolicitacao(int $solicitacaoId): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT id, ativo, publicada_em FROM vagas WHERE solicitacao_vaga_id = ? LIMIT 1');
+        $stmt = $this->pdo->prepare('SELECT id, ativo, publicada_em' . (VagaVisibilidadeService::schemaSuporta() ? ', recebimento_confidencial' : '') . ' FROM vagas WHERE solicitacao_vaga_id = ? LIMIT 1');
         $stmt->execute([$solicitacaoId]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }

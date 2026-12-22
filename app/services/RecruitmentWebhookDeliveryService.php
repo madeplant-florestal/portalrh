@@ -27,6 +27,14 @@ class RecruitmentWebhookDeliveryService
             return ['ok' => false, 'status' => $status];
         }
 
+        // VC-01: último portão — mesmo um reenvio manual/fila antiga não entrega evento de candidatura de vaga confidencial.
+        $payloadEvento = json_decode((string)($event['payload_json'] ?? ''), true);
+        $candidaturaId = is_array($payloadEvento) ? (int)($payloadEvento['candidato']['id'] ?? 0) : 0;
+        if ($candidaturaId > 0 && VagaVisibilidadeService::candidaturaEhConfidencial($candidaturaId)) {
+            $this->eventRepository->markSkipped($eventId, 'disabled', 'Vaga confidencial: envio a integração externa bloqueado (automação não homologada para vagas confidenciais).');
+            return ['ok' => false, 'status' => 'disabled'];
+        }
+
         $url = trim((string)($event['webhook_url'] ?? ''));
         if ($url === '') {
             $retryCount = (int)($event['retry_count'] ?? 0) + 1;

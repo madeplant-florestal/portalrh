@@ -559,7 +559,7 @@ $payload = [
       <section class="rounded-xl border bg-white p-5 shadow-sm">
         <h3 class="text-lg font-semibold text-text-primary">Vaga pública</h3>
         <?php if ($vagaVinculada !== null): ?>
-          <?php $vagaPublicada = (int)($vagaVinculada['ativo'] ?? 0) === 1; ?>
+          <?php $vagaPublicada = VagaVisibilidadeService::estaAberta($vagaVinculada); ?>
           <p class="mt-2 text-sm text-text-secondary">
             Esta solicitação originou a vaga
             <a href="<?= $base ?>/admin/vagas" class="font-semibold text-primary-700 hover:text-primary-800">#<?= (int)$vagaVinculada['id'] ?></a>,

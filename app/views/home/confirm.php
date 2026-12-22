@@ -44,8 +44,10 @@
       Seu currículo permanecerá em análise conforme os critérios da vaga. Caso seu perfil seja compatível com as próximas etapas do processo seletivo, nossa equipe realizará contato pelos dados informados durante a inscrição.
     </p>
 
+    <?php if (empty($modoConfidencial)): ?>
     <a href="<?= $base ?>/vagas" class="mt-8 inline-flex h-11 w-full items-center justify-center rounded-ds-md bg-primary-700 px-6 text-ds-button font-semibold text-white transition hover:bg-primary-800 sm:w-auto">
       Voltar ao portal de vagas
     </a>
+    <?php endif; ?>
   </div>
 </div>

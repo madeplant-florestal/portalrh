@@ -9,8 +9,13 @@
  */
 class PublicVagasApiController
 {
-    /** Cache HTTP: o navegador/CDN reaproveita a resposta por ~90s — RH publica/encerra e o site reflete em segundos. */
-    private const CACHE_SEGUNDOS = 90;
+    /**
+     * Cache HTTP: o navegador/CDN reaproveita a resposta por até 30s — RH publica/encerra e o site reflete em segundos. VC-01: SEM
+     * `stale-while-revalidate` (uma resposta antiga nunca é servida além do max-age), de modo que uma vaga que virou confidencial
+     * deixa de constar na lista em no máximo ~30s mesmo em cache externo. A aplicação não mantém cache próprio da lista (consulta o banco a cada
+     * requisição), logo a invalidação do lado do Portal é imediata.
+     */
+    private const CACHE_SEGUNDOS = 30;
 
     public function index(): void
     {
@@ -34,7 +39,7 @@ class PublicVagasApiController
         try {
             $baseUrl = (string)(Config::get()['app']['base_url'] ?? '');
             $payload = VagasPublicasApiService::montarPayload(Vaga::allActive(), $baseUrl);
-            header('Cache-Control: public, max-age=' . self::CACHE_SEGUNDOS . ', stale-while-revalidate=60');
+            header('Cache-Control: public, max-age=' . self::CACHE_SEGUNDOS . ', must-revalidate');
             echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         } catch (\Throwable $e) {
             error_log('[api/public/vagas] ' . $e->getMessage());

@@ -8,11 +8,18 @@
   <meta name="csrf-token" content="<?= Security::e(Security::csrfToken()) ?>">
   <?php if (!empty($noIndex)): ?>
   <meta name="robots" content="noindex,nofollow">
+  <?php elseif (!empty($modoConfidencial)): ?>
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <?php endif; ?>
+  <?php if (!empty($modoConfidencial)): // VC-01: página de vaga confidencial — o endereço (token) não pode vazar por Referer nem por recurso externo ?>
+  <meta name="referrer" content="no-referrer">
   <?php endif; ?>
   <title>RH Madeplant</title>
   <link rel="stylesheet" href="<?= $base ?>/assets/tailwind.css?v=<?= urlencode(Config::assetVersion('assets/tailwind.css')) ?>">
   <link rel="icon" type="image/svg+xml" href="<?= $base ?>/assets/favicon.svg?v=<?= urlencode(Config::assetVersion('assets/favicon.svg')) ?>">
+  <?php if (empty($modoConfidencial)): ?>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <?php endif; ?>
   <style>
     body { font-family: 'Montserrat', system-ui, -apple-system, sans-serif; }
     .share-menu-panel {
@@ -40,7 +47,9 @@
     }
   </style>
   <script src="<?= $base ?>/assets/phone-utils.js?v=<?= urlencode(Config::assetVersion('assets/phone-utils.js')) ?>" defer></script>
+  <?php if (empty($modoConfidencial)): ?>
   <script src="<?= $base ?>/assets/share-utils.js?v=<?= urlencode(Config::assetVersion('assets/share-utils.js')) ?>" defer></script>
+  <?php endif; ?>
   <script src="<?= $base ?>/assets/public.js?v=<?= urlencode(Config::assetVersion('assets/public.js')) ?>" defer></script>
 </head>
 <body class="min-h-screen flex flex-col bg-background">
@@ -53,6 +62,13 @@
   ?>
   
   <?php if (!$isLoginPage): ?>
+  <?php if (!empty($modoConfidencial)): ?>
+  <header class="bg-primary-800 text-white">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center">
+      <img src="<?= $base ?>/assets/logo.png" alt="Madeplant Florestal" class="h-7 w-auto object-contain">
+    </div>
+  </header>
+  <?php else: ?>
   <header class="bg-primary-800 text-white">
     <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
       <a href="<?= $base ?>/vagas" class="flex items-center gap-3">
@@ -110,6 +126,7 @@
       </nav>
     </div>
   </header>
+  <?php endif; ?>
   <?php endif; ?>
 
   <?php

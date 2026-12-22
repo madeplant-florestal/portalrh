@@ -79,7 +79,7 @@ class BancoTalentosProcessoService
         $temSolicitacao = $r['solicitacao_vaga_id'] !== null && $r['solicitacao_vaga_id'] !== '';
         $status = (string)($r['status_fluxo'] ?? '');
         $slug = (string)($r['kanban_slug'] ?? '');
-        $ativo = (int)$r['ativo'] === 1;
+        $ativo = array_key_exists('aberta', $r) ? (int)$r['aberta'] === 1 : (int)$r['ativo'] === 1; // VC-01: confidencial aberta = recebimento_confidencial (ativo é sempre 0)
         if ($temSolicitacao) {
             if (in_array($slug, ['fechada', 'cancelada'], true)
                 || in_array($status, [SolicitacaoVaga::STATUS_REPROVADA_LIDER, SolicitacaoVaga::STATUS_REPROVADA_RH, SolicitacaoVaga::STATUS_CONCLUIDA], true)) {
@@ -114,7 +114,7 @@ class BancoTalentosProcessoService
         $tem = [];
         $rs = ($pdo ?? Database::conn())->query(
             "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (
-                (TABLE_NAME = 'vagas' AND COLUMN_NAME IN ('setor_id', 'cargo_id', 'empresa_id', 'solicitacao_vaga_id', 'publicada_em'))
+                (TABLE_NAME = 'vagas' AND COLUMN_NAME IN ('setor_id', 'cargo_id', 'empresa_id', 'solicitacao_vaga_id', 'publicada_em', 'visibilidade', 'recebimento_confidencial'))
                 OR (TABLE_NAME = 'solicitacoes_vaga' AND COLUMN_NAME IN ('status_fluxo', 'situacao_kanban_id'))
                 OR (TABLE_NAME = 'solicitacao_vaga_stages' AND COLUMN_NAME = 'slug')
                 OR (TABLE_NAME IN ('setores', 'empresas') AND COLUMN_NAME = 'nome'))"
@@ -127,6 +127,7 @@ class BancoTalentosProcessoService
             'cargo' => isset($tem['vagas.cargo_id']),
             'empresa' => isset($tem['vagas.empresa_id'], $tem['empresas.nome']),
             'publicada_em' => isset($tem['vagas.publicada_em']),
+            'visibilidade' => isset($tem['vagas.visibilidade'], $tem['vagas.recebimento_confidencial']), // VC-01: esquema reduzido (testes/ambientes sem a migration) não filtra
             'solicitacao' => isset($tem['vagas.solicitacao_vaga_id'], $tem['solicitacoes_vaga.status_fluxo']),
             'kanban' => isset($tem['solicitacoes_vaga.situacao_kanban_id'], $tem['solicitacao_vaga_stages.slug']),
         ];
@@ -141,7 +142,7 @@ class BancoTalentosProcessoService
     {
         $e = self::esquemaVagas(false, $this->pdo === Database::conn() ? null : $this->pdo);
         $joins = '';
-        $cols = ['v.id', 'v.titulo', 'v.ativo', $e['publicada_em'] ? 'v.publicada_em' : 'NULL AS publicada_em', $e['cargo'] ? 'v.cargo_id' : 'NULL AS cargo_id'];
+        $cols = ['v.id', 'v.titulo', 'v.ativo', !empty($e['visibilidade']) ? 'CASE WHEN ' . VagaVisibilidadeService::sqlAberta('v') . ' THEN 1 ELSE 0 END AS aberta' : 'v.ativo AS aberta', $e['publicada_em'] ? 'v.publicada_em' : 'NULL AS publicada_em', $e['cargo'] ? 'v.cargo_id' : 'NULL AS cargo_id'];
         if ($e['setor']) {
             $joins .= ' LEFT JOIN setores s ON s.id = v.setor_id';
             $cols[] = 's.nome AS setor_nome';
@@ -168,7 +169,7 @@ class BancoTalentosProcessoService
         }
         $rascunho = $e['solicitacao'] && $e['publicada_em'] ? ' OR (v.ativo = 0 AND v.publicada_em IS NULL AND v.solicitacao_vaga_id IS NOT NULL)' : '';
         $sql = 'SELECT ' . implode(', ', $cols) . ' FROM vagas v' . $joins
-            . ' WHERE ' . ($id !== null ? 'v.id = ?' : '(v.ativo = 1' . $rascunho . ')')
+            . ' WHERE ' . (!empty($e['visibilidade']) ? VagaVisibilidadeService::sqlVisivelAoUsuario('v') : '1 = 1') . ' AND ' . ($id !== null ? 'v.id = ?' : '(' . (!empty($e['visibilidade']) ? VagaVisibilidadeService::sqlAberta('v') : 'v.ativo = 1') . $rascunho . ')')
             . ($id === null ? ' ORDER BY v.titulo ASC, v.id DESC' : ($lock ? ' FOR UPDATE' : ''));
         $st = $this->pdo->prepare($sql);
         $st->execute($id !== null ? [$id] : []);
@@ -189,7 +190,7 @@ class BancoTalentosProcessoService
         $st = $this->pdo->prepare(
             'SELECT c.id, c.vaga_id, v.titulo AS vaga_titulo, c.stage_id, s.nome AS stage_nome, c.banco_talentos_id
              FROM candidaturas c LEFT JOIN vagas v ON v.id = c.vaga_id LEFT JOIN pipeline_stages s ON s.id = c.stage_id
-             WHERE c.cpf = ? ORDER BY c.id DESC'
+             WHERE c.cpf = ?' . ($this->pdo === Database::conn() ? ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') : '') . ' ORDER BY c.id DESC'
         );
         $st->execute([BancoTalentosService::normalizarCpf($cpf)]);
         return $st->fetchAll(PDO::FETCH_ASSOC);

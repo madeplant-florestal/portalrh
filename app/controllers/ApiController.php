@@ -34,7 +34,8 @@ class ApiController
         // Com vaga_id: duplicidade por CPF + vaga (a mesma pessoa pode concorrer a vagas diferentes). Sem vaga_id (clientes antigos): comportamento anterior.
         $vagaId = (int)($input['vaga_id'] ?? 0);
         // Sem vaga_id (cliente antigo/em cache): NÃO há mais checagem global — a pessoa pode concorrer a várias vagas; a barreira real é por vaga no envio.
-        $exists = $vagaId > 0 ? Candidatura::existeParaVaga($cpf, $vagaId) : false;
+        // VC-01: vaga confidencial nunca é consultável por id (resposta neutra, idêntica à de "sem candidatura").
+        $exists = $vagaId > 0 && !VagaVisibilidadeService::vagaIdEhConfidencial($vagaId) ? Candidatura::existeParaVaga($cpf, $vagaId) : false;
         echo json_encode(['exists' => $exists]);
     }
 }

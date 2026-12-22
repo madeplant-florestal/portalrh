@@ -192,6 +192,12 @@ class AdminPipelineController extends Controller
             $expectedCurrentStageId = (int)$input['expected_current_stage_id'];
         }
 
+        if (!VagaVisibilidadeService::usuarioPodeVerCandidatura($candidaturaId)) { // VC-01: candidatura de vaga confidencial só para Admin/RH
+            http_response_code(404);
+            echo json_encode(['error' => 'Candidatura não encontrada']);
+            return;
+        }
+
         $metadata = is_array($input['metadata'] ?? null) ? $input['metadata'] : [];
 
         $userId = $_SESSION['user_id'] ?? null;

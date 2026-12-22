@@ -173,7 +173,8 @@ class AdminSolicitacoesVagaController extends Controller
         }
 
         $vagaVinculada = null;
-        $stmtVaga = Database::conn()->prepare('SELECT id, ativo, publicada_em FROM vagas WHERE solicitacao_vaga_id = ? LIMIT 1');
+        // VC-01: vaga confidencial vinculada não é revelada a quem não é Admin/RH (solicitante, aprovadores e Gestores só veem a solicitação).
+        $stmtVaga = Database::conn()->prepare('SELECT v.id, v.ativo' . VagaVisibilidadeService::colunaAberta('v') . ', v.publicada_em FROM vagas v WHERE v.solicitacao_vaga_id = ? AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v') . ' LIMIT 1');
         $stmtVaga->execute([(int)$id]);
         $vagaVinculada = $stmtVaga->fetch(PDO::FETCH_ASSOC) ?: null;
 

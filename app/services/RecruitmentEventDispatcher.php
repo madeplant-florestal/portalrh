@@ -39,6 +39,11 @@ class RecruitmentEventDispatcher
             $status = 'failed';
             $lastError = 'Webhook habilitado sem URL configurada.';
         }
+        if (self::vagaConfidencial($candidate)) {
+            // VC-01: o registro interno é mantido, mas NADA sai para integrações externas (n8n etc.) com nome da vaga/candidato de vaga confidencial.
+            $status = 'disabled';
+            $lastError = 'Vaga confidencial: envio a integração externa bloqueado (automação não homologada para vagas confidenciais).';
+        }
 
         $webhookEventId = $this->eventRepository->create([
             'event_id' => $eventId,
@@ -92,6 +97,11 @@ class RecruitmentEventDispatcher
             $status = 'failed';
             $lastError = 'Webhook habilitado sem URL configurada.';
         }
+        if (self::vagaConfidencial($candidate)) {
+            // VC-01: o registro interno é mantido, mas NADA sai para integrações externas (n8n etc.) com nome da vaga/candidato de vaga confidencial.
+            $status = 'disabled';
+            $lastError = 'Vaga confidencial: envio a integração externa bloqueado (automação não homologada para vagas confidenciais).';
+        }
 
         $webhookEventId = $this->eventRepository->create([
             'event_id' => $eventId,
@@ -119,6 +129,13 @@ class RecruitmentEventDispatcher
         }
 
         return $webhookEventId;
+    }
+
+    /** VC-01: a candidatura/vaga do evento é confidencial? (vaga_id vem da linha da candidatura) */
+    private static function vagaConfidencial(array $candidate): bool
+    {
+        $vagaId = (int)($candidate['vaga_id'] ?? 0);
+        return $vagaId > 0 && VagaVisibilidadeService::vagaIdEhConfidencial($vagaId);
     }
 
     public function deliverQueuedEvent(int $eventId): array

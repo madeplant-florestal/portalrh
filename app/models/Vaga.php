@@ -10,19 +10,29 @@ class Vaga
     public int $ativo; // 1 ou 0
     public string $created_at;
 
-    public static function allActive(): array
+    private static function allActivePublicas(): array
     {
         RecruitmentWebhookSchemaService::ensureSchema();
         $sql = 'SELECT v.*, e.nome AS empresa_nome
                 FROM vagas v
                 LEFT JOIN empresas e ON e.id = v.empresa_id
-                WHERE v.ativo = 1
+                WHERE v.ativo = 1 AND ' . VagaVisibilidadeService::sqlSomentePublicas('v') . '
                 ORDER BY v.created_at DESC';
         $stmt = Database::conn()->query($sql);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public static function all(?EscopoSetorial $escopo = null): array
+    /** VC-01: só vitrine PÚBLICA — vaga confidencial nunca aparece aqui (ver VagaVisibilidadeService). */
+    public static function allActive(): array
+    {
+        return self::allActivePublicas();
+    }
+
+    /**
+     * VC-01: por padrão filtra pela política da SESSÃO (Admin/RH veem tudo; qualquer outro perfil só as públicas). `$ignorarVisibilidade`
+     * é exclusivo de fluxos internos que já validaram o acesso por outro meio.
+     */
+    public static function all(?EscopoSetorial $escopo = null, bool $ignorarVisibilidade = false): array
     {
         RecruitmentWebhookSchemaService::ensureSchema();
         $params = [];
@@ -30,7 +40,11 @@ class Vaga
         if ($where === null) {
             return [];
         }
-        $sql = 'SELECT v.*, e.nome AS empresa_nome' . self::selectSetor() . '
+        if (!$ignorarVisibilidade) {
+            $where .= ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v');
+        }
+        $sql = 'SELECT v.*, e.nome AS empresa_nome' . self::selectSetor() . VagaVisibilidadeService::colunaAberta('v') . ',
+                (SELECT COUNT(*) FROM candidaturas cc WHERE cc.vaga_id = v.id) AS candidaturas_total
                 FROM vagas v
                 LEFT JOIN empresas e ON e.id = v.empresa_id' . self::joinSetor() . '
                 WHERE ' . $where . '
@@ -69,7 +83,7 @@ class Vaga
         return VagaSetorService::schemaSuportaSetor() ? ' LEFT JOIN setores sv ON sv.id = v.setor_id' : '';
     }
 
-    public static function find(int $id, ?EscopoSetorial $escopo = null): ?array
+    public static function find(int $id, ?EscopoSetorial $escopo = null, bool $ignorarVisibilidade = false): ?array
     {
         RecruitmentWebhookSchemaService::ensureSchema();
         $params = [];
@@ -77,7 +91,10 @@ class Vaga
         if ($where === null) {
             return null;
         }
-        $sql = 'SELECT v.*, e.nome AS empresa_nome' . self::selectSetor() . '
+        if (!$ignorarVisibilidade) {
+            $where .= ' AND ' . VagaVisibilidadeService::sqlVisivelAoUsuario('v'); // VC-01: confidencial só para Admin/RH
+        }
+        $sql = 'SELECT v.*, e.nome AS empresa_nome' . self::selectSetor() . VagaVisibilidadeService::colunaAberta('v') . '
                 FROM vagas v
                 LEFT JOIN empresas e ON e.id = v.empresa_id' . self::joinSetor() . '
                 WHERE v.id = ? AND ' . $where . ' LIMIT 1';
@@ -110,7 +127,7 @@ class Vaga
                 FROM vagas v
                 INNER JOIN setores s ON s.id = v.setor_id
                 LEFT JOIN empresas e ON e.id = v.empresa_id
-                WHERE v.ativo = 1 AND ' . $cond . '
+                WHERE v.ativo = 1 AND ' . $cond . ' AND ' . VagaVisibilidadeService::sqlSomentePublicas('v') . '
                 ORDER BY v.created_at DESC, v.id DESC';
         $stmt = Database::conn()->prepare($sql);
         $stmt->execute($params);
@@ -123,7 +140,11 @@ class Vaga
         // `setor_id` só é gravado quando informado E a coluna existe (a OBRIGATORIEDADE é validada no controller via VagaSetorService).
         $comSetor = array_key_exists('setor_id', $data) && VagaSetorService::schemaSuportaSetor();
         $comCargo = array_key_exists('cargo_id', $data) && VagaCargoService::schemaSuportaCargo();
-        $sql = 'INSERT INTO vagas (titulo, descricao, requisitos, area, local, empresa_id, ativo' . ($comSetor ? ', setor_id' : '') . ($comCargo ? ', cargo_id' : '') . ') VALUES (?,?,?,?,?,?,?' . ($comSetor ? ',?' : '') . ($comCargo ? ',?' : '') . ')';
+        $comVis = array_key_exists('visibilidade', $data) && VagaVisibilidadeService::schemaSuporta();
+        // VC-01: "ativo" do chamador = "aberta"; confidencial grava ativo = 0 + recebimento_confidencial (nunca ativo = 1).
+        $comRec = VagaVisibilidadeService::schemaSuporta();
+        [$ativoGravar, $recGravar] = VagaVisibilidadeService::estadoParaGravar($comVis ? VagaVisibilidadeService::normalizar($data['visibilidade']) : VagaVisibilidadeService::PUBLICA, (int)$data['ativo'] === 1);
+        $sql = 'INSERT INTO vagas (titulo, descricao, requisitos, area, local, empresa_id, ativo' . ($comRec ? ', recebimento_confidencial' : '') . ($comSetor ? ', setor_id' : '') . ($comCargo ? ', cargo_id' : '') . ($comVis ? ', visibilidade' : '') . ') VALUES (?,?,?,?,?,?,?' . ($comRec ? ',?' : '') . ($comSetor ? ',?' : '') . ($comCargo ? ',?' : '') . ($comVis ? ',?' : '') . ')';
         $stmt = Database::conn()->prepare($sql);
         $params = [
             $data['titulo'],
@@ -132,13 +153,19 @@ class Vaga
             $data['area'],
             $data['local'],
             self::normalizeEmpresaId($data['empresa_id'] ?? null),
-            (int)$data['ativo']
+            $ativoGravar,
         ];
+        if ($comRec) {
+            $params[] = $recGravar;
+        }
         if ($comSetor) {
             $params[] = $data['setor_id'] === null ? null : (int)$data['setor_id'];
         }
         if ($comCargo) {
             $params[] = $data['cargo_id'] === null ? null : (int)$data['cargo_id'];
+        }
+        if ($comVis) {
+            $params[] = VagaVisibilidadeService::normalizar($data['visibilidade']);
         }
         $stmt->execute($params);
         return (int)Database::conn()->lastInsertId();
@@ -150,14 +177,27 @@ class Vaga
         // `publicada_em` é carimbado na primeira vez que a vaga vai ao ar (ativo = 1), qualquer
         // que seja o caminho (publicação do rascunho ou edição manual). Nunca é apagado ao
         // desativar — responde "quando foi publicada?" na auditoria.
-        $ativo = (int)$data['ativo'];
+        $aberta = (int)$data['ativo'] === 1; // o chamador diz "aberta"; a gravação separa ativo (pública) de recebimento_confidencial (confidencial)
+        $comRec = VagaVisibilidadeService::schemaSuporta();
+        $visEfetiva = VagaVisibilidadeService::PUBLICA;
+        if ($comRec) {
+            if (array_key_exists('visibilidade', $data)) {
+                $visEfetiva = VagaVisibilidadeService::normalizar($data['visibilidade']);
+            } else {
+                $stV = Database::conn()->prepare('SELECT visibilidade FROM vagas WHERE id = ?');
+                $stV->execute([$id]);
+                $visEfetiva = VagaVisibilidadeService::normalizar($stV->fetchColumn() ?: '');
+            }
+        }
+        [$ativo, $recGravar] = VagaVisibilidadeService::estadoParaGravar($visEfetiva, $aberta);
         // `setor_id` só é tocado quando a chave vem em $data (chamadores antigos nunca o apagam) e a coluna existe.
         $comSetor = array_key_exists('setor_id', $data) && VagaSetorService::schemaSuportaSetor();
         $comCargo = array_key_exists('cargo_id', $data) && VagaCargoService::schemaSuportaCargo();
+        $comVis = array_key_exists('visibilidade', $data) && VagaVisibilidadeService::schemaSuporta();
         $sql = 'UPDATE vagas
                 SET titulo=?, descricao=?, requisitos=?, area=?, local=?, empresa_id=?, ativo=?,
                     publicada_em = CASE WHEN ? = 1 THEN COALESCE(publicada_em, NOW()) ELSE publicada_em END'
-                . ($comSetor ? ', setor_id=?' : '') . ($comCargo ? ', cargo_id=?' : '') . '
+                . ($comRec ? ', recebimento_confidencial=?' : '') . ($comSetor ? ', setor_id=?' : '') . ($comCargo ? ', cargo_id=?' : '') . ($comVis ? ', visibilidade=?' : '') . '
                 WHERE id=?';
         $stmt = Database::conn()->prepare($sql);
         $params = [
@@ -168,13 +208,19 @@ class Vaga
             $data['local'],
             self::normalizeEmpresaId($data['empresa_id'] ?? null),
             $ativo,
-            $ativo,
+            $aberta ? 1 : 0,
         ];
+        if ($comRec) {
+            $params[] = $recGravar;
+        }
         if ($comSetor) {
             $params[] = $data['setor_id'] === null ? null : (int)$data['setor_id'];
         }
         if ($comCargo) {
             $params[] = $data['cargo_id'] === null ? null : (int)$data['cargo_id'];
+        }
+        if ($comVis) {
+            $params[] = VagaVisibilidadeService::normalizar($data['visibilidade']);
         }
         $params[] = $id;
         return $stmt->execute($params);

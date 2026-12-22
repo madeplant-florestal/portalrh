@@ -21,6 +21,17 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
   <?php if (!empty($flashError)): ?>
     <div class="mt-3 rounded border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"><?= Security::e($flashError) ?></div>
   <?php endif; ?>
+  <?php if (!empty($suporteConfidencial)): ?>
+    <nav class="mt-3 flex flex-wrap items-center gap-2 text-sm" aria-label="Filtrar por visibilidade" data-filtro-visibilidade="1">
+      <span class="text-text-secondary">Visibilidade:</span>
+      <?php foreach (['' => 'Todas', 'publica' => 'Públicas', 'confidencial' => 'Confidenciais'] as $k => $rot): ?>
+        <a href="<?= $base ?>/admin/vagas<?= $k !== '' ? '?visibilidade=' . $k : '' ?>" class="rounded-full border px-3 py-1 <?= (string)$filtroVisibilidade === (string)$k ? 'border-primary-700 bg-primary-700 text-white' : 'border-border text-text-primary hover:bg-surface-secondary' ?>"><?= Security::e($rot) ?></a>
+      <?php endforeach; ?>
+    </nav>
+    <?php if (empty($prontoLinks['ok']) && !empty($prontoLinks['erro'])): ?>
+      <p class="mt-3 rounded border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-primary" role="status"><?= Security::e((string)$prontoLinks['erro']) ?></p>
+    <?php endif; ?>
+  <?php endif; ?>
   <?php if (empty($somenteLeitura)): ?>
   <p class="mt-3 rounded border border-border bg-surface-secondary px-3 py-2 text-xs text-text-secondary">
     Fluxo normal: <strong>Solicitação de Vaga → aprovação → rascunho da vaga → publicar</strong>.
@@ -44,15 +55,16 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
         <?php if (!empty($vagas) && array_key_exists('setor_nome', $vagas[0])): ?><th class="text-left p-3">Setor responsável</th><?php endif; ?>
         <th class="text-left p-3">Local</th>
         <th class="text-left p-3">Ativo</th>
+        <?php if (!empty($suporteConfidencial)): ?><th class="text-left p-3">Visibilidade</th><th class="text-left p-3">Candidaturas</th><?php endif; ?>
         <?php if (empty($somenteLeitura)): ?><th class="text-left p-3">Ações</th><?php endif; ?>
       </tr>
     </thead>
     <tbody>
       <?php foreach ($vagas as $v): ?>
-        <?php $rascunho = (int)$v['ativo'] === 0 && empty($v['publicada_em'] ?? null) && !empty($v['solicitacao_vaga_id'] ?? null); ?>
+        <?php $rascunho = !VagaVisibilidadeService::estaAberta($v) && empty($v['publicada_em'] ?? null) && !empty($v['solicitacao_vaga_id'] ?? null); ?>
         <tr class="border-b hover:bg-surface-secondary">
           <td class="p-3 font-medium text-text-primary">
-            <?= Security::e($v['titulo']) ?>
+            <?php if (($v['visibilidade'] ?? '') === 'confidencial'): ?><span class="mr-1 inline-flex align-middle text-text-muted" title="Vaga confidencial" aria-label="Vaga confidencial"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path stroke-linecap="round" d="M8 11V8a4 4 0 118 0v3"/></svg></span><?php endif; ?><?= Security::e($v['titulo']) ?>
             <?php if (!empty($v['solicitacao_vaga_id']) && empty($somenteLeitura)): ?>
               <a href="<?= $base ?>/admin/solicitacoes-vaga/<?= (int)$v['solicitacao_vaga_id'] ?>" class="ml-1 text-xs font-normal text-text-muted hover:text-primary-700">(solicitação #<?= (int)$v['solicitacao_vaga_id'] ?>)</a>
             <?php endif; ?>
@@ -67,15 +79,28 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
             <?php if ($rascunho): ?>
               <span class="px-2 py-1 rounded bg-warning/10 text-warning text-xs font-semibold">Rascunho</span>
             <?php else: ?>
-              <span class="px-2 py-1 rounded text-white <?= (int)$v['ativo'] === 1 ? 'bg-primary-700' : 'bg-danger' ?>">
-                <?= (int)$v['ativo'] === 1 ? 'Sim' : 'Não' ?>
+              <span class="px-2 py-1 rounded text-white <?= VagaVisibilidadeService::estaAberta($v) ? 'bg-primary-700' : 'bg-danger' ?>">
+                <?= VagaVisibilidadeService::estaAberta($v) ? 'Sim' : 'Não' ?>
               </span>
             <?php endif; ?>
           </td>
+          <?php if (!empty($suporteConfidencial)): ?>
+            <td class="p-3" data-visibilidade-celula="<?= Security::e((string)($v['visibilidade'] ?? 'publica')) ?>">
+              <?php if (($v['visibilidade'] ?? '') === 'confidencial'): ?>
+                <span class="inline-flex items-center gap-1 rounded bg-text-primary/10 px-2 py-1 text-xs font-semibold text-text-primary"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path stroke-linecap="round" d="M8 11V8a4 4 0 118 0v3"/></svg> Confidencial</span>
+              <?php else: ?>
+                <span class="text-xs text-text-secondary">Pública</span>
+              <?php endif; ?>
+            </td>
+            <td class="p-3"><?= (int)($v['candidaturas_total'] ?? 0) ?></td>
+          <?php endif; ?>
           <?php if (empty($somenteLeitura)): ?>
           <td class="p-3">
+            <?php if (($v['visibilidade'] ?? '') === 'confidencial'): ?>
+              <?php $link = $linksPorVaga[(int)$v['id']] ?? null; require __DIR__ . '/_link-acoes.php'; ?>
+            <?php endif; ?>
             <div class="responsive-card-actions">
-              <?php if ((int)$v['ativo'] === 0): ?>
+              <?php if (!VagaVisibilidadeService::estaAberta($v)): ?>
                 <form action="<?= $base ?>/admin/vagas/<?= (int)$v['id'] ?>/publicar" method="post" class="inline" data-confirm-message="Publicar esta vaga no site?">
                   <input type="hidden" name="csrf" value="<?= Security::e(Security::csrfToken()) ?>">
                   <button class="font-semibold text-primary-700 hover:text-primary-800">Publicar</button>
@@ -98,16 +123,22 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
   <div class="responsive-card-list mt-4 md:hidden">
     <?php foreach ($vagas as $v): ?>
       <div class="responsive-card">
-        <div class="text-base font-semibold text-text-primary"><?= Security::e($v['titulo']) ?></div>
+        <div class="text-base font-semibold text-text-primary"><?php if (($v['visibilidade'] ?? '') === 'confidencial'): ?><span class="mr-1 inline-flex align-middle text-text-muted" title="Vaga confidencial" aria-label="Vaga confidencial"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path stroke-linecap="round" d="M8 11V8a4 4 0 118 0v3"/></svg></span><?php endif; ?><?= Security::e($v['titulo']) ?></div>
         <div class="mt-2 text-sm text-text-secondary">Empresa: <?= Security::e($v['empresa_nome'] ?? 'Padrão') ?></div>
         <div class="mt-2 text-sm text-text-secondary">Área: <?= Security::e($v['area']) ?></div>
         <?php if (array_key_exists('setor_nome', $v)): ?><div class="mt-1 text-sm text-text-secondary">Setor responsável: <?= $v['setor_nome'] !== null ? Security::e($v['setor_nome']) : 'sem setor' ?></div><?php endif; ?>
         <div class="mt-1 text-sm text-text-secondary">Local: <?= Security::e($v['local']) ?></div>
         <div class="mt-3">
-          <span class="rounded px-2 py-1 text-xs font-semibold text-white <?= (int)$v['ativo'] === 1 ? 'bg-primary-700' : 'bg-danger' ?>">
-            <?= (int)$v['ativo'] === 1 ? 'Ativa' : 'Inativa' ?>
+          <span class="rounded px-2 py-1 text-xs font-semibold text-white <?= VagaVisibilidadeService::estaAberta($v) ? 'bg-primary-700' : 'bg-danger' ?>">
+            <?= VagaVisibilidadeService::estaAberta($v) ? 'Ativa' : 'Inativa' ?>
           </span>
         </div>
+        <?php if (!empty($suporteConfidencial)): ?>
+          <div class="mt-2 text-sm text-text-secondary">Visibilidade: <?= ($v['visibilidade'] ?? '') === 'confidencial' ? '<strong>Confidencial</strong>' : 'Pública' ?> · Candidaturas: <?= (int)($v['candidaturas_total'] ?? 0) ?></div>
+        <?php endif; ?>
+        <?php if (empty($somenteLeitura) && ($v['visibilidade'] ?? '') === 'confidencial'): ?>
+          <div class="mt-3"><?php $link = $linksPorVaga[(int)$v['id']] ?? null; require __DIR__ . '/_link-acoes.php'; ?></div>
+        <?php endif; ?>
         <?php if (empty($somenteLeitura)): ?>
         <div class="responsive-card-actions mt-4">
           <a href="<?= $base ?>/admin/vagas/editar/<?= (int)$v['id'] ?>" class="text-text-primary hover:text-primary-700">Editar</a>
@@ -123,3 +154,6 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
   </div>
   </div>
 </div>
+<?php if (!empty($suporteConfidencial)): ?>
+<script src="<?= Security::e($base) ?>/assets/vagas-confidenciais.js?v=<?= urlencode(Config::assetVersion('assets/vagas-confidenciais.js')) ?>" defer></script>
+<?php endif; ?>

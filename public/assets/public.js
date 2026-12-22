@@ -247,13 +247,16 @@
     };
 
     const checkCpfExists = async (cpfDigits) => {
-      const res = await fetch(buildUrl('/api/check-cpf'), {
+      // VC-01: vaga confidencial usa o endpoint do próprio link (data-check-url) — o id da vaga nunca é enviado
+      const checkUrl = cpfInput.dataset.checkUrl || '';
+      const res = await fetch(buildUrl(checkUrl || '/api/check-cpf'), {
+        referrerPolicy: 'no-referrer',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
         },
-        body: JSON.stringify({ cpf: cpfDigits, vaga_id: Number(cpfInput.dataset.vagaId || 0) || undefined }),
+        body: JSON.stringify(checkUrl ? { cpf: cpfDigits } : { cpf: cpfDigits, vaga_id: Number(cpfInput.dataset.vagaId || 0) || undefined }),
       });
 
       if (!res.ok) {

@@ -14,7 +14,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
       <select name="vaga_id" class="mt-1 w-full border rounded px-3 py-2 text-sm">
         <option value="">Todas</option>
         <?php foreach ($vagas as $v): ?>
-          <option value="<?= (int)$v['id'] ?>" <?= ($filters['vaga_id'] ?? '') == $v['id'] ? 'selected' : '' ?>><?= Security::e($v['titulo']) ?></option>
+          <option value="<?= (int)$v['id'] ?>" <?= ($filters['vaga_id'] ?? '') == $v['id'] ? 'selected' : '' ?>><?= (($v['visibilidade'] ?? '') === 'confidencial' ? '🔒 ' : '') . Security::e($v['titulo']) ?></option>
         <?php endforeach; ?>
       </select>
     </div>
@@ -61,7 +61,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
         <?php foreach ($candidaturas as $c): ?>
           <tr class="hover:bg-surface-secondary">
             <td class="p-3 text-text-secondary"><?= (int)$c['id'] ?></td>
-            <td class="p-3 font-medium text-text-primary"><?= Security::e($c['vaga_titulo'] ?? '-') ?></td>
+            <td class="p-3 font-medium text-text-primary"><?= isset($c['vaga_titulo']) ? VagaVisibilidadeService::tituloHtml((string)$c['vaga_titulo'], $c['vaga_visibilidade'] ?? null) : '-' ?></td>
             <td class="p-3 text-text-primary"><?= Security::e($c['nome']) ?></td>
             <td class="p-3 text-text-secondary"><?= Security::e($c['email']) ?></td>
             <td class="p-3 text-text-secondary"><?= Security::e(Phone::format($c['telefone'] ?? '')) ?></td>
@@ -119,7 +119,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
               <div class="text-sm font-semibold text-text-primary"><?= Security::e($c['nome']) ?></div>
               <div class="text-xs text-text-secondary"><?= Security::e($c['email']) ?></div>
               <div class="text-xs text-text-secondary"><?= Security::e(Phone::format($c['telefone'] ?? '')) ?></div>
-              <div class="text-xs text-text-secondary mt-1"><?= Security::e($c['vaga_titulo'] ?? '-') ?></div>
+              <div class="text-xs text-text-secondary mt-1"><?= isset($c['vaga_titulo']) ? VagaVisibilidadeService::tituloHtml((string)$c['vaga_titulo'], $c['vaga_visibilidade'] ?? null) : '-' ?></div>
             </div>
             <span class="whitespace-nowrap px-2 py-1 rounded-ds-sm text-[11px] font-semibold text-white" style="background-color: <?= $c['stage_cor'] ?? '#cccccc' ?>;">
               <?= Security::e($c['stage_nome'] ?? 'Novo') ?>

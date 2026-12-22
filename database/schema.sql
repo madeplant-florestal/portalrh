@@ -31,9 +31,42 @@ CREATE TABLE IF NOT EXISTS vagas (
   local VARCHAR(100) DEFAULT NULL,
   empresa_id INT DEFAULT NULL,
   ativo TINYINT(1) NOT NULL DEFAULT 1,
+  visibilidade ENUM('publica','confidencial') NOT NULL DEFAULT 'publica',
+  recebimento_confidencial TINYINT(1) NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   KEY idx_vagas_empresa_id (empresa_id),
-  CONSTRAINT fk_vagas_empresa FOREIGN KEY (empresa_id) REFERENCES empresas(id) ON DELETE SET NULL ON UPDATE CASCADE
+  KEY idx_vagas_visibilidade_ativo (visibilidade, ativo),
+  CONSTRAINT fk_vagas_empresa FOREIGN KEY (empresa_id) REFERENCES empresas(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT chk_vagas_confidencial_inativa CHECK ((visibilidade = 'publica' AND recebimento_confidencial = 0) OR (visibilidade = 'confidencial' AND ativo = 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- VC-01: link exclusivo das vagas confidenciais (só o HASH do token é indexado; o token cifrado permite ao RH copiar de novo) e auditoria (nunca contém o token)
+CREATE TABLE IF NOT EXISTS vaga_links_confidenciais (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  vaga_id INT NOT NULL,
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  token_cifrado VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  situacao ENUM('ativo','suspenso','revogado') NOT NULL DEFAULT 'ativo',
+  criado_por INT DEFAULT NULL,
+  criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  situacao_alterada_em DATETIME DEFAULT NULL,
+  situacao_alterada_por INT DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_vaga_links_token_hash (token_hash),
+  KEY idx_vaga_links_vaga (vaga_id, situacao),
+  CONSTRAINT fk_vaga_links_vaga FOREIGN KEY (vaga_id) REFERENCES vagas (id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS vaga_visibilidade_auditoria (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  vaga_id INT NOT NULL,
+  evento VARCHAR(40) NOT NULL,
+  usuario_id INT DEFAULT NULL,
+  ip VARCHAR(45) DEFAULT NULL,
+  detalhe VARCHAR(255) DEFAULT NULL,
+  criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_vaga_vis_aud_vaga (vaga_id, criado_em)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS candidaturas (

@@ -15,7 +15,8 @@ class HomeController extends Controller
     public function vaga(string $id): void
     {
         $vaga = Vaga::find((int)$id);
-        if (!$vaga || (int)$vaga['ativo'] !== 1) {
+        // VC-01: vaga confidencial nunca é exibida por /vaga/{id} (nem para RH logado) — só pelo link exclusivo.
+        if (!$vaga || (int)$vaga['ativo'] !== 1 || VagaVisibilidadeService::ehConfidencial($vaga)) {
             http_response_code(404);
             echo 'Vaga não encontrada';
             return;
@@ -41,11 +42,21 @@ class HomeController extends Controller
             return;
         }
         $vaga = Vaga::find((int)$id);
-        if (!$vaga || (int)$vaga['ativo'] !== 1) {
+        if (!$vaga || (int)$vaga['ativo'] !== 1 || VagaVisibilidadeService::ehConfidencial($vaga)) { // VC-01: confidencial só pelo link exclusivo
             http_response_code(404);
             echo 'Vaga não encontrada';
             return;
         }
+        $this->processarCandidatura($vaga, false);
+    }
+
+    /**
+     * Fluxo ÚNICO de candidatura (vaga pública e vaga confidencial pelo link): o chamador já validou CSRF e a vaga (pública ativa, ou
+     * confidencial resolvida pelo token). `$confidencial` só ajusta a confirmação (sem links para a vitrine pública).
+     */
+    public function processarCandidatura(array $vaga, bool $confidencial): void
+    {
+        $id = (int)$vaga['id'];
         // Sanitização
         $nome = Security::sanitizeString($_POST['nome'] ?? '');
         $email = Security::sanitizeString($_POST['email'] ?? '');
@@ -111,7 +122,7 @@ class HomeController extends Controller
         // Notificação RH: responsabilidade exclusiva do evento recrutamento.candidatura.criada,
         // entregue via webhook (n8n monta e envia o e-mail institucional) — nunca via mail() nativo
         // nem misturado com recrutamento.candidato.etapa_alterada (ver RecruitmentEventDispatcher).
-        $registro = Candidatura::find($cid);
+        $registro = Candidatura::find($cid, true); // VC-01: fluxo público (sem sessão) lê a própria candidatura recém-criada
         $createdAt = (string)($registro['created_at'] ?? '');
         $nomeCandidatura = (string)($registro['nome'] ?? $nome);
 
@@ -129,6 +140,7 @@ class HomeController extends Controller
             'dataHoraCandidatura' => DateHelper::formatBrazilianDateTime($createdAt),
             'emailSent' => true,
             'noIndex' => true,
+            'modoConfidencial' => $confidencial,
         ]);
     }
 

@@ -52,6 +52,7 @@ return [
     ],
     'security' => [
         'csrf_key' => 'csrf_token',
+        'vagas_confidenciais_chave' => '', // VC-01: chave (>= 32 caracteres aleatórios) que protege os links das vagas confidenciais; defina SÓ em app/config/local.php; vazio = links confidenciais desativados
         'session_name' => 'RHMADEPLANTSESSID',
         // Duração da sessão (SessionPolicy): ociosidade (segundos sem requisição autenticada) e teto absoluto desde o login. Padrões: 8 h e 24 h.
         'session_idle_timeout_seconds' => 28800,

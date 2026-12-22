@@ -28,7 +28,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
           <p class="mt-2"><strong>Cargo pretendido:</strong> <?= Security::e($c['cargo_pretendido'] ?? $c['vaga_titulo'] ?? '') ?></p>
           <p class="mt-2"><strong>E-mail:</strong> <?= Security::e($c['email']) ?></p>
           <p class="mt-2"><strong>Telefone:</strong> <?= Security::e(Phone::format($c['telefone'] ?? '')) ?></p>
-          <p class="mt-2"><strong>Vaga:</strong> <?= Security::e($c['vaga_titulo'] ?? '-') ?></p>
+          <p class="mt-2"><strong>Vaga:</strong> <?= isset($c['vaga_titulo']) ? VagaVisibilidadeService::tituloHtml((string)$c['vaga_titulo'], $c['vaga_visibilidade'] ?? null) : '-' ?></p>
       </div>
       <div>
           <p class="font-semibold text-text-primary">Experiência/Resumo:</p>

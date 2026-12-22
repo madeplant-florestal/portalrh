@@ -2,6 +2,16 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.22.2",
+      "data": "2026-12-22",
+      "titulo": "Correção no Banco de Talentos e no Kanban",
+      "resumo": "A coluna Talentos disponíveis voltou ao Kanban e a ficha do talento volta a abrir normalmente.",
+      "alteracoes": [
+        {"modulo": "Recrutamento", "tipo": "correcao", "descricao": "A coluna Talentos disponíveis voltou a aparecer no Kanban de recrutamento e a ficha do talento voltou a abrir sem mensagem de erro."},
+        {"modulo": "Recrutamento", "tipo": "melhoria", "descricao": "Se a lista de vagas, de cargos ou de etapas ficar indisponível, o Kanban e a ficha do talento continuam abertos: só a movimentação afetada é desabilitada, com um aviso discreto."}
+      ]
+    },
+    {
       "versao": "2026.12.22.1",
       "data": "2026-12-22",
       "titulo": "Banco de Talentos no processo seletivo",

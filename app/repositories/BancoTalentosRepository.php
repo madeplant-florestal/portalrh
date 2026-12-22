@@ -307,8 +307,14 @@ class BancoTalentosRepository
      * nem vencidos). Com $vagaId (filtro do Kanban), quem já tem candidatura nessa vaga fica de fora. O CPF só serve de junção — nunca é devolvido.
      * @return array<int,array<string,mixed>> inclui cargo_atribuido_id (se a migration 2026-12-21 existir) e em_vagas (candidaturas da pessoa)
      */
+    /** Só para testes: simula falha de consulta da coluna do Kanban. */
+    public static $falhaParaTeste = null;
+
     public function paraKanban(int $limite, ?int $vagaId = null, string $q = '', bool $podeCpf = false, int $offset = 0): array
     {
+        if (self::$falhaParaTeste !== null) {
+            (self::$falhaParaTeste)('paraKanban');
+        }
         [$where, $params] = $this->condicaoKanban($vagaId, $q, $podeCpf);
         $atribuido = BancoTalentosProcessoService::disponivel() ? 'c.cargo_atribuido_id' : 'NULL';
         $st = $this->pdo->prepare(

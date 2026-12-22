@@ -47,7 +47,8 @@ class BancoTalentosProcessoService
     /** @return array<int,array{id:int,nome:string,codigo_cargo:?string}> */
     public function opcoesCargos(): array
     {
-        return $this->pdo->query('SELECT id, nome, codigo_cargo FROM cargos WHERE ativo = 1 ORDER BY nome ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $this->ponto('opcoesCargos');
+        return $this->pdo->query('SELECT id, nome FROM cargos WHERE ativo = 1 ORDER BY nome ASC')->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
@@ -60,6 +61,7 @@ class BancoTalentosProcessoService
      */
     public function opcoesVagas(): array
     {
+        $this->ponto('opcoesVagas');
         $out = [];
         foreach ($this->consultarVagas(null, false) as $r) {
             $c = self::classificarVaga($r);
@@ -92,17 +94,81 @@ class BancoTalentosProcessoService
         return $ativo ? 'publicada' : null; // vaga direta: só ativa
     }
 
+    /** Só para testes: força (ou limpa, com null) o resultado da detecção de schema de `esquemaVagas()`. */
+    public static ?array $esquemaParaTeste = null;
+    private static ?array $esquemaVagas = null;
+
+    /**
+     * Schema REAL de `vagas` e das tabelas ligadas à solicitação (produção pode não ter migrations opcionais como vagas.setor_id/cargo_id — o resto do
+     * Portal detecta o mesmo). Uma consulta, em cache. Chaves: setor, cargo, empresa, publicada_em, solicitacao (inclui status_fluxo), kanban (situacao_kanban_id + slug).
+     * @return array<string,bool>
+     */
+    public static function esquemaVagas(bool $recarregar = false, ?PDO $pdo = null): array
+    {
+        if ($pdo === null && self::$esquemaParaTeste !== null) {
+            return self::$esquemaParaTeste;
+        }
+        if ($pdo === null && self::$esquemaVagas !== null && !$recarregar) {
+            return self::$esquemaVagas;
+        }
+        $tem = [];
+        $rs = ($pdo ?? Database::conn())->query(
+            "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (
+                (TABLE_NAME = 'vagas' AND COLUMN_NAME IN ('setor_id', 'cargo_id', 'empresa_id', 'solicitacao_vaga_id', 'publicada_em'))
+                OR (TABLE_NAME = 'solicitacoes_vaga' AND COLUMN_NAME IN ('status_fluxo', 'situacao_kanban_id'))
+                OR (TABLE_NAME = 'solicitacao_vaga_stages' AND COLUMN_NAME = 'slug')
+                OR (TABLE_NAME IN ('setores', 'empresas') AND COLUMN_NAME = 'nome'))"
+        )->fetchAll(PDO::FETCH_NUM);
+        foreach ($rs as [$t, $c]) {
+            $tem[strtolower((string)$t) . '.' . strtolower((string)$c)] = true;
+        }
+        $esquema = [
+            'setor' => isset($tem['vagas.setor_id'], $tem['setores.nome']),
+            'cargo' => isset($tem['vagas.cargo_id']),
+            'empresa' => isset($tem['vagas.empresa_id'], $tem['empresas.nome']),
+            'publicada_em' => isset($tem['vagas.publicada_em']),
+            'solicitacao' => isset($tem['vagas.solicitacao_vaga_id'], $tem['solicitacoes_vaga.status_fluxo']),
+            'kanban' => isset($tem['solicitacoes_vaga.situacao_kanban_id'], $tem['solicitacao_vaga_stages.slug']),
+        ];
+        if ($pdo === null) {
+            self::$esquemaVagas = $esquema; // só o banco principal é cacheado (um PDO explícito é usado em testes)
+        }
+        return $esquema;
+    }
+
     /** Leitura operacional (seletor/validação) — NÃO é indicador. Com $id e $lock, trava a vaga (FOR UPDATE) para revalidar dentro da transação. */
     private function consultarVagas(?int $id, bool $lock): array
     {
-        $sql = 'SELECT v.id, v.titulo, v.ativo, v.publicada_em, v.solicitacao_vaga_id, v.cargo_id, s.nome AS setor_nome, e.nome AS empresa_nome,
-                       sv.status_fluxo, ss.slug AS kanban_slug
-                FROM vagas v
-                LEFT JOIN setores s ON s.id = v.setor_id
-                LEFT JOIN empresas e ON e.id = v.empresa_id
-                LEFT JOIN solicitacoes_vaga sv ON sv.id = v.solicitacao_vaga_id
-                LEFT JOIN solicitacao_vaga_stages ss ON ss.id = sv.situacao_kanban_id
-                WHERE ' . ($id !== null ? 'v.id = ?' : '(v.ativo = 1 OR (v.ativo = 0 AND v.publicada_em IS NULL AND v.solicitacao_vaga_id IS NOT NULL))')
+        $e = self::esquemaVagas(false, $this->pdo === Database::conn() ? null : $this->pdo);
+        $joins = '';
+        $cols = ['v.id', 'v.titulo', 'v.ativo', $e['publicada_em'] ? 'v.publicada_em' : 'NULL AS publicada_em', $e['cargo'] ? 'v.cargo_id' : 'NULL AS cargo_id'];
+        if ($e['setor']) {
+            $joins .= ' LEFT JOIN setores s ON s.id = v.setor_id';
+            $cols[] = 's.nome AS setor_nome';
+        } else {
+            $cols[] = 'NULL AS setor_nome';
+        }
+        if ($e['empresa']) {
+            $joins .= ' LEFT JOIN empresas e ON e.id = v.empresa_id';
+            $cols[] = 'e.nome AS empresa_nome';
+        } else {
+            $cols[] = 'NULL AS empresa_nome';
+        }
+        if ($e['solicitacao']) {
+            $joins .= ' LEFT JOIN solicitacoes_vaga sv ON sv.id = v.solicitacao_vaga_id';
+            array_push($cols, 'v.solicitacao_vaga_id', 'sv.status_fluxo');
+            if ($e['kanban']) {
+                $joins .= ' LEFT JOIN solicitacao_vaga_stages ss ON ss.id = sv.situacao_kanban_id';
+                $cols[] = 'ss.slug AS kanban_slug';
+            } else {
+                $cols[] = 'NULL AS kanban_slug';
+            }
+        } else { // sem vínculo com solicitação neste ambiente: todas as vagas são "diretas" (só as ativas são elegíveis)
+            array_push($cols, 'NULL AS solicitacao_vaga_id', 'NULL AS status_fluxo', 'NULL AS kanban_slug');
+        }
+        $rascunho = $e['solicitacao'] && $e['publicada_em'] ? ' OR (v.ativo = 0 AND v.publicada_em IS NULL AND v.solicitacao_vaga_id IS NOT NULL)' : '';
+        $sql = 'SELECT ' . implode(', ', $cols) . ' FROM vagas v' . $joins
+            . ' WHERE ' . ($id !== null ? 'v.id = ?' : '(v.ativo = 1' . $rascunho . ')')
             . ($id === null ? ' ORDER BY v.titulo ASC, v.id DESC' : ($lock ? ' FOR UPDATE' : ''));
         $st = $this->pdo->prepare($sql);
         $st->execute($id !== null ? [$id] : []);
@@ -112,12 +178,14 @@ class BancoTalentosProcessoService
     /** Etapas existentes do Kanban de candidatos (a própria coluna "Banco de Talentos" fica de fora: seria circular). */
     public function opcoesEtapas(): array
     {
+        $this->ponto('opcoesEtapas');
         return array_values(array_filter(PipelineStage::all(), static fn(array $s): bool => (string)$s['slug'] !== 'banco-de-talentos'));
     }
 
     /** Candidaturas que a pessoa (mesmo CPF) já tem — para mostrar e mover em vez de duplicar. */
     public function candidaturasDoCpf(string $cpf): array
     {
+        $this->ponto('candidaturasDoCpf');
         $st = $this->pdo->prepare(
             'SELECT c.id, c.vaga_id, v.titulo AS vaga_titulo, c.stage_id, s.nome AS stage_nome, c.banco_talentos_id
              FROM candidaturas c LEFT JOIN vagas v ON v.id = c.vaga_id LEFT JOIN pipeline_stages s ON s.id = c.stage_id

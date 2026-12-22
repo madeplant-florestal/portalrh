@@ -62,9 +62,14 @@ class AdminBancoTalentosController extends Controller
             return;
         }
         if (!empty($c['cargo_atribuido_id'])) {
-            $st = $repo->pdo()->prepare('SELECT nome FROM cargos WHERE id = ?');
-            $st->execute([(int)$c['cargo_atribuido_id']]);
-            $c['cargo_atribuido_nome'] = $st->fetchColumn() ?: null;
+            try {
+                $st = $repo->pdo()->prepare('SELECT nome FROM cargos WHERE id = ?');
+                $st->execute([(int)$c['cargo_atribuido_id']]);
+                $c['cargo_atribuido_nome'] = $st->fetchColumn() ?: null;
+            } catch (Throwable $e) {
+                Logger::exception($e, 'ERROR', ['contexto' => 'Detalhe do talento: nome do cargo atribuído']);
+                $c['cargo_atribuido_nome'] = null;
+            }
         }
         $this->view->render('admin/banco_talentos/show', [
             'funcoes' => BancoTalentosFuncaoRepository::disponivel() ? (new BancoTalentosFuncaoRepository())->interessesDoCadastro((int)$c['id']) : [],
@@ -72,7 +77,7 @@ class AdminBancoTalentosController extends Controller
             'historico' => $repo->historico((int)$c['id']), 'avisos' => $repo->avisos((int)$c['id']),
             'situacao' => BancoTalentosService::situacao($c), 'csrf' => Security::csrfToken(),
             'podeGerenciar' => Authorization::temPermissao('banco_talentos.gerenciar'),
-            'processo' => BancoTalentosProcessoService::disponivel() ? $this->dadosProcesso($c) : null,
+            'processo' => $this->processoSeguro($c),
             'flash' => $_SESSION['bt_admin_flash'] ?? null,
         ], 'layouts/app-shell');
         unset($_SESSION['bt_admin_flash']);
@@ -426,17 +431,43 @@ class AdminBancoTalentosController extends Controller
         return $r;
     }
 
-    /** Dados do bloco "Gestão do processo seletivo" (só para quem gerencia). */
-    private function dadosProcesso(array $c): ?array
+    /**
+     * Bloco "Gestão do processo seletivo": NUNCA derruba o detalhe (dados cadastrais, currículo, histórico e intervenções seguem). Qualquer falha de
+     * carregamento é registrada no log e só desabilita a parte afetada (chaves em 'falhas': cargos, vagas, etapas, candidaturas; 'indisponivel' = bloco todo).
+     */
+    private function processoSeguro(array $c): ?array
     {
-        if (!Authorization::temPermissao('banco_talentos.gerenciar')) {
-            return null;
+        try {
+            if (!BancoTalentosProcessoService::disponivel() || !Authorization::temPermissao('banco_talentos.gerenciar')) {
+                return null;
+            }
+            return $this->dadosProcesso($c);
+        } catch (Throwable $e) {
+            Logger::exception($e, 'ERROR', ['contexto' => 'Detalhe do talento: bloco de gestão do processo']);
+            return ['cargos' => [], 'vagas' => [], 'etapas' => [], 'candidaturas' => [], 'elegivel' => false, 'falhas' => ['cargos' => true, 'vagas' => true, 'etapas' => true, 'candidaturas' => true], 'indisponivel' => true];
         }
+    }
+
+    /** @return array<string,mixed> */
+    private function dadosProcesso(array $c): array
+    {
         $s = new BancoTalentosProcessoService();
-        return [
-            'cargos' => $s->opcoesCargos(), 'vagas' => $s->opcoesVagas(), 'etapas' => $s->opcoesEtapas(),
-            'candidaturas' => $s->candidaturasDoCpf((string)$c['cpf']), 'elegivel' => BancoTalentosProcessoService::elegivel($c),
+        $p = ['cargos' => [], 'vagas' => [], 'etapas' => [], 'candidaturas' => [], 'elegivel' => BancoTalentosProcessoService::elegivel($c), 'falhas' => []];
+        $cargaDe = [
+            'cargos' => static fn() => $s->opcoesCargos(),
+            'vagas' => static fn() => $s->opcoesVagas(),
+            'etapas' => static fn() => $s->opcoesEtapas(),
+            'candidaturas' => static fn() => $s->candidaturasDoCpf((string)$c['cpf']),
         ];
+        foreach ($cargaDe as $chave => $carga) {
+            try {
+                $p[$chave] = $carga();
+            } catch (Throwable $e) {
+                Logger::exception($e, 'ERROR', ['contexto' => 'Detalhe do talento: carregamento de ' . $chave]);
+                $p['falhas'][$chave] = true;
+            }
+        }
+        return $p;
     }
 
     private function concluir(int $id, string $mensagem, string $acaoAuditoria): void

@@ -108,15 +108,20 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
             <div class="sticky top-0 z-10 rounded-t-xl border-b bg-white p-3">
                 <div class="flex items-center justify-between">
                     <h3 class="font-semibold text-text-primary">Talentos disponíveis</h3>
-                    <span class="bg-border text-text-secondary text-xs px-2 py-1 rounded-full" data-talentos-count="1" title="exibidos / total"><span data-talentos-mostrados="1"><?= min((int)$talentos['total'], count($talentos['itens'])) ?></span>/<span data-talentos-total="1"><?= (int)$talentos['total'] ?></span></span>
+                    <span class="bg-border text-text-secondary text-xs px-2 py-1 rounded-full" data-talentos-count="1" title="exibidos / total"><?php if (!empty($talentos['erro'])): ?><span title="indisponível">—</span><?php else: ?><span data-talentos-mostrados="1"><?= min((int)$talentos['total'], count($talentos['itens'])) ?></span>/<span data-talentos-total="1"><?= (int)$talentos['total'] ?></span><?php endif; ?></span>
                 </div>
-                <input type="search" maxlength="120" placeholder="<?= !empty($talentos['podeCpf']) ? 'Nome, cargo, função ou CPF' : 'Nome, cargo ou função' ?>" aria-label="Pesquisar talentos" data-talentos-busca="1" data-talentos-vaga="<?= (int)($selectedVaga ?: 0) ?>" class="mt-2 h-9 w-full rounded-lg border border-border bg-white px-3 text-xs">
+                <?php if (empty($talentos['erro'])): ?><input type="search" maxlength="120" placeholder="<?= !empty($talentos['podeCpf']) ? 'Nome, cargo, função ou CPF' : 'Nome, cargo ou função' ?>" aria-label="Pesquisar talentos" data-talentos-busca="1" data-talentos-vaga="<?= (int)($selectedVaga ?: 0) ?>" class="mt-2 h-9 w-full rounded-lg border border-border bg-white px-3 text-xs"><?php endif; ?>
             </div>
             <div class="kanban-column flex-1 space-y-3 overflow-y-auto p-2" data-talentos-rolagem="1">
+                <?php if (!empty($talentos['erro'])): ?>
+                <div class="rounded-lg border border-dashed border-border bg-white/70 px-4 py-6 text-center text-xs text-text-muted" role="status" data-talentos-indisponivel="1">Talentos temporariamente indisponíveis. Os demais cartões do Kanban não são afetados; tente novamente em instantes.</div>
+                <?php else: ?>
+                <?php if (!empty($talentos['aviso'])): ?><p class="rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800" role="status" data-talentos-aviso="1"><?= Security::e($talentos['aviso']) ?></p><?php endif; ?>
                 <p class="px-1 text-[11px] text-text-muted">Banco de Talentos · Não são candidaturas até o RH movimentar o talento para uma vaga<?= $talPode ? ' (arraste para uma etapa ou use “Movimentar”)' : '' ?>.</p>
                 <div class="<?= empty($talentos['itens']) ? '' : 'hidden ' ?>rounded-lg border border-dashed border-border bg-white/70 px-4 py-6 text-center text-xs text-text-muted" data-talentos-vazio="1">Nenhum talento disponível.</div>
                 <div data-talentos-lista="1" class="space-y-3"><?php foreach ($talentos['itens'] as $t): require APP_PATH . '/views/admin/pipeline/_talento_card.php'; endforeach; ?></div>
                 <button type="button" class="<?= (int)$talentos['total'] > count($talentos['itens']) ? '' : 'hidden ' ?>w-full rounded-lg border border-dashed border-border bg-white/70 px-3 py-2 text-center text-xs font-medium text-primary-700 hover:underline" data-talentos-mais="1">Carregar mais</button>
+                <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>
@@ -171,7 +176,7 @@ require_once APP_PATH . '/views/partials/modulo-topo.php';
       <div>
         <label class="block text-sm font-medium text-text-primary" for="talento-cargo">Cargo atribuído (opcional)</label>
         <input type="search" placeholder="Pesquisar cargo…" data-bt-filtro-select="#talento-cargo" class="<?= $campo ?>">
-        <select id="talento-cargo" data-talento-campo="cargo_id" class="<?= $campo ?>">
+        <select id="talento-cargo" data-talento-campo="cargo_id" class="<?= $campo ?>"<?= !empty($talentos['semCargos']) ? ' disabled' : '' ?>>
           <option value="">— manter —</option>
           <?php foreach ($talentos['cargos'] as $cg): ?><option value="<?= (int)$cg['id'] ?>"><?= Security::e($cg['nome']) ?></option><?php endforeach; ?>
         </select>

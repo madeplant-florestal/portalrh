@@ -158,6 +158,8 @@ class Mailer
     private static function classificar(string $mensagem, string $detalhe, array $cfg): string
     {
         $t = strtolower($mensagem . ' ' . $detalhe);
+        // O PHPMailer 7.x inclui o esquema do endereço no detalhe ("Unable to connect to ssl://host:porta"): isso não indica falha de TLS.
+        $t = preg_replace('#\b(?:ssl|tls)://#', '', $t) ?? $t;
         if (str_contains($t, 'could not authenticate') || str_contains($t, 'authentication') && !str_contains($t, 'connect')) {
             return self::ETAPA_AUTENTICACAO;
         }

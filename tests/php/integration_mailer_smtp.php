@@ -103,6 +103,21 @@ try {
     Mailer::enviar('d@exemplo.invalid', 'a', 'b');
     $e = $estado($saida);
     $check(str_contains((string)end($e['mensagens'])['data'], 'Reply-To: rh-respostas@teste.invalid'), '(2) Reply-To só quando configurado');
+    // Robustez defensiva (SEG-02, PHPMailer 7.x): quebra de linha no assunto, corpo UTF-8 e destinatários malformados.
+    $usa($cfg($porta, 'ssl'));
+    $antes = count($estado($saida)['mensagens'] ?? []);
+    $r = Mailer::enviar('d@exemplo.invalid', "Aviso\r\nBcc: intruso@exemplo.invalid", "Olá, João — ação concluída ✓\nLinha 2");
+    $e = $estado($saida);
+    $dadosInj = (string)(end($e['mensagens'])['data'] ?? '');
+    $cabecalhos = explode("\r\n\r\n", $dadosInj, 2)[0];
+    $check($r['ok'] === true && count($e['mensagens']) === $antes + 1 && !preg_match('/^Bcc:/mi', $cabecalhos) && !str_contains(strtolower(implode(' ', end($e['mensagens'])['to'])), 'intruso'), '(2) quebra de linha no assunto não injeta cabeçalho nem destinatário');
+    $check(str_contains(strtolower($cabecalhos), 'charset=utf-8') && (str_contains($dadosInj, 'Olá, João — ação concluída ✓') || str_contains($dadosInj, base64_encode("Olá, João — ação concluída ✓\nLinha 2")) || str_contains(strtolower($cabecalhos), 'quoted-printable') || str_contains(strtolower($cabecalhos), 'base64')), '(2) corpo com acentos/UTF-8 e símbolo é enviado com charset UTF-8');
+    $antes = count($estado($saida)['mensagens'] ?? []);
+    foreach (["a@exemplo.invalid\r\nBcc: x@exemplo.invalid", 'a@@exemplo.invalid', 'sem-arroba', '', 'a b@exemplo.invalid', '<script>@exemplo.invalid'] as $ruim) {
+        $rr = Mailer::enviar($ruim, 'x', 'y');
+        $check($rr['ok'] === false && $rr['etapa'] === Mailer::ETAPA_DESTINATARIO, '(2) destinatário malformado recusado antes de conectar: ' . json_encode($ruim));
+    }
+    $check(count($estado($saida)['mensagens'] ?? []) === $antes, '(2) nenhum destinatário malformado chegou ao servidor SMTP');
     $logSucesso = $logNovo();
     $check(!str_contains($logSucesso, $SENHA) && !str_contains($logSucesso, $TOKEN), '(2) envio bem-sucedido não deixa senha nem token no log');
 
@@ -173,7 +188,7 @@ $fonte = (string)file_get_contents(__DIR__ . '/../../app/core/Mailer.php');
 $check(!preg_match('/verify_peer[\'"]\s*=>\s*false|verify_peer_name[\'"]\s*=>\s*false|allow_self_signed[\'"]\s*=>\s*true|SMTPSecure\s*=\s*false/i', $fonte), '(5) o código do Mailer não desativa a verificação de certificado nem aceita autoassinado');
 $lock = json_decode((string)file_get_contents(__DIR__ . '/../../composer.lock'), true);
 $versoes = array_column($lock['packages'] ?? [], 'version', 'name');
-$check(isset($versoes['phpmailer/phpmailer']) && str_starts_with($versoes['phpmailer/phpmailer'], 'v6.') && class_exists('PHPMailer\\PHPMailer\\PHPMailer') && isset($versoes['dompdf/dompdf']) && version_compare(ltrim($versoes['dompdf/dompdf'], 'v'), '3.1.6', '>='), '(5) autoload do Composer e lock consistentes: PHPMailer 6.x carregável; dompdf >= 3.1.6');
+$check(isset($versoes['phpmailer/phpmailer']) && version_compare(ltrim($versoes['phpmailer/phpmailer'], 'v'), '7.5.0', '>=') && class_exists('PHPMailer\\PHPMailer\\PHPMailer') && isset($versoes['dompdf/dompdf']) && version_compare(ltrim($versoes['dompdf/dompdf'], 'v'), '3.1.6', '>='), '(5) autoload do Composer e lock consistentes: PHPMailer >= 7.5.0 carregável; dompdf >= 3.1.6');
 $cfgExemplo = (string)file_get_contents(__DIR__ . '/../../app/config/config.example.php') . (string)file_get_contents(__DIR__ . '/../../app/config/config.php');
 $check(!preg_match("/smtp_pass'\s*=>\s*'[^']+'/", $cfgExemplo) && preg_match("/'enabled' => false/", $cfgExemplo) === 1, '(5) os arquivos de configuração VERSIONADOS não contêm senha SMTP e vêm com o envio desligado');
 

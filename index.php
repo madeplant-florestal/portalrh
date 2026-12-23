@@ -294,6 +294,8 @@ try {
     $router->get('/admin/movimentacoes-pessoal', [AdminMovimentacoesPessoalController::class, 'index']);
     $router->get('/admin/movimentacoes-pessoal/nova', [AdminMovimentacoesPessoalController::class, 'create']);
     $router->post('/admin/movimentacoes-pessoal/nova', [AdminMovimentacoesPessoalController::class, 'store']);
+    $router->get('/admin/movimentacoes-pessoal/colaboradores', [AdminMovimentacoesPessoalController::class, 'buscarColaboradores']);
+    $router->get('/admin/movimentacoes-pessoal/colaboradores/{metadadosId}', [AdminMovimentacoesPessoalController::class, 'detalheColaborador']);
     $router->get('/admin/movimentacoes-pessoal/{id}', [AdminMovimentacoesPessoalController::class, 'show']);
     $router->post('/admin/movimentacoes-pessoal/{id}/editar', [AdminMovimentacoesPessoalController::class, 'update']);
     $router->post('/admin/movimentacoes-pessoal/{id}/assinar-rh', [AdminMovimentacoesPessoalController::class, 'signRh']);

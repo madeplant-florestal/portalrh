@@ -7,7 +7,6 @@ $canEditRh = !empty($canEditRh);
 $gestores = $dependencies['gestores'] ?? [];
 $setores = $dependencies['setores'] ?? [];
 $cargos = $dependencies['cargos'] ?? [];
-$colaboradores = $dependencies['colaboradores'] ?? [];
 $currentAccess = $dependencies['current_access'] ?? null;
 
 $tipoLabels = [
@@ -33,18 +32,24 @@ $statusLabels = [
 ];
 
 $selectedGestorUserId = (int)($form['gestor_solicitante_usuario_id'] ?? ($currentAccess['usuario_id'] ?? 0));
-$selectedColaboradorId = (int)($form['colaborador_id'] ?? 0);
+$selectedMetadadosId = (int)($form['colaborador_metadados_id'] ?? 0);
+// Salário (atual, %, aumento, impacto) só para escopo global (Admin/RH/supervisor). Nunca vai para JSON, atributos ou campos ocultos.
+$podeVerSalario = !empty($record['pode_ver_salario'] ?? ($currentAccess['global'] ?? false));
+$salarioConhecido = (float)($form['salario_atual_snapshot'] ?? 0) > 0;
+$rotuloSalarioNaoInformado = 'Salário não informado';
 $recordStatus = (string)($record['status_fluxo'] ?? ($form['status_fluxo'] ?? 'rascunho'));
 $selectedManagerCanSign = $selectedGestorUserId > 0 && ($selectedGestorUserId === (int)$currentUserId || $isSupervisor);
 $canEditDraft = !$isShow || ($recordStatus === 'rascunho' && ($selectedManagerCanSign || $canEditRh));
 $canSignManager = $canEditDraft && $selectedManagerCanSign;
-$canSignRh = $isShow && $recordStatus === 'pendente_rh' && $canEditRh;
+$semVinculoOficial = $isShow && empty($record['colaborador_metadados_id']);
+$canSignRh = $isShow && $recordStatus === 'pendente_rh' && $canEditRh && !$semVinculoOficial;
 
 $payload = [
     'gestores' => $gestores,
     'setores' => $setores,
     'cargos' => $cargos,
-    'colaboradores' => $colaboradores,
+    'colaborador_metadados_id' => $selectedMetadadosId ?: null,
+    'pode_ver_salario' => $podeVerSalario,
 ];
 ?>
 <div class="space-y-4 max-w-6xl">
@@ -109,19 +114,14 @@ $payload = [
             <option value="">Selecione</option>
             <?php foreach ($gestores as $gestor): ?>
               <option value="<?= (int)$gestor['usuario_id'] ?>" <?= (int)$selectedGestorUserId === (int)$gestor['usuario_id'] ? 'selected' : '' ?>>
-                <?= Security::e($gestor['nome'] . ' - ' . $gestor['cargo_nome']) ?>
+                <?= Security::e($gestor['nome']) ?>
               </option>
             <?php endforeach; ?>
           </select>
         </div>
         <div>
-          <label class="block text-sm font-medium text-text-primary">Área / Unidade *</label>
-          <select name="setor_id" class="mt-1 w-full rounded border px-3 py-2" data-movimentacao-setor="1" <?= $canEditDraft ? '' : 'disabled' ?>>
-            <option value="">Selecione</option>
-            <?php foreach ($setores as $setor): ?>
-              <option value="<?= (int)$setor['id'] ?>" <?= (int)($form['setor_id'] ?? 0) === (int)$setor['id'] ? 'selected' : '' ?>><?= Security::e($setor['nome']) ?></option>
-            <?php endforeach; ?>
-          </select>
+          <label class="block text-sm font-medium text-text-primary">Área / Unidade (cadastro oficial)</label>
+          <input type="text" value="<?= Security::e((string)($record['setor_nome'] ?? '')) ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-setor-label="1">
         </div>
       </div>
     </section>
@@ -133,23 +133,24 @@ $payload = [
       <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <div class="md:col-span-2 xl:col-span-3">
           <label class="block text-sm font-medium text-text-primary">Nome *</label>
-          <select name="colaborador_id" class="mt-1 w-full rounded border px-3 py-2" data-movimentacao-colaborador="1" <?= $canEditDraft ? '' : 'disabled' ?>>
+          <?php if ($canEditDraft): ?>
+            <input type="search" class="mt-1 w-full rounded border px-3 py-2" placeholder="Digite nome ou matrícula (mín. 2 letras)" autocomplete="off" data-movimentacao-colaborador-busca="1" aria-label="Buscar colaborador">
+          <?php endif; ?>
+          <select name="colaborador_metadados_id" class="mt-1 w-full rounded border px-3 py-2" data-movimentacao-colaborador="1" <?= $canEditDraft ? '' : 'disabled' ?>>
             <option value="">Selecione</option>
-            <?php foreach ($colaboradores as $colaborador): ?>
-              <option value="<?= (int)$colaborador['id'] ?>" <?= (int)$selectedColaboradorId === (int)$colaborador['id'] ? 'selected' : '' ?>>
-                <?= Security::e($colaborador['nome'] . ' - ' . $colaborador['cargo_nome']) ?>
-              </option>
-            <?php endforeach; ?>
+            <?php if ($selectedMetadadosId > 0): ?>
+              <option value="<?= $selectedMetadadosId ?>" selected><?= Security::e((string)($record['colaborador_nome'] ?? 'Colaborador selecionado')) ?></option>
+            <?php endif; ?>
           </select>
+          <p class="mt-1 text-xs text-text-secondary" data-movimentacao-colaborador-aviso="1">Apenas colaboradores ativos dos setores sob sua responsabilidade. Dados vêm do cadastro oficial (METADADOS).</p>
         </div>
         <div>
           <label class="block text-sm font-medium text-text-primary">Matrícula</label>
-          <input type="text" name="matricula_snapshot" value="<?= Security::e((string)($form['matricula_snapshot'] ?? '')) ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-matricula="1">
+          <input type="text" value="<?= Security::e((string)($form['matricula_snapshot'] ?? '')) ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-matricula="1">
         </div>
         <div>
           <label class="block text-sm font-medium text-text-primary">Cargo atual</label>
           <input type="text" value="<?= Security::e((string)($record['cargo_atual_nome'] ?? '')) ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-cargo-atual-label="1">
-          <input type="hidden" name="cargo_atual_id" value="<?= Security::e((string)($form['cargo_atual_id'] ?? '')) ?>" data-movimentacao-cargo-atual-id="1">
         </div>
         <div>
           <label class="block text-sm font-medium text-text-primary">Tempo no cargo</label>
@@ -159,11 +160,12 @@ $payload = [
           <label class="block text-sm font-medium text-text-primary">Tempo de empresa</label>
           <input type="text" value="<?= Security::e((string)($form['tempo_empresa_label'] ?? '')) ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-tempo-empresa="1">
         </div>
+        <?php if ($podeVerSalario): ?>
         <div>
-          <label class="block text-sm font-medium text-text-primary">Salário atual</label>
-          <input type="text" value="<?= !empty($form['salario_atual_snapshot']) ? 'R$ ' . number_format((float)$form['salario_atual_snapshot'], 2, ',', '.') : '' ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-salario-atual-label="1">
-          <input type="hidden" name="salario_atual_snapshot" value="<?= Security::e((string)($form['salario_atual_snapshot'] ?? '')) ?>" data-movimentacao-salario-atual="1">
+          <label class="block text-sm font-medium text-text-primary">Salário atual (cadastro oficial)</label>
+          <input type="text" value="<?= $isShow ? ($salarioConhecido ? 'R$ ' . number_format((float)$form['salario_atual_snapshot'], 2, ',', '.') : $rotuloSalarioNaoInformado) : '' ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-salario-atual-label="1">
         </div>
+        <?php endif; ?>
       </div>
     </section>
 
@@ -194,11 +196,12 @@ $payload = [
           <label class="block text-sm font-medium text-text-primary">Novo salário</label>
           <input type="text" name="novo_salario" value="<?= Security::e((string)($form['novo_salario'] ?? '')) ?>" class="mt-1 w-full rounded border px-3 py-2" placeholder="R$ 0,00" data-mask-money="1" <?= $canEditDraft ? '' : 'disabled' ?> data-movimentacao-novo-salario="1">
         </div>
+        <?php if ($podeVerSalario): ?>
         <div>
           <label class="block text-sm font-medium text-text-primary">% de aumento</label>
-          <input type="text" value="<?= isset($form['percentual_aumento']) && $form['percentual_aumento'] !== '' ? number_format((float)$form['percentual_aumento'], 2, ',', '.') . '%' : '' ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-percentual="1">
-          <input type="hidden" name="percentual_aumento" value="<?= Security::e((string)($form['percentual_aumento'] ?? '')) ?>">
+          <input type="text" value="<?= isset($form['percentual_aumento']) && $form['percentual_aumento'] !== '' && $form['percentual_aumento'] !== null ? number_format((float)$form['percentual_aumento'], 2, ',', '.') . '%' : ($isShow ? $rotuloSalarioNaoInformado : '') ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-percentual="1">
         </div>
+        <?php endif; ?>
         <div>
           <label class="block text-sm font-medium text-text-primary">Data prevista da mudança *</label>
           <input type="text" name="data_prevista_mudanca" value="<?= Security::e((string)($form['data_prevista_mudanca_br'] ?? $form['data_prevista_mudanca'] ?? '')) ?>" class="mt-1 w-full rounded border px-3 py-2" placeholder="DD/MM/AAAA" data-mask-date="1" <?= $canEditDraft ? '' : 'disabled' ?>>
@@ -232,8 +235,11 @@ $payload = [
         </div>
         <div>
           <label class="block text-sm font-medium text-text-primary">Avaliação de desempenho mais recente *</label>
-          <select name="avaliacao_desempenho_id" class="mt-1 w-full rounded border px-3 py-2" data-movimentacao-avaliacao="1" <?= $canEditDraft ? '' : 'disabled' ?>>
+          <select name="avaliacao_desempenho_id" class="mt-1 w-full rounded border px-3 py-2" data-movimentacao-avaliacao="1" data-selected="<?= (int)($form['avaliacao_desempenho_id'] ?? 0) ?>" <?= $canEditDraft ? '' : 'disabled' ?>>
             <option value="">Selecione</option>
+            <?php if ((int)($form['avaliacao_desempenho_id'] ?? 0) > 0 && !empty($record['avaliacao_ciclo'])): ?>
+              <option value="<?= (int)$form['avaliacao_desempenho_id'] ?>" selected><?= Security::e((string)$record['avaliacao_ciclo'] . (!empty($record['avaliacao_resultado']) ? ' — ' . $record['avaliacao_resultado'] : '')) ?></option>
+            <?php endif; ?>
           </select>
         </div>
         <div>
@@ -268,16 +274,16 @@ $payload = [
         <h3 class="text-lg font-semibold text-primary-700">7. Impacto financeiro</h3>
       </div>
       <div class="grid gap-4 lg:grid-cols-3">
+        <?php if ($podeVerSalario): ?>
         <div>
           <label class="block text-sm font-medium text-text-primary">Aumento mensal (R$)</label>
-          <input type="text" value="<?= isset($form['aumento_mensal']) && $form['aumento_mensal'] !== '' ? 'R$ ' . number_format((float)$form['aumento_mensal'], 2, ',', '.') : '' ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-aumento-mensal="1">
-          <input type="hidden" name="aumento_mensal" value="<?= Security::e((string)($form['aumento_mensal'] ?? '')) ?>">
+          <input type="text" value="<?= isset($form['aumento_mensal']) && $form['aumento_mensal'] !== '' && $form['aumento_mensal'] !== null ? 'R$ ' . number_format((float)$form['aumento_mensal'], 2, ',', '.') : ($isShow ? $rotuloSalarioNaoInformado : '') ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-aumento-mensal="1">
         </div>
         <div>
           <label class="block text-sm font-medium text-text-primary">Impacto anual (R$)</label>
-          <input type="text" value="<?= isset($form['impacto_anual']) && $form['impacto_anual'] !== '' ? 'R$ ' . number_format((float)$form['impacto_anual'], 2, ',', '.') : '' ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-impacto-anual="1">
-          <input type="hidden" name="impacto_anual" value="<?= Security::e((string)($form['impacto_anual'] ?? '')) ?>">
+          <input type="text" value="<?= isset($form['impacto_anual']) && $form['impacto_anual'] !== '' && $form['impacto_anual'] !== null ? 'R$ ' . number_format((float)$form['impacto_anual'], 2, ',', '.') : ($isShow ? $rotuloSalarioNaoInformado : '') ?>" class="mt-1 w-full rounded border bg-background px-3 py-2" readonly data-movimentacao-impacto-anual="1">
         </div>
+        <?php endif; ?>
         <div>
           <label class="block text-sm font-medium text-text-primary">Existe orçamento aprovado? *</label>
           <select name="existe_orcamento_aprovado" class="mt-1 w-full rounded border px-3 py-2" <?= $canEditDraft ? '' : 'disabled' ?>>
@@ -379,6 +385,12 @@ $payload = [
       </div>
     <?php endif; ?>
   </form>
+
+  <?php if ($semVinculoOficial && in_array($recordStatus, ['rascunho', 'pendente_rh'], true)): ?>
+    <div class="mt-6 rounded-ds-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-text-primary" role="status">
+      Registro antigo, sem vínculo com o contrato oficial do colaborador: permanece disponível para consulta, mas não pode ser assinado nem aprovado. Registre uma nova movimentação a partir do cadastro oficial.
+    </div>
+  <?php endif; ?>
 
   <?php if ($canSignRh): ?>
     <form action="<?= $base ?>/admin/movimentacoes-pessoal/<?= (int)$record['id'] ?>/assinar-rh" method="post" class="mt-6 rounded-ds-md border border-success/30 bg-success/10 p-4">

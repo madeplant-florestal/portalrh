@@ -45,9 +45,9 @@ class MovimentacaoPessoal
             colaborador_id INT NOT NULL,
             matricula_snapshot VARCHAR(30) NOT NULL,
             cargo_atual_id INT NOT NULL,
-            tempo_cargo_meses INT NOT NULL DEFAULT 0,
-            tempo_empresa_meses INT NOT NULL DEFAULT 0,
-            salario_atual_snapshot DECIMAL(12,2) NOT NULL DEFAULT 0,
+            tempo_cargo_meses INT NULL DEFAULT NULL,
+            tempo_empresa_meses INT NULL DEFAULT NULL,
+            salario_atual_snapshot DECIMAL(12,2) NULL DEFAULT NULL,
             novo_cargo_id INT NULL,
             nova_area_setor_id INT NULL,
             novo_salario DECIMAL(12,2) NULL,
@@ -109,119 +109,67 @@ class MovimentacaoPessoal
             CONSTRAINT fk_movimentacao_auditoria_actor FOREIGN KEY (actor_usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-        self::seedReferenceData($pdo);
     }
 
-    public static function formDependencies(?int $currentUserId = null): array
+    /**
+     * Dependências do formulário. NÃO inclui colaboradores, salários, avaliações nem faixas salariais: o colaborador é buscado sob demanda,
+     * com escopo e elegibilidade validados no servidor (MovimentacaoPessoalColaboradorService), e o salário só chega a quem pode vê-lo.
+     */
+    public static function formDependencies(?int $currentUserId = null, bool $isSupervisor = false): array
     {
         self::ensureSchema();
         $pdo = Database::conn();
+        $escopo = $currentUserId ? MovimentacaoPessoalColaboradorService::escopoDoAtor($currentUserId, $isSupervisor) : EscopoSetorial::nenhum();
 
         $setores = $pdo->query("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-        $cargos = $pdo->query("SELECT c.id, c.nome, COALESCE(fs.salario_min, 0) AS salario_min, COALESCE(fs.salario_max, 0) AS salario_max
-                               FROM cargos c
-                               LEFT JOIN cargo_faixas_salariais fs ON fs.cargo_id = c.id AND fs.ativo = 1
-                               WHERE c.ativo = 1
-                               ORDER BY c.nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-        $gestores = $pdo->query("SELECT uc.usuario_id, uc.colaborador_id, uc.is_gestor, uc.is_rh,
-                                        c.nome AS colaborador_nome, c.setor_id, c.cargo_id, c.matricula,
-                                        cg.nome AS cargo_nome, u.nome AS usuario_nome, u.email, u.role AS usuario_role
-                                 FROM usuario_colaboradores uc
-                                 INNER JOIN colaboradores c ON c.id = uc.colaborador_id
-                                 INNER JOIN cargos cg ON cg.id = c.cargo_id
-                                 INNER JOIN usuarios u ON u.id = uc.usuario_id
-                                 WHERE uc.ativo = 1 AND uc.is_gestor = 1 AND c.ativo = 1
-                                   AND " . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusaoPorMetadadosId('c.metadados_id') . "
-                                 ORDER BY c.nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-        $colaboradores = $pdo->query("SELECT c.id, c.nome, c.matricula, c.salario_atual, c.data_admissao, c.data_inicio_cargo,
-                                             c.ativo, c.setor_id, c.cargo_id, cg.nome AS cargo_nome, s.nome AS setor_nome, e.nome AS empresa_nome
-                                      FROM colaboradores c
-                                      INNER JOIN cargos cg ON cg.id = c.cargo_id
-                                      LEFT JOIN setores s ON s.id = c.setor_id
-                                      LEFT JOIN empresas e ON e.id = c.empresa_id
-                                      WHERE c.ativo = 1
-                                        AND " . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusaoPorMetadadosId('c.metadados_id') . "
-                                      ORDER BY c.nome ASC")->fetchAll(PDO::FETCH_ASSOC);
-        // Avaliação de Desempenho NATIVA (Etapa 6): só avaliações CONCLUÍDAS, ligadas via a coluna-ponte
-        // `colaboradores.metadados_id` (colaboradores sem metadados_id vinculado ficam sem opção de
-        // avaliação aqui — consequência aceita, ver migration 2026-09-30-movimentacoes-pessoal-fk-avaliacao-desempenho.sql).
-        $avaliacoes = $pdo->query("SELECT ad.id, c.id AS colaborador_id, ad.ciclo, ad.resultado_final, ad.data_realizacao,
-                                          (SELECT AVG(cr.nota_atual) FROM avaliacoes_desempenho_criterios cr WHERE cr.avaliacao_id = ad.id) AS media_nota_atual
-                                   FROM avaliacoes_desempenho ad
-                                   INNER JOIN colaboradores c ON c.metadados_id = ad.metadados_id
-                                   WHERE ad.status = 'concluido'
-                                     AND " . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusaoPorMetadadosId('ad.metadados_id') . "
-                                   ORDER BY ad.data_realizacao DESC, ad.id DESC")->fetchAll(PDO::FETCH_ASSOC);
-
-        $avaliacoesByColaborador = [];
-        foreach ($avaliacoes as $avaliacao) {
-            $avaliacoesByColaborador[(int)$avaliacao['colaborador_id']][] = [
-                'id' => (int)$avaliacao['id'],
-                'ciclo' => $avaliacao['ciclo'],
-                'resultado_final' => $avaliacao['resultado_final'],
-                'media_nota_atual' => $avaliacao['media_nota_atual'] !== null ? round((float)$avaliacao['media_nota_atual'], 1) : null,
-                'data_realizacao' => $avaliacao['data_realizacao'],
-            ];
-        }
+        $cargos = $pdo->query("SELECT id, nome FROM cargos WHERE ativo = 1 ORDER BY nome ASC")->fetchAll(PDO::FETCH_ASSOC);
 
         return [
             'setores' => array_map(static fn(array $row): array => ['id' => (int)$row['id'], 'nome' => $row['nome']], $setores),
-            'cargos' => array_map(static fn(array $row): array => [
-                'id' => (int)$row['id'],
-                'nome' => $row['nome'],
-                'salario_min' => (float)$row['salario_min'],
-                'salario_max' => (float)$row['salario_max'],
-            ], $cargos),
-            'gestores' => array_map(static fn(array $row): array => [
-                'usuario_id' => (int)$row['usuario_id'],
-                'colaborador_id' => (int)$row['colaborador_id'],
-                'nome' => $row['colaborador_nome'],
-                'usuario_nome' => $row['usuario_nome'],
-                'email' => $row['email'],
-                'setor_id' => $row['setor_id'] !== null ? (int)$row['setor_id'] : null,
-                'cargo_id' => (int)$row['cargo_id'],
-                'cargo_nome' => $row['cargo_nome'],
-                'matricula' => $row['matricula'],
-                'usuario_role' => $row['usuario_role'],
-            ], $gestores),
-            'colaboradores' => array_map(function (array $row) use ($avaliacoesByColaborador): array {
-                $tempoEmpresa = self::monthsSince($row['data_admissao'] ?? null);
-                $tempoCargo = self::monthsSince($row['data_inicio_cargo'] ?? null);
-                return [
-                    'id' => (int)$row['id'],
-                    'nome' => $row['nome'],
-                    'matricula' => $row['matricula'],
-                    'salario_atual' => (float)($row['salario_atual'] ?? 0),
-                    'data_admissao' => $row['data_admissao'],
-                    'data_inicio_cargo' => $row['data_inicio_cargo'],
-                    'tempo_empresa_meses' => $tempoEmpresa,
-                    'tempo_cargo_meses' => $tempoCargo,
-                    'tempo_empresa_label' => self::formatMonthsLabel($tempoEmpresa),
-                    'tempo_cargo_label' => self::formatMonthsLabel($tempoCargo),
-                    'setor_id' => $row['setor_id'] !== null ? (int)$row['setor_id'] : null,
-                    'cargo_id' => (int)$row['cargo_id'],
-                    'cargo_nome' => $row['cargo_nome'],
-                    'setor_nome' => $row['setor_nome'],
-                    'empresa_nome' => $row['empresa_nome'],
-                    'avaliacoes' => $avaliacoesByColaborador[(int)$row['id']] ?? [],
-                ];
-            }, $colaboradores),
-            'current_access' => $currentUserId ? self::userAccessProfile($currentUserId) : null,
+            'cargos' => array_map(static fn(array $row): array => ['id' => (int)$row['id'], 'nome' => $row['nome']], $cargos),
+            'gestores' => self::gestoresSelecionaveis($currentUserId, $escopo),
+            'current_access' => $currentUserId ? ['usuario_id' => $currentUserId, 'global' => $escopo->ehGlobal()] : null,
         ];
+    }
+
+    /**
+     * Gestor solicitante selecionável: o próprio ator; Admin/RH/supervisor também enxergam os usuários de perfil Gestor com e-mail verificado.
+     * O vínculo local 'usuario_colaboradores.is_gestor' não faz parte da regra (não transforma ninguém em Gestor).
+     */
+    private static function gestoresSelecionaveis(?int $actorId, EscopoSetorial $escopo): array
+    {
+        if (!$actorId) {
+            return [];
+        }
+        $sql = "SELECT u.id AS usuario_id, u.nome FROM usuarios u
+                WHERE u.email_verified_at IS NOT NULL AND (u.id = ?" . ($escopo->ehGlobal() ? " OR u.role = 'gestor'" : '') . ")
+                ORDER BY u.nome ASC";
+        $stmt = Database::conn()->prepare($sql);
+        $stmt->execute([$actorId]);
+        return array_map(static fn(array $r): array => [
+            'usuario_id' => (int)$r['usuario_id'],
+            'nome' => (string)$r['nome'],
+            'cargo_nome' => '',
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     public static function listForUser(?int $currentUserId, ?string $role, bool $isSupervisor): array
     {
         self::ensureSchema();
-        $pdo = Database::conn();
+        $escopo = MovimentacaoPessoalColaboradorService::escopoDoAtor((int)$currentUserId, $isSupervisor);
+        if (!$escopo->enxergaAlgo()) {
+            return []; // Viewer, perfil desconhecido ou Gestor sem Setor Gerenciado: nada
+        }
+        $salario = $escopo->ehGlobal() ? 'mp.salario_atual_snapshot' : 'NULL AS salario_atual_snapshot';
         $sql = "SELECT mp.id, mp.tipo_movimentacao, mp.data_solicitacao, mp.data_prevista_mudanca, mp.status_fluxo,
-                       mp.salario_atual_snapshot, mp.novo_salario, mp.data_decisao, mp.created_at,
-                       g.nome AS gestor_nome, c.nome AS colaborador_nome, ca.nome AS cargo_atual_nome,
+                       {$salario}, mp.novo_salario, mp.data_decisao, mp.created_at,
+                       COALESCE(gu.nome, g.nome) AS gestor_nome, COALESCE(cm.nome, c.nome) AS colaborador_nome, ca.nome AS cargo_atual_nome,
                        nc.nome AS novo_cargo_nome, s.nome AS setor_nome, ns.nome AS nova_area_nome
                 FROM movimentacoes_pessoal mp
                 INNER JOIN usuarios gu ON gu.id = mp.gestor_solicitante_usuario_id
                 LEFT JOIN colaboradores g ON g.id = mp.gestor_solicitante_colaborador_id
                 INNER JOIN colaboradores c ON c.id = mp.colaborador_id
+                LEFT JOIN colaboradores_metadados cm ON cm.id = c.metadados_id
                 INNER JOIN cargos ca ON ca.id = mp.cargo_atual_id
                 LEFT JOIN cargos nc ON nc.id = mp.novo_cargo_id
                 INNER JOIN setores s ON s.id = mp.setor_id
@@ -229,13 +177,14 @@ class MovimentacaoPessoal
                 WHERE 1=1
                   AND " . ColaboradorMetadadosElegibilidadeService::clausulaSqlExclusaoProcesso(['mp.colaborador_id', 'mp.gestor_solicitante_colaborador_id']);
         $params = [];
-        $role = strtolower(trim((string)$role));
-        if (!$isSupervisor && !in_array($role, ['admin', 'rh'], true)) {
-            $sql .= " AND mp.gestor_solicitante_usuario_id = ?";
-            $params[] = (int)$currentUserId;
+        if (!$escopo->ehGlobal()) {
+            // Gestor: só as próprias solicitações E só de contratos hoje dentro dos seus Setores Gerenciados (setor ATUAL do contrato).
+            $paramsEscopo = [];
+            $sql .= " AND mp.gestor_solicitante_usuario_id = ? AND " . $escopo->sqlColaborador('c.metadados_id', $paramsEscopo);
+            $params = array_merge([(int)$currentUserId], $paramsEscopo);
         }
         $sql .= " ORDER BY mp.created_at DESC";
-        $stmt = $pdo->prepare($sql);
+        $stmt = Database::conn()->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -244,8 +193,13 @@ class MovimentacaoPessoal
     {
         self::ensureSchema();
         $pdo = Database::conn();
-        $sql = "SELECT mp.*, u.nome AS gestor_usuario_nome, u.email AS gestor_email,
-                       g.nome AS gestor_colaborador_nome, c.nome AS colaborador_nome,
+        $escopo = MovimentacaoPessoalColaboradorService::escopoDoAtor((int)$currentUserId, $isSupervisor);
+        if (!$escopo->enxergaAlgo()) {
+            return null;
+        }
+        $sql = "SELECT mp.*, c.metadados_id AS colaborador_metadados_id, u.nome AS gestor_usuario_nome, u.email AS gestor_email,
+                       g.nome AS gestor_colaborador_nome, COALESCE(cm.nome, c.nome) AS colaborador_nome,
+                       cm.numero_contrato AS colaborador_matricula_oficial,
                        ca.nome AS cargo_atual_nome, nc.nome AS novo_cargo_nome,
                        s.nome AS setor_nome, ns.nome AS nova_area_nome,
                        rh.nome AS rh_assinante_nome, ga.nome AS gestor_assinante_nome,
@@ -255,6 +209,7 @@ class MovimentacaoPessoal
                 INNER JOIN usuarios u ON u.id = mp.gestor_solicitante_usuario_id
                 LEFT JOIN colaboradores g ON g.id = mp.gestor_solicitante_colaborador_id
                 INNER JOIN colaboradores c ON c.id = mp.colaborador_id
+                LEFT JOIN colaboradores_metadados cm ON cm.id = c.metadados_id
                 INNER JOIN cargos ca ON ca.id = mp.cargo_atual_id
                 LEFT JOIN cargos nc ON nc.id = mp.novo_cargo_id
                 INNER JOIN setores s ON s.id = mp.setor_id
@@ -264,10 +219,10 @@ class MovimentacaoPessoal
                 LEFT JOIN avaliacoes_desempenho av ON av.id = mp.avaliacao_desempenho_id
                 WHERE mp.id = ?";
         $params = [$id];
-        $role = strtolower(trim((string)$role));
-        if (!$isSupervisor && !in_array($role, ['admin', 'rh'], true)) {
-            $sql .= " AND mp.gestor_solicitante_usuario_id = ?";
-            $params[] = (int)$currentUserId;
+        if (!$escopo->ehGlobal()) {
+            $paramsEscopo = [];
+            $sql .= " AND mp.gestor_solicitante_usuario_id = ? AND " . $escopo->sqlColaborador('c.metadados_id', $paramsEscopo);
+            $params = array_merge($params, [(int)$currentUserId], $paramsEscopo);
         }
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
@@ -281,15 +236,33 @@ class MovimentacaoPessoal
             return null;
         }
         $row = self::hydrateRecord($row);
+        if (!$escopo->ehGlobal()) {
+            // Sem permissão salarial explícita, o Gestor não vê o salário atual nem o que o revela (percentual, aumento, impacto).
+            foreach (['salario_atual_snapshot', 'percentual_aumento', 'aumento_mensal', 'impacto_anual'] as $campo) {
+                $row[$campo] = null;
+            }
+        }
+        $row['pode_ver_salario'] = $escopo->ehGlobal();
         $row['auditoria'] = self::auditTrail((int)$row['id']);
+        if (!$escopo->ehGlobal()) {
+            // Defesa em profundidade: a trilha do Gestor nunca carrega campo/valor de natureza salarial (hoje só há eventos de status).
+            $row['auditoria'] = array_values(array_filter($row['auditoria'], static fn(array $a): bool => !preg_match('/salar|percentual|aumento|impacto/i', (string)($a['field_name'] ?? ''))));
+        }
         return $row;
     }
 
-    public static function saveDraft(array $input, int $actorUserId, ?int $id = null, ?string $ip = null): array
+    public static function saveDraft(array $input, int $actorUserId, ?int $id = null, ?string $ip = null, ?bool $isSupervisor = null): array
     {
         self::ensureSchema();
-        $normalized = self::normalizeDraftInput($input, $actorUserId);
+        $isSupervisor ??= !empty($_SESSION['user_is_supervisor']) && strtolower((string)($_SESSION['user_role'] ?? '')) === 'admin';
+        $escopo = MovimentacaoPessoalColaboradorService::escopoDoAtor($actorUserId, $isSupervisor);
+        if (!$escopo->enxergaAlgo()) {
+            return ['ok' => false, 'error' => 'Você não possui permissão para registrar movimentações de pessoal.'];
+        }
         $existing = $id ? self::findRaw($id) : null;
+        if ($id && !$existing) {
+            return ['ok' => false, 'error' => 'Movimentação não encontrada.'];
+        }
         if ($existing && (string)$existing['status_fluxo'] !== self::STATUS_RASCUNHO) {
             return ['ok' => false, 'error' => 'A movimentação não pode mais ser alterada porque já saiu do status de rascunho.'];
         }
@@ -300,6 +273,8 @@ class MovimentacaoPessoal
         $pdo = Database::conn();
         $pdo->beginTransaction();
         try {
+            // Contrato oficial, escopo, situação e catálogo são (re)validados AQUI, dentro da transação, com o contrato travado.
+            $normalized = self::normalizeDraftInput($input, $actorUserId, $escopo, $existing);
             if ($existing) {
                 $stmt = $pdo->prepare("UPDATE movimentacoes_pessoal SET
                     tipo_movimentacao = ?, data_solicitacao = ?, gestor_solicitante_usuario_id = ?, gestor_solicitante_colaborador_id = ?,
@@ -334,17 +309,23 @@ class MovimentacaoPessoal
             self::notifyManagerIfNecessary($savedId, $normalized, $actorUserId);
 
             return ['ok' => true, 'id' => $savedId];
-        } catch (Throwable $e) {
+        } catch (InvalidArgumentException | ContratoInelegivelException $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             return ['ok' => false, 'error' => $e->getMessage()];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            Logger::exception($e, 'ERROR', ['contexto' => 'Movimentação de Pessoal: salvar rascunho']);
+            return ['ok' => false, 'error' => 'Não foi possível salvar a movimentação. Tente novamente ou procure o RH.'];
         }
     }
 
     public static function signManager(array $input, int $actorUserId, bool $isSupervisor, ?int $id = null, ?string $ip = null): array
     {
-        $draftResult = self::saveDraft($input, $actorUserId, $id, $ip);
+        $draftResult = self::saveDraft($input, $actorUserId, $id, $ip, $isSupervisor);
         if (!($draftResult['ok'] ?? false)) {
             return $draftResult;
         }
@@ -355,32 +336,50 @@ class MovimentacaoPessoal
             return ['ok' => false, 'error' => 'Rascunho de movimentação não encontrado após o salvamento.'];
         }
 
-        // Bloco 6 (2026-10, pedido do RH): validateCompleteInput() lança InvalidArgumentException
-        // para QUALQUER campo obrigatório ausente (inclusive quando o colaborador não tem
-        // metadados_id e por isso nunca tem avaliação de desempenho elegível) — sem este catch, a
-        // exceção não tratada chegava inalterada ao controller/bootstrap como um Erro 500 genérico,
-        // em vez do retorno ['ok' => false, 'error' => ...] que o resto do método e o controller já
-        // esperam (AdminMovimentacoesPessoalController::renderFormError()).
+        // validateCompleteInput() lança InvalidArgumentException para QUALQUER campo obrigatório ausente (sem este catch, a exceção
+        // chegaria ao controller como erro 500 em vez do retorno ['ok' => false, 'error' => ...]).
         try {
             $normalized = self::validateCompleteInput(self::hydrateRecord($record), $actorUserId);
         } catch (InvalidArgumentException $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }
-        if (!$isSupervisor && (int)$record['gestor_solicitante_usuario_id'] !== $actorUserId) {
+        if (!MovimentacaoPessoalColaboradorService::supervisorEfetivo($actorUserId, $isSupervisor) && (int)$record['gestor_solicitante_usuario_id'] !== $actorUserId) {
             return ['ok' => false, 'error' => 'A assinatura do gestor imediato é restrita ao gestor solicitante vinculado ao formulário.'];
         }
 
-        $stmt = Database::conn()->prepare("UPDATE movimentacoes_pessoal
-                                           SET status_fluxo = ?, gestor_assinatura_hash = ?, gestor_assinado_em = NOW(), gestor_assinado_por_usuario_id = ?
-                                           WHERE id = ?");
-        $stmt->execute([
-            self::STATUS_PENDENTE_RH,
-            self::signatureHash($movimentacaoId, 'gestor', $actorUserId),
-            $actorUserId,
-            $movimentacaoId,
-        ]);
-
-        self::logAudit($movimentacaoId, $actorUserId, 'manager_signed', 'status_fluxo', self::STATUS_RASCUNHO, self::STATUS_PENDENTE_RH, $ip);
+        // Revalida contrato oficial + escopo no instante da assinatura (a situação pode ter mudado desde o salvamento).
+        $pdo = Database::conn();
+        $pdo->beginTransaction();
+        try {
+            $escopo = MovimentacaoPessoalColaboradorService::escopoDoAtor($actorUserId, $isSupervisor);
+            $validacao = MovimentacaoPessoalColaboradorService::validar($escopo, (int)self::metadadosIdDoColaboradorLocal((int)$record['colaborador_id']), null, true);
+            if (!$validacao['ok']) {
+                throw new InvalidArgumentException($validacao['mensagem']);
+            }
+            $stmt = $pdo->prepare("UPDATE movimentacoes_pessoal
+                                   SET status_fluxo = ?, gestor_assinatura_hash = ?, gestor_assinado_em = NOW(), gestor_assinado_por_usuario_id = ?
+                                   WHERE id = ? AND status_fluxo = ?");
+            $stmt->execute([
+                self::STATUS_PENDENTE_RH,
+                self::signatureHash($movimentacaoId, 'gestor', $actorUserId),
+                $actorUserId,
+                $movimentacaoId,
+                self::STATUS_RASCUNHO,
+            ]);
+            self::logAudit($movimentacaoId, $actorUserId, 'manager_signed', 'status_fluxo', self::STATUS_RASCUNHO, self::STATUS_PENDENTE_RH, $ip);
+            $pdo->commit();
+        } catch (InvalidArgumentException | ContratoInelegivelException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => $e->getMessage()];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            Logger::exception($e, 'ERROR', ['contexto' => 'Movimentação de Pessoal: assinatura do gestor']);
+            return ['ok' => false, 'error' => 'Não foi possível assinar a movimentação. Tente novamente ou procure o RH.'];
+        }
         self::notifyRh($movimentacaoId, $normalized);
 
         return ['ok' => true, 'id' => $movimentacaoId];
@@ -401,18 +400,45 @@ class MovimentacaoPessoal
             return ['ok' => false, 'error' => 'A movimentação precisa estar assinada pelo gestor e pendente de RH.'];
         }
 
-        $stmt = Database::conn()->prepare("UPDATE movimentacoes_pessoal
-                                           SET status_fluxo = ?, rh_assinatura_hash = ?, rh_assinado_em = NOW(), rh_assinado_por_usuario_id = ?, data_decisao = ?
-                                           WHERE id = ?");
-        $stmt->execute([
-            self::STATUS_APROVADA,
-            self::signatureHash($id, 'rh', $actorUserId),
-            $actorUserId,
-            DateHelper::hojeOperacionalSql(),
-            $id,
-        ]);
+        $pdo = Database::conn();
+        $pdo->beginTransaction();
+        try {
+            // Decisão nova exige identidade, situação contratual e escopo CONFIRMADOS no cadastro oficial. Registro antigo sem vínculo oficial
+            // continua consultável, mas NÃO pode ser aprovado (a consulta é preservada; nada é recalculado nem alterado).
+            $metadadosId = self::metadadosIdDoColaboradorLocal((int)$record['colaborador_id']);
+            if ($metadadosId === null) {
+                throw new InvalidArgumentException('Esta movimentação não possui vínculo com o contrato oficial do colaborador e não pode ser aprovada. Ela segue disponível para consulta; registre uma nova movimentação a partir do cadastro oficial.');
+            }
+            $validacao = MovimentacaoPessoalColaboradorService::validar(EscopoSetorial::global(), $metadadosId, null, true);
+            if (!$validacao['ok']) {
+                throw new InvalidArgumentException($validacao['mensagem']);
+            }
+            $stmt = $pdo->prepare("UPDATE movimentacoes_pessoal
+                                   SET status_fluxo = ?, rh_assinatura_hash = ?, rh_assinado_em = NOW(), rh_assinado_por_usuario_id = ?, data_decisao = ?
+                                   WHERE id = ? AND status_fluxo = ?");
+            $stmt->execute([
+                self::STATUS_APROVADA,
+                self::signatureHash($id, 'rh', $actorUserId),
+                $actorUserId,
+                DateHelper::hojeOperacionalSql(),
+                $id,
+                self::STATUS_PENDENTE_RH,
+            ]);
+            self::logAudit($id, $actorUserId, 'rh_signed', 'status_fluxo', self::STATUS_PENDENTE_RH, self::STATUS_APROVADA, $ip);
+            $pdo->commit();
+        } catch (InvalidArgumentException | ContratoInelegivelException $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => $e->getMessage()];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            Logger::exception($e, 'ERROR', ['contexto' => 'Movimentação de Pessoal: aprovação do RH']);
+            return ['ok' => false, 'error' => 'Não foi possível aprovar a movimentação. Tente novamente.'];
+        }
 
-        self::logAudit($id, $actorUserId, 'rh_signed', 'status_fluxo', self::STATUS_PENDENTE_RH, self::STATUS_APROVADA, $ip);
         self::notifyManagerApproved($id);
 
         return ['ok' => true, 'id' => $id];
@@ -421,13 +447,13 @@ class MovimentacaoPessoal
     public static function userCanCreate(?string $role, bool $isSupervisor): bool
     {
         $role = strtolower(trim((string)$role));
-        return $isSupervisor || in_array($role, ['admin', 'rh', 'viewer'], true);
+        return ($isSupervisor && strtolower((string)$role) === 'admin') || in_array($role, ['admin', 'rh', 'gestor'], true);
     }
 
     public static function userCanEditRh(?string $role, bool $isSupervisor): bool
     {
         $role = strtolower(trim((string)$role));
-        return $isSupervisor || in_array($role, ['admin', 'rh'], true);
+        return ($isSupervisor && strtolower((string)$role) === 'admin') || in_array($role, ['admin', 'rh'], true);
     }
 
     private static function persistParams(array $normalized): array
@@ -468,59 +494,81 @@ class MovimentacaoPessoal
         ];
     }
 
-    private static function normalizeDraftInput(array $input, int $actorUserId): array
+    /**
+     * Tudo que identifica o colaborador (setor, cargo, matrícula, tempos, salário) é DERIVADO do contrato oficial no servidor. Campos equivalentes
+     * enviados pelo navegador (colaborador_id, setor_id, cargo_atual_id, matricula_snapshot, salario_atual_snapshot, percentual/aumento/impacto) são ignorados.
+     * Precisa rodar DENTRO de uma transação (revalida o contrato com LOCK IN SHARE MODE).
+     */
+    private static function normalizeDraftInput(array $input, int $actorUserId, EscopoSetorial $escopo, ?array $existing = null): array
     {
-        $dependencies = self::formDependencies($actorUserId);
-        $currentAccess = $dependencies['current_access'] ?? null;
-
         $tipoMovimentacao = self::nullableEnum($input['tipo_movimentacao'] ?? '', ['merito', 'promocao', 'transferencia', 'alteracao_funcao']) ?? 'merito';
         $dataSolicitacao = DateHelper::toDatabaseDate($input['data_solicitacao'] ?? '') ?? DateHelper::hojeOperacionalSql();
 
-        $gestorUsuarioId = self::nullableInt($input['gestor_solicitante_usuario_id'] ?? null)
-            ?: (($currentAccess['usuario_id'] ?? null) ? (int)$currentAccess['usuario_id'] : $actorUserId);
-        $gestorLink = self::userAccessProfile($gestorUsuarioId);
-        $gestorColaboradorId = $gestorLink ? (int)$gestorLink['colaborador_id'] : null;
+        $metadadosId = self::nullableInt($input['colaborador_metadados_id'] ?? null);
+        if ($metadadosId === null && $existing) {
+            // Edição sem nova escolha: mantém o contrato já ligado ao rascunho (e o revalida abaixo).
+            $metadadosId = self::metadadosIdDoColaboradorLocal((int)$existing['colaborador_id']);
+        }
+        if ($metadadosId === null) {
+            throw new InvalidArgumentException('Selecione o colaborador da movimentação.');
+        }
+        $validacao = MovimentacaoPessoalColaboradorService::validar($escopo, $metadadosId, null, true);
+        if (!$validacao['ok']) {
+            throw new InvalidArgumentException($validacao['mensagem']);
+        }
+        $contrato = $validacao['contrato'];
+        $catalogo = MovimentacaoPessoalColaboradorService::catalogoLocal($contrato);
+        $extensao = ColaboradorExtensaoLocalService::obterOuCriar($metadadosId);
+        if (!($extensao['ok'] ?? false)) {
+            throw new InvalidArgumentException((string)($extensao['error'] ?? 'Não foi possível preparar o cadastro do colaborador.'));
+        }
+        $colaboradorId = (int)$extensao['id'];
 
-        $setorId = self::nullableInt($input['setor_id'] ?? null)
-            ?: ($gestorLink && !empty($gestorLink['setor_id']) ? (int)$gestorLink['setor_id'] : null);
-        $colaboradorId = self::nullableInt($input['colaborador_id'] ?? null);
-        $colaborador = $colaboradorId ? self::findColaborador($colaboradorId) : null;
-        $cargoAtualId = $colaborador ? (int)$colaborador['cargo_id'] : 0;
-        $matricula = $colaborador['matricula'] ?? '';
-        $salarioAtual = $colaborador ? (float)$colaborador['salario_atual'] : 0.0;
-        $tempoEmpresa = $colaborador ? self::monthsSince($colaborador['data_admissao'] ?? null) : 0;
-        $tempoCargo = $colaborador ? self::monthsSince($colaborador['data_inicio_cargo'] ?? null) : 0;
+        $gestorUsuarioId = self::resolverGestorSolicitante($input, $actorUserId, $escopo, $metadadosId, (int)($existing['gestor_solicitante_usuario_id'] ?? 0) ?: null);
+        $matricula = trim((string)($contrato['numero_contrato'] ?? ''));
 
-        $novoCargoId = self::nullableInt($input['novo_cargo_id'] ?? null);
-        $novaAreaId = self::nullableInt($input['nova_area_setor_id'] ?? null);
+        $salarioAtual = MovimentacaoPessoalColaboradorService::salarioOficial($contrato); // null = não informado (jamais substituto)
         $novoSalario = self::parseMoney($input['novo_salario'] ?? '');
         $aumentoMensal = null;
         $impactoAnual = null;
         $percentualAumento = null;
-        if ($novoSalario !== null && $salarioAtual > 0) {
+        if ($novoSalario !== null && $salarioAtual !== null) {
             $aumentoMensal = round($novoSalario - $salarioAtual, 2);
             $impactoAnual = round($aumentoMensal * 12, 2);
             $percentualAumento = round(($aumentoMensal / $salarioAtual) * 100, 2);
         }
 
+        $novoCargoId = self::nullableInt($input['novo_cargo_id'] ?? null);
+        if ($novoCargoId !== null && !self::findSimple('cargos', $novoCargoId)) {
+            throw new InvalidArgumentException('O novo cargo selecionado não foi encontrado.');
+        }
+        $novaAreaId = self::nullableInt($input['nova_area_setor_id'] ?? null);
+        if ($novaAreaId !== null && !self::findSimple('setores', $novaAreaId)) {
+            throw new InvalidArgumentException('A nova área selecionada não foi encontrada.');
+        }
+
+        $avaliacoes = MovimentacaoPessoalColaboradorService::avaliacoes($metadadosId);
+        $idsAvaliacao = array_map(static fn(array $a): int => $a['id'], $avaliacoes);
         $avaliacaoId = self::nullableInt($input['avaliacao_desempenho_id'] ?? null);
-        if ($colaboradorId && !$avaliacaoId) {
-            $avaliacoes = self::evaluationsForColaborador($colaboradorId);
-            $avaliacaoId = !empty($avaliacoes) ? (int)$avaliacoes[0]['id'] : null;
+        if ($avaliacaoId !== null && !in_array($avaliacaoId, $idsAvaliacao, true)) {
+            throw new InvalidArgumentException('A avaliação selecionada não pertence ao colaborador informado.');
+        }
+        if ($avaliacaoId === null && $avaliacoes !== []) {
+            $avaliacaoId = $avaliacoes[0]['id'];
         }
 
         return [
             'tipo_movimentacao' => $tipoMovimentacao,
             'data_solicitacao' => $dataSolicitacao,
             'gestor_solicitante_usuario_id' => $gestorUsuarioId,
-            'gestor_solicitante_colaborador_id' => $gestorColaboradorId,
-            'setor_id' => $setorId,
+            'gestor_solicitante_colaborador_id' => self::colaboradorLocalDoUsuario($gestorUsuarioId),
+            'setor_id' => $catalogo['setor_id'],
             'colaborador_id' => $colaboradorId,
             'matricula_snapshot' => $matricula,
-            'cargo_atual_id' => $cargoAtualId,
-            'tempo_cargo_meses' => $tempoCargo,
-            'tempo_empresa_meses' => $tempoEmpresa,
-            'salario_atual_snapshot' => $salarioAtual,
+            'cargo_atual_id' => $catalogo['cargo_id'],
+            'tempo_cargo_meses' => MovimentacaoPessoalColaboradorService::mesesDesde($contrato['data_inicio_cargo'] ?? null), // NULL = não informado (0 meses é legítimo)
+            'tempo_empresa_meses' => MovimentacaoPessoalColaboradorService::mesesDesde($contrato['admissao'] ?? null),
+            'salario_atual_snapshot' => $salarioAtual, // NULL = não informado; nunca vira 0, nunca entra em cálculo
             'novo_cargo_id' => $novoCargoId,
             'nova_area_setor_id' => $novaAreaId,
             'novo_salario' => $novoSalario,
@@ -545,6 +593,24 @@ class MovimentacaoPessoal
         ];
     }
 
+    /** Gestor solicitante: o próprio ator; só quem tem escopo global indica outro, e este precisa ser Gestor ativo com o setor do colaborador no seu escopo. */
+    private static function resolverGestorSolicitante(array $input, int $actorUserId, EscopoSetorial $escopo, int $metadadosId, ?int $solicitanteAtual = null): int
+    {
+        $pedido = self::nullableInt($input['gestor_solicitante_usuario_id'] ?? null) ?? $solicitanteAtual ?? $actorUserId;
+        if ($pedido === $actorUserId) {
+            return $actorUserId;
+        }
+        if (!$escopo->ehGlobal()) {
+            throw new InvalidArgumentException('Você só pode registrar a movimentação em seu próprio nome.');
+        }
+        $u = self::findUser($pedido);
+        if (!$u || empty($u['email_verified_at']) || strtolower((string)$u['role']) !== 'gestor'
+            || !EscopoSetorial::resolver($pedido, false)->permiteColaborador($metadadosId)) {
+            throw new InvalidArgumentException('Selecione um gestor solicitante válido para o setor do colaborador.');
+        }
+        return $pedido;
+    }
+
     private static function validateCompleteInput(array $normalized, int $actorUserId): array
     {
         $requiredEnum = static function (?string $value, string $label, array $allowed): string {
@@ -564,14 +630,14 @@ class MovimentacaoPessoal
             throw new InvalidArgumentException('Selecione um gestor solicitante válido.');
         }
         if ($setorId <= 0 || !self::findSimple('setores', $setorId)) {
-            throw new InvalidArgumentException('Selecione uma área/unidade válida.');
+            throw new InvalidArgumentException('O setor oficial do colaborador não está disponível.');
         }
         if ($colaboradorId <= 0) {
             throw new InvalidArgumentException('Selecione o colaborador da movimentação.');
         }
-        $colaborador = self::findColaborador($colaboradorId);
-        if (!$colaborador) {
-            throw new InvalidArgumentException('O colaborador selecionado não foi encontrado.');
+        $metadadosIdColaborador = self::metadadosIdDoColaboradorLocal($colaboradorId);
+        if ($metadadosIdColaborador === null) {
+            throw new InvalidArgumentException('O colaborador desta movimentação não possui contrato oficial vinculado. Selecione-o novamente.');
         }
 
         if (($normalized['matricula_snapshot'] ?? '') === '') {
@@ -593,8 +659,14 @@ class MovimentacaoPessoal
         if ($tipo === 'transferencia' && (int)($normalized['nova_area_setor_id'] ?? 0) <= 0) {
             throw new InvalidArgumentException('Selecione a nova área/unidade para a transferência.');
         }
-        if (in_array($tipo, ['merito', 'promocao'], true) && ($normalized['novo_salario'] ?? null) === null) {
-            throw new InvalidArgumentException('Informe o novo salário para movimentações por mérito ou promoção.');
+        if (in_array($tipo, ['merito', 'promocao'], true)) {
+            if (($normalized['novo_salario'] ?? null) === null) {
+                throw new InvalidArgumentException('Informe o novo salário para movimentações por mérito ou promoção.');
+            }
+            // O impacto financeiro depende do salário atual OFICIAL. Sem ele não há cálculo nem assinatura (o rascunho continua salvo).
+            if (!self::salarioConhecido($normalized['salario_atual_snapshot'] ?? null)) {
+                throw new InvalidArgumentException(MovimentacaoPessoalColaboradorService::MENSAGEM_SALARIO_NAO_INFORMADO);
+            }
         }
 
         $justificativa = trim((string)($normalized['justificativa'] ?? ''));
@@ -634,17 +706,21 @@ class MovimentacaoPessoal
         }
 
         $avaliacao = self::findSimple('avaliacoes_desempenho', (int)$normalized['avaliacao_desempenho_id']);
-        $metadadosIdColaborador = $colaborador['metadados_id'] ?? null;
-        if (!$avaliacao || !$metadadosIdColaborador || (int)$avaliacao['metadados_id'] !== (int)$metadadosIdColaborador) {
+        if (!$avaliacao || (int)$avaliacao['metadados_id'] !== $metadadosIdColaborador) {
             throw new InvalidArgumentException('A avaliação selecionada não pertence ao colaborador informado.');
         }
 
-        $currentSalary = (float)($normalized['salario_atual_snapshot'] ?? 0);
+        // Os valores calculados já foram gravados no rascunho a partir do salário OFICIAL; aqui só se confirma a coerência (sem base, sem cálculo).
+        $currentSalary = self::salarioConhecido($normalized['salario_atual_snapshot'] ?? null) ? (float)$normalized['salario_atual_snapshot'] : null;
         $newSalary = $normalized['novo_salario'] !== null ? (float)$normalized['novo_salario'] : null;
-        if ($newSalary !== null && $currentSalary > 0) {
+        if ($newSalary !== null && $currentSalary !== null) {
             $normalized['aumento_mensal'] = round($newSalary - $currentSalary, 2);
             $normalized['impacto_anual'] = round($normalized['aumento_mensal'] * 12, 2);
             $normalized['percentual_aumento'] = round((($newSalary - $currentSalary) / $currentSalary) * 100, 2);
+        } else {
+            $normalized['aumento_mensal'] = null;
+            $normalized['impacto_anual'] = null;
+            $normalized['percentual_aumento'] = null;
         }
 
         return $normalized;
@@ -663,56 +739,9 @@ class MovimentacaoPessoal
         $row['data_solicitacao_br'] = DateHelper::formatBrazilianDate($row['data_solicitacao'] ?? '');
         $row['data_prevista_mudanca_br'] = DateHelper::formatBrazilianDate($row['data_prevista_mudanca'] ?? '');
         $row['data_decisao_br'] = DateHelper::formatBrazilianDate($row['data_decisao'] ?? '');
-        $row['tempo_cargo_label'] = self::formatMonthsLabel((int)($row['tempo_cargo_meses'] ?? 0));
-        $row['tempo_empresa_label'] = self::formatMonthsLabel((int)($row['tempo_empresa_meses'] ?? 0));
+        $row['tempo_cargo_label'] = self::formatMonthsLabel(isset($row['tempo_cargo_meses']) ? (int)$row['tempo_cargo_meses'] : null);
+        $row['tempo_empresa_label'] = self::formatMonthsLabel(isset($row['tempo_empresa_meses']) ? (int)$row['tempo_empresa_meses'] : null);
         return $row;
-    }
-
-    private static function seedReferenceData(PDO $pdo): void
-    {
-        $pdo->exec("UPDATE colaboradores
-                    SET matricula = CONCAT('MP', LPAD(id, 6, '0'))
-                    WHERE (matricula IS NULL OR matricula = '')");
-
-        $pdo->exec("UPDATE colaboradores
-                    SET codigo = NULLIF(TRIM(matricula), '')
-                    WHERE (codigo IS NULL OR codigo = '')
-                      AND matricula IS NOT NULL
-                      AND TRIM(matricula) <> ''");
-
-        $pdo->exec("UPDATE colaboradores
-                    SET codigo = CONCAT('COL', LPAD(id, 6, '0'))
-                    WHERE codigo IS NULL OR codigo = ''");
-
-        $pdo->exec("UPDATE colaboradores c
-                    LEFT JOIN cargo_faixas_salariais fs ON fs.cargo_id = c.cargo_id AND fs.ativo = 1
-                    SET c.salario_atual = COALESCE(c.salario_atual, fs.salario_min, 2500.00)
-                    WHERE c.salario_atual IS NULL");
-
-        $pdo->exec("UPDATE colaboradores
-                    SET data_admissao = DATE_SUB(COALESCE(DATE(created_at), CURDATE()), INTERVAL (12 + (id % 48)) MONTH)
-                    WHERE data_admissao IS NULL");
-
-        $pdo->exec("UPDATE colaboradores
-                    SET data_inicio_cargo = DATE_ADD(data_admissao, INTERVAL (2 + (id % 12)) MONTH)
-                    WHERE data_inicio_cargo IS NULL");
-
-        $count = (int)$pdo->query("SELECT COUNT(*) FROM colaborador_avaliacoes")->fetchColumn();
-        if ($count === 0) {
-            $colaboradores = $pdo->query("SELECT id, nome FROM colaboradores WHERE ativo = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
-            $stmt = $pdo->prepare("INSERT INTO colaborador_avaliacoes (colaborador_id, titulo, nota, periodo_referencia, resumo)
-                                   VALUES (?, ?, ?, ?, ?)");
-            foreach ($colaboradores as $index => $colaborador) {
-                $nota = 7.5 + (($index % 20) / 10);
-                $stmt->execute([
-                    (int)$colaborador['id'],
-                    'Avaliação de desempenho mais recente',
-                    min($nota, 10),
-                    'Últimos 12 meses',
-                    'Registro inicial gerado automaticamente para suportar o fluxo de movimentação de pessoal.',
-                ]);
-            }
-        }
     }
 
     private static function notifyManagerIfNecessary(int $movimentacaoId, array $normalized, int $actorUserId): void
@@ -794,51 +823,24 @@ class MovimentacaoPessoal
         return (int)$record['gestor_solicitante_usuario_id'] === $actorUserId || self::isRhOrAdmin($actorUserId);
     }
 
-    private static function userAccessProfile(int $userId): ?array
+    /** Contrato oficial (colaboradores_metadados.id) ligado à linha local; null = linha antiga sem vínculo. */
+    private static function metadadosIdDoColaboradorLocal(int $colaboradorId): ?int
     {
-        $stmt = Database::conn()->prepare("SELECT uc.*, c.nome AS colaborador_nome, c.setor_id, c.cargo_id, c.matricula,
-                                                  cg.nome AS cargo_nome, u.email, u.role AS usuario_role
-                                           FROM usuario_colaboradores uc
-                                           INNER JOIN colaboradores c ON c.id = uc.colaborador_id
-                                           INNER JOIN cargos cg ON cg.id = c.cargo_id
-                                           INNER JOIN usuarios u ON u.id = uc.usuario_id
-                                           WHERE uc.usuario_id = ? AND uc.ativo = 1
-                                           LIMIT 1");
-        $stmt->execute([$userId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row ?: null;
+        $stmt = Database::conn()->prepare('SELECT metadados_id FROM colaboradores WHERE id = ? LIMIT 1');
+        $stmt->execute([$colaboradorId]);
+        $v = $stmt->fetchColumn();
+        return $v === false || $v === null ? null : (int)$v;
     }
 
-    /**
-     * Avaliações de Desempenho NATIVAS (Etapa 6) concluídas do colaborador, via a coluna-ponte
-     * `colaboradores.metadados_id`. Colaborador sem metadados_id vinculado não tem avaliação
-     * disponível aqui — mesma consequência aceita de formDependencies().
-     */
-    private static function evaluationsForColaborador(int $colaboradorId): array
+    /** Linha local JÁ existente do contrato do usuário (usuarios.colaborador_metadados_id). Nunca cria linha. */
+    private static function colaboradorLocalDoUsuario(int $usuarioId): ?int
     {
-        $colaborador = self::findColaborador($colaboradorId);
-        $metadadosId = $colaborador['metadados_id'] ?? null;
-        if (!$metadadosId) {
-            return [];
-        }
         $stmt = Database::conn()->prepare(
-            "SELECT ad.id, ad.ciclo, ad.resultado_final, ad.data_realizacao,
-                    (SELECT AVG(cr.nota_atual) FROM avaliacoes_desempenho_criterios cr WHERE cr.avaliacao_id = ad.id) AS media_nota_atual
-             FROM avaliacoes_desempenho ad
-             WHERE ad.metadados_id = ? AND ad.status = 'concluido'
-             ORDER BY ad.data_realizacao DESC, ad.id DESC"
+            'SELECT c.id FROM usuarios u INNER JOIN colaboradores c ON c.metadados_id = u.colaborador_metadados_id WHERE u.id = ? LIMIT 1'
         );
-        $stmt->execute([(int)$metadadosId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    private static function findColaborador(int $id): ?array
-    {
-        $stmt = Database::conn()->prepare("SELECT * FROM colaboradores WHERE id = ? LIMIT 1");
-        $stmt->execute([$id]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        // Novo processo/edição sobre colaborador ligado a contrato excluído: negado (escrita nunca é liberada, nem para Admin).
-        return ColaboradorMetadadosElegibilidadeService::filtrarRegistroIndividual($row ?: null);
+        $stmt->execute([$usuarioId]);
+        $v = $stmt->fetchColumn();
+        return $v === false ? null : (int)$v;
     }
 
     private static function findUser(int $id): ?array
@@ -894,8 +896,17 @@ class MovimentacaoPessoal
         return ((int)$start->diff($now)->y * 12) + (int)$start->diff($now)->m;
     }
 
-    private static function formatMonthsLabel(int $months): string
+    /** Salário só é "conhecido" quando positivo; NULL (ou o 0 legado) = não informado. Nunca substitui nem entra em cálculo. */
+    private static function salarioConhecido(mixed $valor): bool
     {
+        return $valor !== null && $valor !== '' && is_numeric($valor) && (float)$valor > 0;
+    }
+
+    private static function formatMonthsLabel(?int $months): string
+    {
+        if ($months === null) {
+            return 'Não informado'; // NULL = desconhecido; 0 é um tempo legítimo ("0 ano(s) e 0 mes(es)")
+        }
         $years = intdiv(max($months, 0), 12);
         $remaining = max($months, 0) % 12;
         return sprintf('%d ano(s) e %d mes(es)', $years, $remaining);

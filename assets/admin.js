@@ -1451,23 +1451,20 @@ if (typeof module !== 'undefined' && module.exports) {
     }
     if (!payload) return;
 
-    const gestores = Array.isArray(payload.gestores) ? payload.gestores : [];
-    const setores = Array.isArray(payload.setores) ? payload.setores : [];
-    const cargos = Array.isArray(payload.cargos) ? payload.cargos : [];
-    const colaboradores = Array.isArray(payload.colaboradores) ? payload.colaboradores : [];
-
+    // P0-INT-A: o payload NÃO traz colaboradores, salários nem avaliações. O colaborador é buscado sob demanda (autorizado no servidor)
+    // e o salário só chega, por colaborador, a quem tem escopo global.
+    const podeVerSalario = payload.pode_ver_salario === true;
     const tipoInputs = root.querySelectorAll('[data-movimentacao-tipo="1"]');
     const posicaoInputs = root.querySelectorAll('[data-movimentacao-posicao="1"]');
     const riscoInputs = root.querySelectorAll('[data-movimentacao-risco="1"]');
-    const gestorSelect = root.querySelector('[data-movimentacao-gestor="1"]');
-    const setorSelect = root.querySelector('[data-movimentacao-setor="1"]');
     const colaboradorSelect = root.querySelector('[data-movimentacao-colaborador="1"]');
+    const colaboradorBusca = root.querySelector('[data-movimentacao-colaborador-busca="1"]');
+    const colaboradorAviso = root.querySelector('[data-movimentacao-colaborador-aviso="1"]');
     const matriculaInput = root.querySelector('[data-movimentacao-matricula="1"]');
+    const setorLabel = root.querySelector('[data-movimentacao-setor-label="1"]');
     const cargoAtualLabel = root.querySelector('[data-movimentacao-cargo-atual-label="1"]');
-    const cargoAtualId = root.querySelector('[data-movimentacao-cargo-atual-id="1"]');
     const tempoCargo = root.querySelector('[data-movimentacao-tempo-cargo="1"]');
     const tempoEmpresa = root.querySelector('[data-movimentacao-tempo-empresa="1"]');
-    const salarioAtualHidden = root.querySelector('[data-movimentacao-salario-atual="1"]');
     const salarioAtualLabel = root.querySelector('[data-movimentacao-salario-atual-label="1"]');
     const avaliacaoSelect = root.querySelector('[data-movimentacao-avaliacao="1"]');
     const novoSalarioInput = root.querySelector('[data-movimentacao-novo-salario="1"]');
@@ -1479,7 +1476,10 @@ if (typeof module !== 'undefined' && module.exports) {
     const substituidaWrap = root.querySelector('[data-movimentacao-substituida-wrap="1"]');
     const impactoWrap = root.querySelector('[data-movimentacao-impacto-wrap="1"]');
 
+    const NAO_INFORMADO = 'Salário não informado';
     const moneyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    // Salário oficial do colaborador selecionado: só em memória, só quando o servidor o enviou (escopo global); nunca em campo oculto.
+    let salarioOficial = null;
     // Espelha AvaliacaoDesempenhoService::RESULTADO_OPCOES (Etapa 6) — só para rótulo do <select>.
     const avaliacaoResultadoLabels = {
       supera_expectativas: 'Supera expectativas',
@@ -1491,7 +1491,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const partes = [String(item.ciclo || '')];
       if (item.resultado_final) partes.push(avaliacaoResultadoLabels[item.resultado_final] || item.resultado_final);
       if (item.media_nota_atual !== null && item.media_nota_atual !== undefined) {
-        partes.push(`média ${Number(item.media_nota_atual).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
+        partes.push('média ' + Number(item.media_nota_atual).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
       }
       return partes.join(' — ');
     };
@@ -1529,77 +1529,134 @@ if (typeof module !== 'undefined' && module.exports) {
     const toggleWrap = (wrap, enabled) => {
       if (!wrap) return;
       wrap.classList.toggle('hidden', !enabled);
-      wrap.querySelectorAll('input, select, textarea').forEach((field) => {
-        if (field.closest('form') !== root.querySelector('form')) return;
-        if (field.readOnly) return;
-        if (!enabled) {
-          if (field.type === 'radio' || field.type === 'checkbox') field.checked = false;
-          else if (field.tagName === 'SELECT') field.value = '';
-          else field.value = '';
-        }
-      });
     };
 
+    const setCalculados = (percent, mensal, anual) => {
+      if (percentualField) percentualField.value = percent;
+      if (aumentoMensalField) aumentoMensalField.value = mensal;
+      if (impactoAnualField) impactoAnualField.value = anual;
+    };
+
+    // Percentual/aumento/impacto só existem para o escopo global e com salário oficial conhecido; sem base, nunca se calcula.
     const updateCalculatedValues = () => {
-      const currentSalary = parseMoney(salarioAtualHidden?.value || '0');
+      if (!podeVerSalario) return;
       const newSalary = parseMoney(novoSalarioInput?.value || '0');
-      if (!currentSalary || !newSalary) {
-        if (percentualField) percentualField.value = '';
-        if (aumentoMensalField) aumentoMensalField.value = '';
-        if (impactoAnualField) impactoAnualField.value = '';
+      if (!colaboradorSelect?.value) {
+        setCalculados('', '', '');
         return;
       }
-      const increase = newSalary - currentSalary;
-      const annual = increase * 12;
-      const percent = currentSalary > 0 ? (increase / currentSalary) * 100 : 0;
-      if (percentualField) percentualField.value = `${percent.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-      if (aumentoMensalField) aumentoMensalField.value = moneyFormatter.format(increase);
-      if (impactoAnualField) impactoAnualField.value = moneyFormatter.format(annual);
+      if (!salarioOficial) {
+        setCalculados(NAO_INFORMADO, NAO_INFORMADO, NAO_INFORMADO);
+        return;
+      }
+      if (!newSalary) {
+        setCalculados('', '', '');
+        return;
+      }
+      const increase = newSalary - salarioOficial;
+      const percent = (increase / salarioOficial) * 100;
+      setCalculados(
+        percent.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%',
+        moneyFormatter.format(increase),
+        moneyFormatter.format(increase * 12)
+      );
     };
 
-    const updateCollaborator = () => {
-      const selected = colaboradores.find((item) => String(item.id) === String(colaboradorSelect?.value || ''));
-      if (!selected) {
-        if (matriculaInput) matriculaInput.value = '';
-        if (cargoAtualLabel) cargoAtualLabel.value = '';
-        if (cargoAtualId) cargoAtualId.value = '';
-        if (tempoCargo) tempoCargo.value = '';
-        if (tempoEmpresa) tempoEmpresa.value = '';
-        if (salarioAtualHidden) salarioAtualHidden.value = '';
-        if (salarioAtualLabel) salarioAtualLabel.value = '';
-        renderSelectOptions(avaliacaoSelect, [], '', 'Selecione', avaliacaoOptionLabel);
-        updateCalculatedValues();
-        return;
-      }
+    const limparColaborador = () => {
+      salarioOficial = null;
+      [matriculaInput, setorLabel, cargoAtualLabel, tempoCargo, tempoEmpresa, salarioAtualLabel].forEach((el) => { if (el) el.value = ''; });
+      renderSelectOptions(avaliacaoSelect, [], '', 'Selecione', avaliacaoOptionLabel);
+      updateCalculatedValues();
+    };
 
-      if (setorSelect && !setorSelect.value && selected.setor_id) {
-        setorSelect.value = String(selected.setor_id);
-      }
-      if (matriculaInput) matriculaInput.value = selected.matricula || '';
-      if (cargoAtualLabel) cargoAtualLabel.value = selected.cargo_nome || '';
-      if (cargoAtualId) cargoAtualId.value = String(selected.cargo_id || '');
-      if (tempoCargo) tempoCargo.value = selected.tempo_cargo_label || '';
-      if (tempoEmpresa) tempoEmpresa.value = selected.tempo_empresa_label || '';
-      if (salarioAtualHidden) salarioAtualHidden.value = String(selected.salario_atual || '');
-      if (salarioAtualLabel) salarioAtualLabel.value = selected.salario_atual ? moneyFormatter.format(Number(selected.salario_atual)) : '';
+    const aviso = (texto) => { if (colaboradorAviso) colaboradorAviso.textContent = texto; };
+
+    const aplicarDetalhe = (c) => {
+      if (matriculaInput) matriculaInput.value = c.matricula || '';
+      if (setorLabel) setorLabel.value = c.setor || '';
+      if (cargoAtualLabel) cargoAtualLabel.value = c.cargo || '';
+      if (tempoCargo) tempoCargo.value = c.tempo_cargo_label || '';
+      if (tempoEmpresa) tempoEmpresa.value = c.tempo_empresa_label || '';
+      salarioOficial = (podeVerSalario && c.pode_ver_salario === true && typeof c.salario_atual === 'number') ? c.salario_atual : null;
+      if (salarioAtualLabel) salarioAtualLabel.value = c.salario_informado ? (salarioOficial ? moneyFormatter.format(salarioOficial) : '') : NAO_INFORMADO;
       renderSelectOptions(
         avaliacaoSelect,
-        Array.isArray(selected.avaliacoes) ? selected.avaliacoes : [],
-        avaliacaoSelect?.value || selected.avaliacoes?.[0]?.id || '',
+        Array.isArray(c.avaliacoes) ? c.avaliacoes : [],
+        avaliacaoSelect?.dataset.selected || avaliacaoSelect?.value || c.avaliacoes?.[0]?.id || '',
         'Selecione',
         avaliacaoOptionLabel
       );
+      if (avaliacaoSelect) avaliacaoSelect.dataset.selected = '';
       updateCalculatedValues();
+    };
+
+    let detalheSeq = 0;
+    const carregarDetalhe = async () => {
+      const id = colaboradorSelect?.value || '';
+      if (!id) {
+        limparColaborador();
+        return;
+      }
+      const seq = ++detalheSeq;
+      try {
+        const res = await fetch(buildUrl('/admin/movimentacoes-pessoal/colaboradores/' + encodeURIComponent(id)), { credentials: 'same-origin' });
+        const data = await res.json().catch(() => null);
+        if (seq !== detalheSeq) return;
+        if (!res.ok || !data || !data.ok) {
+          limparColaborador();
+          aviso((data && data.error) || 'Não foi possível carregar os dados oficiais do colaborador.');
+          return;
+        }
+        aviso('Dados do cadastro oficial (METADADOS).');
+        aplicarDetalhe(data.colaborador);
+      } catch {
+        if (seq !== detalheSeq) return;
+        limparColaborador();
+        aviso('Não foi possível carregar os dados oficiais do colaborador.');
+      }
+    };
+
+    let buscaTimer = null;
+    let buscaSeq = 0;
+    const buscarColaboradores = async () => {
+      const q = (colaboradorBusca?.value || '').trim();
+      if (q.length < 2) return;
+      const seq = ++buscaSeq;
+      try {
+        const res = await fetch(buildUrl('/admin/movimentacoes-pessoal/colaboradores?q=' + encodeURIComponent(q)), { credentials: 'same-origin' });
+        const data = await res.json().catch(() => null);
+        if (seq !== buscaSeq) return;
+        if (!res.ok || !data || !data.ok) {
+          aviso((data && data.error) || 'Lista de colaboradores indisponível.');
+          return;
+        }
+        const atual = colaboradorSelect.value;
+        const frag = document.createDocumentFragment();
+        const vazio = document.createElement('option');
+        vazio.value = '';
+        vazio.textContent = 'Selecione';
+        frag.appendChild(vazio);
+        (data.itens || []).forEach((item) => {
+          const opt = document.createElement('option');
+          opt.value = String(item.metadados_id);
+          opt.textContent = [item.nome, item.matricula, item.cargo].filter(Boolean).join(' — ');
+          if (opt.value === atual) opt.selected = true;
+          frag.appendChild(opt);
+        });
+        colaboradorSelect.innerHTML = '';
+        colaboradorSelect.appendChild(frag);
+        aviso(data.total > (data.itens || []).length
+          ? 'Mostrando ' + data.itens.length + ' de ' + data.total + ' — refine a busca.'
+          : ((data.itens || []).length ? (data.total + ' colaborador(es) encontrado(s).') : 'Nenhum colaborador elegível encontrado nos seus setores.'));
+      } catch {
+        if (seq === buscaSeq) aviso('Lista de colaboradores indisponível.');
+      }
     };
 
     const updateTipoMovimentacao = () => {
       const selected = root.querySelector('[data-movimentacao-tipo="1"]:checked')?.value || '';
-      if (novoCargoWrap) {
-        novoCargoWrap.classList.toggle('hidden', !['promocao', 'alteracao_funcao'].includes(selected));
-      }
-      if (novaAreaWrap) {
-        novaAreaWrap.classList.toggle('hidden', selected !== 'transferencia');
-      }
+      toggleWrap(novoCargoWrap, ['promocao', 'alteracao_funcao'].includes(selected));
+      toggleWrap(novaAreaWrap, selected === 'transferencia');
     };
 
     const updatePosicao = () => {
@@ -1612,26 +1669,21 @@ if (typeof module !== 'undefined' && module.exports) {
       if (impactoWrap) impactoWrap.classList.toggle('hidden', selected !== '1');
     };
 
-    const syncSetorByGestor = () => {
-      const selected = gestores.find((item) => String(item.usuario_id) === String(gestorSelect?.value || ''));
-      if (selected && setorSelect && !setorSelect.value && selected.setor_id) {
-        setorSelect.value = String(selected.setor_id);
-      }
-    };
-
     tipoInputs.forEach((input) => input.addEventListener('change', updateTipoMovimentacao));
     posicaoInputs.forEach((input) => input.addEventListener('change', updatePosicao));
     riscoInputs.forEach((input) => input.addEventListener('change', updateRisco));
-    gestorSelect?.addEventListener('change', syncSetorByGestor);
-    colaboradorSelect?.addEventListener('change', updateCollaborator);
+    colaboradorSelect?.addEventListener('change', carregarDetalhe);
+    colaboradorBusca?.addEventListener('input', () => {
+      window.clearTimeout(buscaTimer);
+      buscaTimer = window.setTimeout(buscarColaboradores, 300);
+    });
     novoSalarioInput?.addEventListener('input', updateCalculatedValues);
 
     updateTipoMovimentacao();
     updatePosicao();
     updateRisco();
-    syncSetorByGestor();
-    updateCollaborator();
-    updateCalculatedValues();
+    // Só no modo editável: na leitura valem os valores gravados (renderizados no servidor).
+    if (colaboradorSelect?.value && colaboradorBusca) carregarDetalhe();
   };
 
   // Módulo de Mensagens — detecta `[Placeholder]` no textarea em tempo real e oferece uma

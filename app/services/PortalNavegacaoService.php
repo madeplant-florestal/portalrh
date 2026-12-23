@@ -29,6 +29,7 @@
  *                         a da Integração — ver AdminPesquisaReacaoIntegracaoController::index);
  *   - `staff`             admin/supervisor/rh, SEM permissão individual: espelha um gate de backend deliberadamente restrito por
  *                         regra funcional documentada (ex.: endpoints que proíbem `viewer` mesmo com a permissão individual).
+ *   - `staff_ou_gestor_perm:<codigo>` admin/supervisor/rh OU (role gestor E a permissão individual) — Viewer nunca (P0-INT-A, Movimentação de Pessoal);
  *   - `staff_ou_setor_gerenciado:<codigo>` staff OU (a permissão individual E pelo menos 1 Setor Gerenciado em
  *                         `usuario_setores_gerenciados` — correção de 2026-11, caso Odair Pedro Tonin). Espelha
  *                         EXATAMENTE o gate de `AdminColaboradoresController::index()`: setor PRINCIPAL ou ADICIONAL de
@@ -121,7 +122,7 @@ class PortalNavegacaoService
                 'descricao' => 'Cadastro de colaboradores e movimentações de pessoal.',
                 'itens' => [
                     ['href' => '/admin/colaboradores', 'regra' => 'staff_ou_setor_gerenciado:colaboradores.visualizar'], // correção de 2026-11: espelha o gate real de AdminColaboradoresController::index()
-                    ['href' => '/admin/movimentacoes-pessoal', 'regra' => 'aberto'],
+                    ['href' => '/admin/movimentacoes-pessoal', 'regra' => 'staff_ou_gestor_perm:movimentacao_pessoal.visualizar'], // P0-INT-A: Viewer fora; Gestor só com a permissão (escopo oficial no backend)
                 ]],
             ['chave' => 'avaliacoes-desenvolvimento', 'titulo' => 'Avaliações e Desenvolvimento', 'icone' => 'avaliacoes-desenvolvimento',
                 'descricao' => 'Avaliações, feedbacks, período de experiência, PDI e desenvolvimento dos colaboradores.',
@@ -349,6 +350,9 @@ class PortalNavegacaoService
             // libera o backend (canCreate()). `vagas.criar` (outro módulo) deliberadamente NÃO
             // entra aqui.
             return $staff || $this->podeSolicitarVaga || $perm('solicitacao_vaga.visualizar') || $perm('solicitacao_vaga.criar') || $perm('kanban_vagas.visualizar');
+        }
+        if (str_starts_with($regra, 'staff_ou_gestor_perm:')) {
+            return $staff || ($this->role === 'gestor' && $perm(substr($regra, 21)));
         }
         if (str_starts_with($regra, 'gestor_perm:')) {
             return $this->role === 'gestor' && $perm(substr($regra, 12));

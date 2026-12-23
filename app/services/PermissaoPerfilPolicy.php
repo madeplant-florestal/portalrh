@@ -74,6 +74,10 @@ final class PermissaoPerfilPolicy
         // integrados: AdminVagasController::index e AdminCandidaturasController::index, projeção sem dados pessoais). Detalhe, currículo, documentos,
         // Carta/Exame, Pipeline (consulta e movimentação), indicações, comunicações e toda escrita seguem bloqueados (3.2C.2).
         'vagas.visualizar', 'candidaturas.visualizar',
+        // P0-INT-A: Movimentação de Pessoal para o Gestor, SOMENTE por concessão explícita (fora do modelo recomendado). Backend: colaborador oficial
+        // (METADADOS) ativo e dentro dos Setores Gerenciados, revalidado na gravação; o Gestor NUNCA recebe salário atual/percentual/impacto (só escopo
+        // global vê). A aprovação do RH segue exclusiva de Admin/RH (role). Viewer permanece incompatível.
+        'movimentacao_pessoal.visualizar', 'movimentacao_pessoal.criar', 'movimentacao_pessoal.editar', 'movimentacao_pessoal.assinar',
     ];
 
     /**
@@ -83,7 +87,8 @@ final class PermissaoPerfilPolicy
      * 2026-12-11: `vagas.visualizar` (somente leitura, só vagas publicadas dos Setores Gerenciados) passou a fazer parte do modelo —
      * o Gestor novo precisa enxergar as vagas dos próprios setores sem concessão manual. `candidaturas.visualizar` continua fora.
      */
-    private const GESTOR_FORA_DO_MODELO = ['solicitacao_vaga.aprovar_lider', 'dashboard_integracao_agregado.visualizar', 'candidaturas.visualizar'];
+    private const GESTOR_FORA_DO_MODELO = ['solicitacao_vaga.aprovar_lider', 'dashboard_integracao_agregado.visualizar', 'candidaturas.visualizar',
+        'movimentacao_pessoal.visualizar', 'movimentacao_pessoal.criar', 'movimentacao_pessoal.editar', 'movimentacao_pessoal.assinar'];
 
     // ---- GESTOR: permissões NÃO concedíveis (Etapa 3.1) — categoria + motivo, ancorados na auditoria de 2026-11 ------------------------
     public const BLOQUEIO_SEM_CONSUMIDOR = 'sem_consumidor';
@@ -114,7 +119,6 @@ final class PermissaoPerfilPolicy
         'indicacoes' => [self::BLOQUEIO_GLOBAL_NOMINAL, 'Indicações: dados nominais e financeiros (pagamento de comissão).'],
         'banco_talentos' => [self::BLOQUEIO_GLOBAL_NOMINAL, 'Banco de Talentos (BT-01): cadastros espontâneos com CPF, contato e currículo — dado pessoal nominal, sem escopo setorial (candidato não pertence a setor). Só Admin/RH.'],
         'recruitment_webhooks' => [self::BLOQUEIO_ADMINISTRATIVA, 'Webhooks de recrutamento: configuração crítica de integração (Admin/RH).'],
-        'movimentacao_pessoal' => [self::BLOQUEIO_REQUER_ESCOPO, 'Movimentação de Pessoal: documento nominal com dados salariais e assinatura de RH, sem escopo setorial.'],
         'mensagens' => [self::BLOQUEIO_ADMINISTRATIVA, 'Mensagens: configuração corporativa de modelos (Admin/RH).'],
         'beneficios' => [self::BLOQUEIO_ADMINISTRATIVA, 'Benefícios: catálogo corporativo (Admin/RH).'],
         'avaliacoes' => [self::BLOQUEIO_ADMINISTRATIVA, 'Cadastro de Avaliações (modelos): configuração corporativa (Admin/RH).'],

@@ -49,7 +49,7 @@ Legenda de classificação proposta: **liberável** (já concedível), **bloquea
 | `dashboard`, `indicadores_rh`, `dashboard_turnover`, `dashboard_entrevista_desligamento` `.visualizar` | bloqueada (`global_nominal`) | `requireRole(admin,rh,viewer)` + permissão | **não**; reidentificação (ver `AUDITORIA_DASHBOARDS`) | n/a | n/a | sem amostra mínima | **bloqueada** |
 | `entrevista_desligamento.*`, `integracao_colaborador.*` | bloqueada (`global_nominal`) | `requireRole(admin,rh,viewer)` + permissão | **não** (respostas/comentários globais) | n/a | n/a | global | **bloqueada** |
 | `pesquisa_reacao_integracao.*`, `recruitment_webhooks.*`, `mensagens.*`, `beneficios.*`, `avaliacoes.*`, `empresas.*`, `setores.*`, `cargos.*`, `manual.visualizar` | bloqueada (`administrativa`) | `requireRole(admin,rh[,viewer])` | n/a (configuração/dado mestre corporativo) | n/a | n/a | exports de setores/indicações = **403** | **bloqueada** |
-| `movimentacao_pessoal.*` | bloqueada (`requer_escopo`) | `AdminMovimentacoesPessoalController` → `requireRole(admin,rh,viewer)` | **não** (documento nominal com salário e assinatura de RH) | n/a | n/a | global | **requer correção** |
+| `movimentacao_pessoal.visualizar/.criar/.editar/.assinar` | concedível **(P0-INT-A, fora do modelo recomendado)** | `AdminMovimentacoesPessoalController` → `requireRole(admin,rh,gestor)` + permissão (Gestor) + escopo oficial | **sim** (Setores Gerenciados, contrato ATIVO revalidado na gravação) | vazio | negado | só as próprias solicitações | **liberável por concessão explícita** — Gestor **nunca** vê salário atual/%/impacto; Viewer incompatível; aprovação de RH só Admin/RH. Ver [movimentacao-pessoal-fonte-oficial.md](movimentacao-pessoal-fonte-oficial.md) |
 | `indicacoes.*` | bloqueada (`global_nominal`) | `requireRole(admin,rh)` | **não** (pagamento de comissão) | n/a | n/a | export = **403** | **bloqueada** |
 | `comunicacoes.visualizar`, `pesquisa_experiencia.visualizar` | bloqueada (`requer_escopo`) | lidas só dentro de `AdminCandidaturasController` (Admin/RH) | **não** | n/a | n/a | n/a | depende de Candidaturas |
 
@@ -74,7 +74,7 @@ Legenda de classificação proposta: **liberável** (já concedível), **bloquea
 2. **Candidaturas/Pipeline/Kanban de candidatos:** reaproveitar `EscopoSetorial` em consultas, detalhes por ID, movimentação, anexos (CV e
    documentos), comunicações e pesquisa; abrir `requireRole` ao `gestor` somente nesses métodos. É reescrita de módulo — fora do escopo.
 3. **Dashboard de Recrutamento por setor:** consultas agregadas por setor da solicitação com amostra mínima.
-4. **Movimentação de Pessoal:** documento nominal com salário e assinatura de RH — exige decisão de negócio sobre o que o Gestor pode ver.
+4. **Movimentação de Pessoal:** resolvido na P0-INT-A (escopo oficial por Setores Gerenciados, sem salário para o Gestor, Viewer fora) — ver [movimentacao-pessoal-fonte-oficial.md](movimentacao-pessoal-fonte-oficial.md).
 5. Dashboards globais (`dashboard`, Turnover, Indicadores, Entrevista de Desligamento): risco de reidentificação sem amostra mínima.
 
 ## 6. Testes

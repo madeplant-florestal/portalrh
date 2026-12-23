@@ -258,7 +258,9 @@ class SolicitacaoVaga
             CONSTRAINT fk_solicitacao_auditoria_actor FOREIGN KEY (actor_usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-        self::seedReferenceData($pdo);
+        // P0-INT-A: NENHUMA carga automática de dados de referência (centros de custo, faixas salariais estimadas, vínculos cargo×benefício,
+        // competências, auto-vínculo usuário×colaborador por similaridade de nome, promoção a gestor). O que faltar é sinalizado ao administrador
+        // em formDependencies()['avisos_configuracao'] e cadastrado pelas telas/importações oficiais — nunca inventado ao abrir uma tela.
     }
 
     public static function formDependencies(?int $actorUserId = null, ?int $solicitanteUsuarioId = null): array
@@ -475,6 +477,7 @@ class SolicitacaoVaga
             'solicitante_contexto' => $solicitanteContexto,
             'pode_fallback_cargo_administrativo' => $podeFallbackCargoAdministrativo,
             'cargos_fallback_administrativo' => $cargosFallbackAdministrativo,
+            'avisos_configuracao' => self::avisosDeConfiguracao($pdo, (string)($currentAccess['role'] ?? '')),
         ];
 
         return self::restringirDependenciasAoGestor($dependencias, $actorUserId, $currentAccess['role'] ?? '');
@@ -1760,144 +1763,28 @@ class SolicitacaoVaga
         }, $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    private static function seedReferenceData(PDO $pdo): void
+    /**
+     * Pendências de configuração (só para Admin/RH): a ausência de cadastro NÃO é preenchida com dado inventado — é informada.
+     *
+     * @return string[]
+     */
+    private static function avisosDeConfiguracao(PDO $pdo, string $role): array
     {
-        $totalCentros = (int)$pdo->query("SELECT COUNT(*) FROM centros_custo")->fetchColumn();
-        if ($totalCentros === 0) {
-            $setores = $pdo->query("SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
-            $stmt = $pdo->prepare("INSERT INTO centros_custo (setor_id, codigo, nome, ativo) VALUES (?,?,?,1)");
-            foreach ($setores as $setor) {
-                $stmt->execute([
-                    (int)$setor['id'],
-                    sprintf('CC-%03d', (int)$setor['id']),
-                    'Centro de custo ' . $setor['nome'],
-                ]);
-            }
+        if (!in_array(strtolower($role), ['admin', 'rh'], true)) {
+            return [];
         }
-
-        $totalCompetencias = (int)$pdo->query("SELECT COUNT(*) FROM competencias")->fetchColumn();
-        if ($totalCompetencias === 0) {
-            $defaults = [
-                ['Operação de máquinas', self::TIPO_COMPETENCIA_TECNICA],
-                ['Legislação trabalhista', self::TIPO_COMPETENCIA_TECNICA],
-                ['Gestão de indicadores', self::TIPO_COMPETENCIA_TECNICA],
-                ['Excel avançado', self::TIPO_COMPETENCIA_TECNICA],
-                ['Comunicação assertiva', self::TIPO_COMPETENCIA_COMPORTAMENTAL],
-                ['Liderança', self::TIPO_COMPETENCIA_COMPORTAMENTAL],
-                ['Senso de urgência', self::TIPO_COMPETENCIA_COMPORTAMENTAL],
-                ['Trabalho em equipe', self::TIPO_COMPETENCIA_COMPORTAMENTAL],
-            ];
-            $stmt = $pdo->prepare("INSERT INTO competencias (nome, tipo, ativo) VALUES (?,?,1)");
-            foreach ($defaults as [$nome, $tipo]) {
-                $stmt->execute([$nome, $tipo]);
-            }
+        $avisos = [];
+        if ((int)$pdo->query('SELECT COUNT(*) FROM centros_custo WHERE ativo = 1')->fetchColumn() === 0) {
+            $avisos[] = 'Nenhum centro de custo cadastrado: as solicitações seguem sem centro de custo até que o cadastro seja feito.';
         }
-
-        $totalFaixas = (int)$pdo->query("SELECT COUNT(*) FROM cargo_faixas_salariais")->fetchColumn();
-        if ($totalFaixas === 0) {
-            $cargos = $pdo->query("SELECT id, nome FROM cargos ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
-            $stmtFaixa = $pdo->prepare("INSERT INTO cargo_faixas_salariais (cargo_id, salario_min, salario_max, ativo) VALUES (?,?,?,1)");
-            foreach ($cargos as $cargo) {
-                [$min, $max] = self::estimateSalaryRange((string)$cargo['nome']);
-                $stmtFaixa->execute([(int)$cargo['id'], $min, $max]);
-            }
+        $semFaixa = (int)$pdo->query('SELECT COUNT(*) FROM cargos c WHERE c.ativo = 1 AND NOT EXISTS (SELECT 1 FROM cargo_faixas_salariais fs WHERE fs.cargo_id = c.id AND fs.ativo = 1)')->fetchColumn();
+        if ($semFaixa > 0) {
+            $avisos[] = $semFaixa . ' cargo(s) ativo(s) sem faixa salarial cadastrada: para eles o salário previsto não é validado contra uma faixa.';
         }
-
-        $totalBeneficiosVinculados = (int)$pdo->query("SELECT COUNT(*) FROM cargo_beneficios")->fetchColumn();
-        if ($totalBeneficiosVinculados === 0 && self::tableExists('beneficios')) {
-            $cargos = $pdo->query("SELECT id FROM cargos WHERE ativo = 1")->fetchAll(PDO::FETCH_COLUMN);
-            $beneficios = $pdo->query("SELECT id FROM beneficios WHERE ativo = 1")->fetchAll(PDO::FETCH_COLUMN);
-            $stmt = $pdo->prepare("INSERT IGNORE INTO cargo_beneficios (cargo_id, beneficio_id) VALUES (?, ?)");
-            foreach ($cargos as $cargoId) {
-                foreach ($beneficios as $beneficioId) {
-                    $stmt->execute([(int)$cargoId, (int)$beneficioId]);
-                }
-            }
+        if ((int)$pdo->query('SELECT COUNT(*) FROM usuario_colaboradores WHERE ativo = 1 AND is_gestor = 1')->fetchColumn() === 0) {
+            $avisos[] = 'Nenhum gestor vinculado a colaborador cadastrado: configure o vínculo em Usuários (nada é atribuído automaticamente).';
         }
-
-        $existingLinks = (int)$pdo->query("SELECT COUNT(*) FROM usuario_colaboradores")->fetchColumn();
-        if ($existingLinks === 0) {
-            $users = $pdo->query("SELECT id, nome, role FROM usuarios")->fetchAll(PDO::FETCH_ASSOC);
-            $colaboradores = $pdo->query("SELECT c.id, c.nome, c.setor_id, cg.nome AS cargo_nome FROM colaboradores c INNER JOIN cargos cg ON cg.id = c.cargo_id")->fetchAll(PDO::FETCH_ASSOC);
-            $stmt = $pdo->prepare(
-                "INSERT INTO usuario_colaboradores (usuario_id, colaborador_id, is_gestor, is_rh, lider_colaborador_id, ativo)
-                 VALUES (?,?,?,?,?,1)"
-            );
-            foreach ($users as $user) {
-                $match = self::bestMatchingColaborador((string)$user['nome'], $colaboradores);
-                if (!$match) {
-                    continue;
-                }
-                $isRh = strtolower(trim((string)$user['role'])) === 'rh' ? 1 : 0;
-                $isGestor = self::isLeadershipTitle((string)$match['cargo_nome']) || strtolower(trim((string)$user['role'])) === 'admin' ? 1 : 0;
-                $leaderColaboradorId = self::inferLeaderColaboradorId((int)$match['id'], (int)($match['setor_id'] ?? 0), $colaboradores);
-                $stmt->execute([
-                    (int)$user['id'],
-                    (int)$match['id'],
-                    $isGestor,
-                    $isRh,
-                    $leaderColaboradorId,
-                ]);
-            }
-        }
-
-        $countGestores = (int)$pdo->query("SELECT COUNT(*) FROM usuario_colaboradores WHERE ativo = 1 AND is_gestor = 1")->fetchColumn();
-        if ($countGestores === 0) {
-            $fallbackUser = $pdo->query(
-                "SELECT id, role
-                 FROM usuarios
-                 ORDER BY is_supervisor DESC, FIELD(role, 'admin', 'rh', 'viewer'), id ASC
-                 LIMIT 1"
-            )->fetch(PDO::FETCH_ASSOC);
-
-            if ($fallbackUser) {
-                $existingLink = $pdo->prepare("SELECT * FROM usuario_colaboradores WHERE usuario_id = ? LIMIT 1");
-                $existingLink->execute([(int)$fallbackUser['id']]);
-                $currentLink = $existingLink->fetch(PDO::FETCH_ASSOC);
-
-                if ($currentLink) {
-                    $pdo->prepare(
-                        "UPDATE usuario_colaboradores
-                         SET is_gestor = 1, is_rh = ?, ativo = 1
-                         WHERE usuario_id = ?"
-                    )->execute([
-                        strtolower((string)$fallbackUser['role']) === 'rh' ? 1 : 0,
-                        (int)$fallbackUser['id'],
-                    ]);
-                } else {
-                    $leadershipCandidates = $pdo->query(
-                        "SELECT c.id, c.setor_id, cg.nome AS cargo_nome
-                         FROM colaboradores c
-                         INNER JOIN cargos cg ON cg.id = c.cargo_id
-                         WHERE c.ativo = 1
-                         ORDER BY c.nome ASC"
-                    )->fetchAll(PDO::FETCH_ASSOC);
-
-                    usort($leadershipCandidates, static function (array $left, array $right): int {
-                        return self::hierarchyScore((string)$right['cargo_nome']) <=> self::hierarchyScore((string)$left['cargo_nome']);
-                    });
-
-                    $leaderCandidate = null;
-                    foreach ($leadershipCandidates as $candidate) {
-                        if (self::hierarchyScore((string)$candidate['cargo_nome']) > 0) {
-                            $leaderCandidate = $candidate;
-                            break;
-                        }
-                    }
-
-                    if ($leaderCandidate) {
-                        $pdo->prepare(
-                            "INSERT IGNORE INTO usuario_colaboradores (usuario_id, colaborador_id, is_gestor, is_rh, lider_colaborador_id, ativo)
-                             VALUES (?, ?, 1, ?, NULL, 1)"
-                        )->execute([
-                            (int)$fallbackUser['id'],
-                            (int)$leaderCandidate['id'],
-                            strtolower((string)$fallbackUser['role']) === 'rh' ? 1 : 0,
-                        ]);
-                    }
-                }
-            }
-        }
+        return $avisos;
     }
 
     private static function approvalStatus(int $solicitacaoId): array
@@ -2454,76 +2341,6 @@ class SolicitacaoVaga
             return false;
         }
         return in_array(strtolower((string)$row['role']), ['admin', 'rh'], true); // o Supervisor Geral é admin; o flag isolado não conta (Etapa 2A-bis)
-    }
-
-    private static function bestMatchingColaborador(string $userName, array $colaboradores): ?array
-    {
-        $normalizedUser = self::normalize($userName);
-        $best = null;
-        $bestScore = 0;
-
-        foreach ($colaboradores as $colaborador) {
-            $normalizedColaborador = self::normalize((string)$colaborador['nome']);
-            similar_text($normalizedUser, $normalizedColaborador, $score);
-            if ($normalizedUser === $normalizedColaborador) {
-                return $colaborador;
-            }
-            if ($score > $bestScore) {
-                $best = $colaborador;
-                $bestScore = (int)$score;
-            }
-        }
-
-        return $bestScore >= 68 ? $best : null;
-    }
-
-    private static function inferLeaderColaboradorId(int $colaboradorId, int $setorId, array $colaboradores): ?int
-    {
-        $bestId = null;
-        $bestScore = 0;
-        foreach ($colaboradores as $colaborador) {
-            if ((int)$colaborador['id'] === $colaboradorId || (int)($colaborador['setor_id'] ?? 0) !== $setorId) {
-                continue;
-            }
-            $score = self::hierarchyScore((string)$colaborador['cargo_nome']);
-            if ($score > $bestScore) {
-                $bestScore = $score;
-                $bestId = (int)$colaborador['id'];
-            }
-        }
-        return $bestId;
-    }
-
-    private static function estimateSalaryRange(string $cargoName): array
-    {
-        $normalized = self::normalize($cargoName);
-        if (str_contains($normalized, 'diretor')) {
-            return [12000.00, 30000.00];
-        }
-        if (str_contains($normalized, 'gerente')) {
-            return [8000.00, 18000.00];
-        }
-        if (str_contains($normalized, 'supervisor') || str_contains($normalized, 'coordenador') || str_contains($normalized, 'lider')) {
-            return [4500.00, 12000.00];
-        }
-        if (str_contains($normalized, 'analista') || str_contains($normalized, 'contador') || str_contains($normalized, 'controller')) {
-            return [3500.00, 9500.00];
-        }
-        if (str_contains($normalized, 'tecnico') || str_contains($normalized, 'programador')) {
-            return [3000.00, 8000.00];
-        }
-        if (str_contains($normalized, 'operador') || str_contains($normalized, 'motorista') || str_contains($normalized, 'mecanico')) {
-            return [2200.00, 6500.00];
-        }
-        if (str_contains($normalized, 'assistente') || str_contains($normalized, 'auxiliar')) {
-            return [1800.00, 4500.00];
-        }
-        return [1800.00, 9000.00];
-    }
-
-    private static function isLeadershipTitle(string $cargoName): bool
-    {
-        return self::hierarchyScore($cargoName) > 0;
     }
 
     private static function hierarchyScore(string $cargoName): int

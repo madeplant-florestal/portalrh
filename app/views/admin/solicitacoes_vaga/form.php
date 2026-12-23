@@ -12,6 +12,7 @@ $schoolOptions = $dependencies['escolaridades'] ?? [];
 // Matriz Cargo x Setor (espelho do METADADOS + vínculos do cadastro de Cargos — ver CargoSetorMetadadosRepository):
 // "Setor selecionado -> lista SOMENTE os Cargos vinculados àquele Setor." Os Setores vêm do CONTEXTO DO SOLICITANTE
 // (Gestor: Setores gerenciados; demais: Setor de atuação), nunca de uma lista global.
+$avisosConfiguracao = $dependencies['avisos_configuracao'] ?? [];
 $podeEscolherSolicitante = !empty($dependencies['pode_escolher_solicitante']);
 $elegiveisSolicitantes = $dependencies['elegiveis_solicitantes'] ?? [];
 $solicitanteContexto = $dependencies['solicitante_contexto'] ?? [
@@ -165,6 +166,12 @@ $payload = [
   ], [['label' => $isShow ? 'Solicitação #' . (int)($record['id'] ?? 0) : 'Nova solicitação', 'href' => null]]) ?>
 
   <div class="responsive-panel">
+  <?php if (!$isShow && !empty($avisosConfiguracao)): ?>
+    <div class="mt-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-text-primary" role="status">
+      <div class="font-semibold">Configuração pendente (visível só para Admin/RH)</div>
+      <ul class="mt-1 list-disc pl-5"><?php foreach ($avisosConfiguracao as $aviso): ?><li><?= Security::e($aviso) ?></li><?php endforeach; ?></ul>
+    </div>
+  <?php endif; ?>
   <?php if (!empty($error)): ?>
     <div class="mt-4 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"><?= Security::e($error) ?></div>
   <?php endif; ?>

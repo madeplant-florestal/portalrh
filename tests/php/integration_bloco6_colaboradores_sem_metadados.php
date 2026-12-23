@@ -55,7 +55,7 @@ $check = static function (bool $cond, string $msg) use (&$falhas): void {
 };
 
 $suffix = substr((string)time(), -5) . (string)random_int(10, 99);
-$criados = ['colaboradores' => [], 'metadados' => [], 'avaliacoes' => [], 'movimentacoes' => [], 'usuario_colaboradores' => []];
+$criados = ['colaboradores' => [], 'metadados' => [], 'avaliacoes' => [], 'movimentacoes' => [], 'usuario_colaboradores' => [], 'setores' => [], 'cargos' => []];
 $csvFiles = [];
 
 /** CPF com dígitos verificadores reais (Security::isValidCpf) a partir de uma base de 9 dígitos. */
@@ -195,18 +195,21 @@ try {
         'posicao_atual_sera' => 'extinta',
         'existe_risco_perda' => '0',
     ];
-    $draftSemVinculo = MovimentacaoPessoal::saveDraft($payloadSemVinculo, (int)$admin['id'], null, '127.0.0.1');
-    $check(($draftSemVinculo['ok'] ?? false) === true, '(5) Rascunho é salvo normalmente mesmo sem metadados_id (bloqueio é só na ASSINATURA do gestor)');
-    if ($draftSemVinculo['ok'] ?? false) {
-        $criados['movimentacoes'][] = (int)$draftSemVinculo['id'];
-    }
-    $signSemVinculo = MovimentacaoPessoal::signManager($payloadSemVinculo, (int)$admin['id'], (int)$admin['is_supervisor'] === 1, (int)($draftSemVinculo['id'] ?? 0), '127.0.0.1');
+    // P0-INT-A: a Movimentação deixou de aceitar linha local solta. O colaborador vem SEMPRE do contrato oficial (colaboradores_metadados) e é
+    // revalidado na gravação: um colaborador local sem metadados_id não pode ser usado (nem por POST forjado com colaborador_id).
+    $draftSemVinculo = MovimentacaoPessoal::saveDraft($payloadSemVinculo, (int)$admin['id'], null, '127.0.0.1', (int)$admin['is_supervisor'] === 1);
     $check(
-        ($signSemVinculo['ok'] ?? true) === false && str_contains((string)($signSemVinculo['error'] ?? ''), 'avaliação de desempenho'),
-        '(5) Confirma a causa raiz: sem metadados_id (nenhuma avaliação elegível), a assinatura do gestor é bloqueada com "Selecione a avaliação de desempenho mais recente do colaborador." — ' . json_encode($signSemVinculo)
+        ($draftSemVinculo['ok'] ?? true) === false && str_contains((string)($draftSemVinculo['error'] ?? ''), 'Selecione o colaborador'),
+        '(5) Colaborador local SEM metadados_id não grava movimentação (a fonte é o contrato oficial; colaborador_id forjado é ignorado) — ' . json_encode($draftSemVinculo)
     );
 
     // ---- 6) Conclusão da Movimentação para o colaborador vinculado no cenário 3 -------------------
+    // Setor e cargo OFICIAIS do contrato precisam existir no catálogo local (correspondência por código).
+    $pdo->prepare("INSERT INTO setores (codigo_setor, nome, slug, ativo, origem_metadados) VALUES ('ZZB6SET', ?, ?, 1, 'RHMADEPLANT')")->execute(['ZZB6 SETOR OFICIAL ' . $suffix, 'zzb6-setor-' . $suffix]);
+    $criados['setores'][] = (int)$pdo->lastInsertId();
+    $pdo->prepare("INSERT INTO cargos (codigo_cargo, nome, slug, ativo, origem_metadados) VALUES ('ZZB6CG', ?, ?, 1, 'RHMADEPLANT')")->execute(['ZZB6 CARGO OFICIAL ' . $suffix, 'zzb6-cargo-' . $suffix]);
+    $criados['cargos'][] = (int)$pdo->lastInsertId();
+    $pdo->prepare('UPDATE colaboradores_metadados SET salario_atual = 4000.00 WHERE id = ?')->execute([$metadadosSeguroId]);
     $agoraAv = date('Y-m-d H:i:s');
     $pdo->prepare(
         'INSERT INTO avaliacoes_desempenho (
@@ -223,22 +226,14 @@ try {
     $avaliacaoId = (int)$pdo->lastInsertId();
     $criados['avaliacoes'][] = $avaliacaoId;
 
-    $deps = MovimentacaoPessoal::formDependencies((int)$admin['id']);
-    $avaliacoesDoColab3 = [];
-    foreach ($deps['colaboradores'] as $c) {
-        if ((int)$c['id'] === (int)$colab3['id']) {
-            $avaliacoesDoColab3 = $c['avaliacoes'];
-            break;
-        }
-    }
-    $check(count($avaliacoesDoColab3) === 1 && (int)$avaliacoesDoColab3[0]['id'] === $avaliacaoId, '(6) Depois do vínculo automático, formDependencies() já oferece a avaliação de desempenho do colaborador — a mesma consequência que antes bloqueava, agora resolvida');
+    $avaliacoesDoColab3 = MovimentacaoPessoalColaboradorService::avaliacoes($metadadosSeguroId);
+    $check(count($avaliacoesDoColab3) === 1 && (int)$avaliacoesDoColab3[0]['id'] === $avaliacaoId, '(6) Depois do vínculo automático, a busca individual por contrato oficial oferece a avaliação de desempenho do colaborador');
 
     $payloadVinculado = [
         'tipo_movimentacao' => 'merito',
         'data_solicitacao' => date('d/m/Y'),
         'gestor_solicitante_usuario_id' => (int)$admin['id'],
-        'setor_id' => (int)($colab3['setor_id'] ?: $setor['id']),
-        'colaborador_id' => (int)$colab3['id'],
+        'colaborador_metadados_id' => $metadadosSeguroId,
         'novo_salario' => 'R$ 6.000,00',
         'data_prevista_mudanca' => date('d/m/Y', strtotime('+20 days')),
         'justificativa' => 'ZZB6 justificativa de teste com texto suficientemente longo para passar na validação.',
@@ -252,7 +247,7 @@ try {
         'necessita_recrutamento_externo' => '1',
         'existe_risco_perda' => '0',
     ];
-    $draftVinculado = MovimentacaoPessoal::saveDraft($payloadVinculado, (int)$admin['id'], null, '127.0.0.1');
+    $draftVinculado = MovimentacaoPessoal::saveDraft($payloadVinculado, (int)$admin['id'], null, '127.0.0.1', (int)$admin['is_supervisor'] === 1);
     $check(($draftVinculado['ok'] ?? false) === true, '(6) Rascunho salvo para o colaborador agora vinculado');
     if ($draftVinculado['ok'] ?? false) {
         $criados['movimentacoes'][] = (int)$draftVinculado['id'];
@@ -277,6 +272,15 @@ try {
     }
     foreach ($criados['colaboradores'] as $id) {
         $pdo->prepare('DELETE FROM colaboradores WHERE id = ?')->execute([$id]);
+    }
+    foreach ($criados['metadados'] as $id) {
+        $pdo->prepare('DELETE FROM colaboradores WHERE metadados_id = ?')->execute([$id]); // materializada/vinculada durante o teste
+    }
+    foreach ($criados['setores'] as $id) {
+        $pdo->prepare('DELETE FROM setores WHERE id = ?')->execute([$id]);
+    }
+    foreach ($criados['cargos'] as $id) {
+        $pdo->prepare('DELETE FROM cargos WHERE id = ?')->execute([$id]);
     }
     foreach ($criados['metadados'] as $id) {
         $pdo->prepare('DELETE FROM colaboradores_metadados WHERE id = ?')->execute([$id]);

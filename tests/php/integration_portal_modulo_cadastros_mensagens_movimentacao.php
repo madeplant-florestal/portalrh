@@ -125,7 +125,7 @@ try {
     $msg = $fonte('app/controllers/AdminMensagensController.php');
     $check(substr_count($msg, "requirePermissao('mensagens.visualizar')") === 1 && substr_count($msg, "requirePermissao('mensagens.criar')") === 2 && substr_count($msg, "requirePermissao('mensagens.editar')") === 2, '(Mensagens) Permissões individuais intactas: visualizar (lista), criar (novo/store), editar (editar/update)');
     $mov = $fonte('app/controllers/AdminMovimentacoesPessoalController.php');
-    $check(substr_count($mov, "Auth::requireRole(['admin', 'rh', 'viewer'])") === 5 && substr_count($mov, "Auth::requireRole(['admin', 'rh'])") === 1, '(Movimentação) Gates de role intactos (5 ações admin/rh/viewer + assinatura RH admin/rh); regra de autoria/assinatura segue no controller/model');
+    $check(substr_count($mov, "Auth::requireRole(['admin', 'rh', 'gestor'])") === 7 && substr_count($mov, "Auth::requireRole(['admin', 'rh'])") === 1 && !str_contains($mov, "'viewer'"), '(Movimentação) Gates de role (P0-INT-A): 5 ações + 2 endpoints de busca admin/rh/gestor (Viewer fora; Gestor exige permissão explícita) + assinatura RH admin/rh');
     $check($fonte('app/controllers/AdminManualController.php') !== '' && str_contains($fonte('app/controllers/AdminManualController.php'), "Auth::requireRole(['admin', 'rh', 'viewer'])"), '(Manual) Gate de role intacto');
 
     // ---- Central: entrada do Manual ------------------------------------------------------------------------------------------------------
@@ -175,6 +175,9 @@ try {
         $antigo = shell_exec('git -C ' . escapeshellarg(BASE_PATH) . ' show HEAD:app/views/admin/' . $v . '.php 2>NUL');
         if (!is_string($antigo) || trim($antigo) === '') {
             continue;
+        }
+        if ($v === 'movimentacoes_pessoal/form') {
+            continue; // P0-INT-A: contrato do formulário mudou DE PROPÓSITO (colaborador oficial por busca; sem salário/ids derivados no HTML) — coberto por integration_movimentacoes_pessoal_oficial.php
         }
         $comparadas++;
         $a = $assinatura($antigo);

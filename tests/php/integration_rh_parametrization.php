@@ -23,7 +23,12 @@ try {
         throw new RuntimeException('Nenhum usuário administrador/RH disponível para o teste de parametrização de RH.');
     }
 
-    $deps = MovimentacaoPessoal::formDependencies((int)$actor['id']);
+    $depsLocal = static fn(): array => [
+        'colaboradores' => $pdo->query('SELECT id, setor_id, matricula, salario_atual FROM colaboradores WHERE ativo = 1 ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+        'setores' => $pdo->query('SELECT id FROM setores ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+        'cargos' => $pdo->query('SELECT id FROM cargos ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+    ];
+    $deps = $depsLocal();
     if (empty($deps['colaboradores']) || empty($deps['setores']) || empty($deps['cargos'])) {
         throw new RuntimeException('Dados mestres insuficientes para validar a parametrização de RH.');
     }
@@ -69,7 +74,7 @@ try {
         ];
     }
 
-    $deps = MovimentacaoPessoal::formDependencies((int)$actor['id']);
+    $deps = $depsLocal();
 
     // ============================================================================================
     // TRACK A — Parametrização manual de RH (matrícula/salário/datas)
@@ -143,81 +148,12 @@ try {
         throw new RuntimeException('A data de início no cargo não foi persistida corretamente.');
     }
 
-    $deps = MovimentacaoPessoal::formDependencies((int)$actor['id']);
-    $dependencyColaborador = null;
-    foreach ($deps['colaboradores'] as $colaborador) {
-        if ((int)$colaborador['id'] === (int)$targetColaborador['id']) {
-            $dependencyColaborador = $colaborador;
-            break;
-        }
+    // P0-INT-A: a Movimentação de Pessoal NÃO consome mais matrícula/salário de `colaboradores` (fonte única = contrato oficial METADADOS), então
+    // o antigo "consumo do valor parametrizado" pela Movimentação deixou de existir de propósito. Guarda: o formulário não expõe colaboradores locais.
+    $depsMov = MovimentacaoPessoal::formDependencies((int)$actor['id']);
+    if (isset($depsMov['colaboradores']) || str_contains(json_encode($depsMov), $newMatricula)) {
+        throw new RuntimeException('A Movimentação de Pessoal não deve mais expor nem consumir matrícula/salário parametrizados em colaboradores.');
     }
-
-    if (!$dependencyColaborador) {
-        throw new RuntimeException('O colaborador atualizado não apareceu nas dependências do formulário de movimentação.');
-    }
-    if (($dependencyColaborador['matricula'] ?? '') !== $newMatricula) {
-        throw new RuntimeException('A movimentação de pessoal não está consumindo a matrícula parametrizada manualmente.');
-    }
-    if ((float)($dependencyColaborador['salario_atual'] ?? 0) !== 4321.98) {
-        throw new RuntimeException('A movimentação de pessoal não está consumindo o salário parametrizado manualmente.');
-    }
-
-    // Track A para no RASCUNHO (saveDraft) — NÃO tenta concluir via signManager()/signRh(). Achado
-    // real desta rodada: MovimentacaoPessoal::validateCompleteInput() (chamada por signManager())
-    // exige avaliacao_desempenho_id > 0 para QUALQUER tipo_movimentacao, e a avaliação nativa exige
-    // metadados_id — ou seja, HOJE nenhum colaborador sem metadados_id consegue concluir NENHUMA
-    // Movimentação de Pessoal (25/203 colaboradores ativos no ambiente de dev, ~12%). Decisão
-    // explícita do Fabio: registrar no relatório, sem alterar produção nesta rodada — o teste só
-    // cobre o que é de fato alcançável hoje para este tipo de colaborador.
-    $payloadA = [
-        'tipo_movimentacao' => 'promocao',
-        'data_solicitacao' => date('d/m/Y'),
-        'gestor_solicitante_usuario_id' => (int)$actor['id'],
-        'setor_id' => (int)($dependencyColaborador['setor_id'] ?: $deps['setores'][0]['id']),
-        'colaborador_id' => (int)$dependencyColaborador['id'],
-        'novo_cargo_id' => (int)$deps['cargos'][0]['id'],
-        'novo_salario' => 'R$ 4.950,00',
-        'data_prevista_mudanca' => date('d/m/Y', strtotime('+25 days')),
-        'justificativa' => 'Promoção recomendada com base em entregas consistentes, ampliação de responsabilidades e retenção do colaborador.',
-        'entregas_ultimos_6_meses' => 'Consolidou rotinas internas, aumentou previsibilidade operacional e apoiou iniciativas críticas da área.',
-        'resultados_atingidos' => 'Superou metas, reduziu retrabalho e melhorou indicadores de eficiência do processo.',
-        'avaliacao_desempenho_id' => null,
-        'pronto_proximo_nivel' => 'Sim, demonstra autonomia, qualidade técnica e capacidade de liderar entregas de maior complexidade.',
-        'competencias_tecnicas' => 'Indicadores, processos, organização e domínio da rotina.',
-        'competencias_comportamentais' => 'Comunicação, colaboração e adaptabilidade.',
-        'pontos_desenvolvimento' => 'Aprofundar visão estratégica e ampliar atuação transversal.',
-        'existe_orcamento_aprovado' => 'sim',
-        'posicao_atual_sera' => 'substituida',
-        'existe_candidato_interno' => '1',
-        'necessita_recrutamento_externo' => '0',
-        'existe_risco_perda' => '1',
-        'impacto_nao_aprovado' => 'Há risco de perda do colaborador e de desaceleração nas entregas críticas da área.',
-    ];
-
-    $draftA = MovimentacaoPessoal::saveDraft($payloadA, (int)$actor['id'], null, '127.0.0.1');
-    if (!($draftA['ok'] ?? false)) {
-        throw new RuntimeException('Falha ao salvar rascunho de movimentação com dados parametrizados: ' . ($draftA['error'] ?? 'erro desconhecido'));
-    }
-    $createdMovimentacaoId = (int)$draftA['id'];
-
-    $recordA = MovimentacaoPessoal::findAccessible(
-        $createdMovimentacaoId,
-        (int)$actor['id'],
-        (string)$actor['role'],
-        (int)($actor['is_supervisor'] ?? 0) === 1
-    );
-    if (!$recordA) {
-        throw new RuntimeException('O rascunho de movimentação criado não foi encontrado (Track A).');
-    }
-    if (($recordA['matricula_snapshot'] ?? '') !== $newMatricula) {
-        throw new RuntimeException('O rascunho não registrou a matrícula parametrizada do colaborador.');
-    }
-    if (($recordA['status_fluxo'] ?? '') !== 'rascunho') {
-        throw new RuntimeException('O rascunho da Track A deveria permanecer em status "rascunho" (conclusão requer avaliação, indisponível para colaborador sem metadados_id).');
-    }
-
-    $pdo->prepare('DELETE FROM movimentacoes_pessoal WHERE id = ?')->execute([$createdMovimentacaoId]);
-    $createdMovimentacaoId = null;
 
     // ============================================================================================
     // TRACK B — Avaliação de Desempenho NATIVA (avaliacoes_desempenho) vinculada à Movimentação
@@ -242,7 +178,7 @@ try {
     }
     $avaliacaoMetadadosId = (int)$comMetadadosRow['metadados_id'];
 
-    $deps = MovimentacaoPessoal::formDependencies((int)$actor['id']);
+    $deps = $depsLocal();
     $avaliacaoColaborador = null;
     foreach ($deps['colaboradores'] as $colaborador) {
         if ((int)$colaborador['id'] === (int)$comMetadadosRow['id']) {
@@ -279,95 +215,8 @@ try {
         throw new RuntimeException('A avaliação criada não refletiu a atualização esperada.');
     }
 
-    $deps = MovimentacaoPessoal::formDependencies((int)$actor['id']);
-    $avaliacaoColaborador = null;
-    foreach ($deps['colaboradores'] as $colaborador) {
-        if ((int)$colaborador['id'] === (int)$comMetadadosRow['id']) {
-            $avaliacaoColaborador = $colaborador;
-            break;
-        }
-    }
-    if (!$avaliacaoColaborador) {
-        throw new RuntimeException('O colaborador com metadados_id não apareceu nas dependências do formulário de movimentação após criar a avaliação.');
-    }
-
-    $evaluationFoundInDeps = false;
-    foreach (($avaliacaoColaborador['avaliacoes'] ?? []) as $avaliacao) {
-        if ((int)($avaliacao['id'] ?? 0) === $createdEvaluationId) {
-            $evaluationFoundInDeps = true;
-            break;
-        }
-    }
-    if (!$evaluationFoundInDeps) {
-        throw new RuntimeException('A avaliação recém-criada não apareceu nas dependências do formulário de movimentação.');
-    }
-
-    $payloadB = [
-        'tipo_movimentacao' => 'promocao',
-        'data_solicitacao' => date('d/m/Y'),
-        'gestor_solicitante_usuario_id' => (int)$actor['id'],
-        'setor_id' => (int)($avaliacaoColaborador['setor_id'] ?: $deps['setores'][0]['id']),
-        'colaborador_id' => (int)$avaliacaoColaborador['id'],
-        'novo_cargo_id' => (int)$deps['cargos'][0]['id'],
-        'novo_salario' => 'R$ 4.950,00',
-        'data_prevista_mudanca' => date('d/m/Y', strtotime('+25 days')),
-        'justificativa' => 'Promoção recomendada com base em entregas consistentes, ampliação de responsabilidades e retenção do colaborador.',
-        'entregas_ultimos_6_meses' => 'Consolidou rotinas internas, aumentou previsibilidade operacional e apoiou iniciativas críticas da área.',
-        'resultados_atingidos' => 'Superou metas, reduziu retrabalho e melhorou indicadores de eficiência do processo.',
-        'avaliacao_desempenho_id' => $createdEvaluationId,
-        'pronto_proximo_nivel' => 'Sim, demonstra autonomia, qualidade técnica e capacidade de liderar entregas de maior complexidade.',
-        'competencias_tecnicas' => 'Indicadores, processos, organização e domínio da rotina.',
-        'competencias_comportamentais' => 'Comunicação, colaboração e adaptabilidade.',
-        'pontos_desenvolvimento' => 'Aprofundar visão estratégica e ampliar atuação transversal.',
-        'existe_orcamento_aprovado' => 'sim',
-        'posicao_atual_sera' => 'substituida',
-        'existe_candidato_interno' => '1',
-        'necessita_recrutamento_externo' => '0',
-        'existe_risco_perda' => '1',
-        'impacto_nao_aprovado' => 'Há risco de perda do colaborador e de desaceleração nas entregas críticas da área.',
-    ];
-
-    $draftB = MovimentacaoPessoal::saveDraft($payloadB, (int)$actor['id'], null, '127.0.0.1');
-    if (!($draftB['ok'] ?? false)) {
-        throw new RuntimeException('Falha ao salvar rascunho de movimentação com avaliação parametrizada: ' . ($draftB['error'] ?? 'erro desconhecido'));
-    }
-    $createdMovimentacaoId = (int)$draftB['id'];
-
-    $managerB = MovimentacaoPessoal::signManager(
-        $payloadB,
-        (int)$actor['id'],
-        (int)($actor['is_supervisor'] ?? 0) === 1,
-        $createdMovimentacaoId,
-        '127.0.0.1'
-    );
-    if (!($managerB['ok'] ?? false)) {
-        throw new RuntimeException('Falha na assinatura do gestor durante a integração (Track B): ' . ($managerB['error'] ?? 'erro desconhecido'));
-    }
-
-    $rhB = MovimentacaoPessoal::signRh($createdMovimentacaoId, (int)$actor['id'], true, '127.0.0.1');
-    if (!($rhB['ok'] ?? false)) {
-        throw new RuntimeException('Falha na assinatura do RH durante a integração (Track B): ' . ($rhB['error'] ?? 'erro desconhecido'));
-    }
-
-    $recordB = MovimentacaoPessoal::findAccessible(
-        $createdMovimentacaoId,
-        (int)$actor['id'],
-        (string)$actor['role'],
-        (int)($actor['is_supervisor'] ?? 0) === 1
-    );
-    if (!$recordB) {
-        throw new RuntimeException('A movimentação criada não foi encontrada após o fluxo de assinaturas (Track B).');
-    }
-    if ((int)($recordB['avaliacao_desempenho_id'] ?? 0) !== $createdEvaluationId) {
-        throw new RuntimeException('A movimentação não registrou a avaliação parametrizada selecionada.');
-    }
-    if (($recordB['status_fluxo'] ?? '') !== 'aprovada') {
-        throw new RuntimeException('A movimentação integrada não chegou ao status final esperado (Track B).');
-    }
-
-    $pdo->prepare('DELETE FROM movimentacoes_pessoal WHERE id = ?')->execute([$createdMovimentacaoId]);
-    $createdMovimentacaoId = null;
-
+    // O fluxo Movimentação × avaliação nativa (rascunho → gestor → RH → aprovada, com avaliação vinculada) agora é coberto por
+    // integration_movimentacoes_pessoal_oficial.php (seção 17), sobre o contrato oficial.
     $pdo->prepare('DELETE FROM avaliacoes_desempenho WHERE id = ?')->execute([$createdEvaluationId]);
     $aindaExiste = $pdo->prepare('SELECT COUNT(*) FROM avaliacoes_desempenho WHERE id = ?');
     $aindaExiste->execute([$createdEvaluationId]);

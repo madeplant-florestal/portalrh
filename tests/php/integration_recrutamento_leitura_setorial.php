@@ -205,7 +205,7 @@ try {
 
     // ---- 9. Política, modelo e concessão automática ----
     $P = PermissaoPerfilPolicy::class;
-    $check(count($P::concediveis('gestor')) === 19 && in_array('vagas.visualizar', $P::concediveis('gestor'), true) && in_array('candidaturas.visualizar', $P::concediveis('gestor'), true), 'concedíveis do Gestor: 19 (17 + vagas.visualizar + candidaturas.visualizar)');
+    $check(count($P::concediveis('gestor')) === 23 && in_array('vagas.visualizar', $P::concediveis('gestor'), true) && in_array('candidaturas.visualizar', $P::concediveis('gestor'), true), 'concedíveis do Gestor: 23 (17 + vagas.visualizar + candidaturas.visualizar + 4 de movimentacao_pessoal.* — P0-INT-A)');
     $check(count($P::modeloRecomendado('gestor')) === 16 && in_array('vagas.visualizar', $P::modeloRecomendado('gestor'), true) && !in_array('candidaturas.visualizar', $P::modeloRecomendado('gestor'), true), 'modelo recomendado do Gestor: 16 (P0 2026-12-11: vagas.visualizar entra no padrão; candidaturas.visualizar segue fora)');
     $check(!in_array('pipeline.visualizar', $P::concediveis('gestor'), true) && !in_array('pipeline.movimentar', $P::concediveis('gestor'), true) && !in_array('candidaturas.editar', $P::concediveis('gestor'), true) && !in_array('vagas.editar', $P::concediveis('gestor'), true) && !in_array('vagas.criar', $P::concediveis('gestor'), true) && !in_array('vagas.excluir', $P::concediveis('gestor'), true) && !in_array('vagas.publicar', $P::concediveis('gestor'), true), 'Pipeline, edição de candidaturas e escrita de vagas continuam fora do concedível');
     $novo = $mkUser('gNovo', 'gestor', [], [$s1]);

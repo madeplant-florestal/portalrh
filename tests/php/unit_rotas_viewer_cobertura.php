@@ -33,11 +33,6 @@ $excecoes = [
     'AdminSolicitacoesVagaController::solicitanteContexto' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
     'AdminSolicitacoesVagaController::show' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
     'AdminSolicitacoesVagaController::addNota' => 'Autorização POR OBJETO no model (SolicitacaoVaga::findAccessible/userCan*): o usuário só enxerga as próprias solicitações; revisar junto com o perfil Gestor (Etapa 2C)',
-    'AdminMovimentacoesPessoalController::index' => 'Autorização POR OBJETO no model (MovimentacaoPessoal::listForUser/findAccessible): não-admin/RH só vê o que ele mesmo solicitou; revisar junto com o perfil Gestor (Etapa 2C)',
-    'AdminMovimentacoesPessoalController::create' => 'Autorização POR OBJETO no model (MovimentacaoPessoal::listForUser/findAccessible): não-admin/RH só vê o que ele mesmo solicitou; revisar junto com o perfil Gestor (Etapa 2C)',
-    'AdminMovimentacoesPessoalController::store' => 'Autorização POR OBJETO no model (MovimentacaoPessoal::listForUser/findAccessible): não-admin/RH só vê o que ele mesmo solicitou; revisar junto com o perfil Gestor (Etapa 2C)',
-    'AdminMovimentacoesPessoalController::show' => 'Autorização POR OBJETO no model (MovimentacaoPessoal::listForUser/findAccessible): não-admin/RH só vê o que ele mesmo solicitou; revisar junto com o perfil Gestor (Etapa 2C)',
-    'AdminMovimentacoesPessoalController::update' => 'Autorização POR OBJETO no model (MovimentacaoPessoal::listForUser/findAccessible): não-admin/RH só vê o que ele mesmo solicitou; revisar junto com o perfil Gestor (Etapa 2C)',
 ];
 
 // Rotas com dado nominal/financeiro: o gate de entrada NÃO pode incluir viewer.
@@ -46,6 +41,9 @@ $somenteAdminRh = [
     'AdminIndicacoesController::index', 'AdminIndicacoesController::statusApi', 'AdminIndicacoesController::contasReceberApi',
     'AdminIndicacoesController::conciliacaoApi', 'AdminIndicacoesController::relatoriosFinanceirosApi', 'AdminIndicacoesController::export',
     'AdminAvaliacoesController::index', 'AdminController::exportarColaboradores',
+    'AdminMovimentacoesPessoalController::index', 'AdminMovimentacoesPessoalController::create', 'AdminMovimentacoesPessoalController::store', // P0-INT-A: salário/dado nominal — Viewer fora
+    'AdminMovimentacoesPessoalController::show', 'AdminMovimentacoesPessoalController::update', 'AdminMovimentacoesPessoalController::signRh',
+    'AdminMovimentacoesPessoalController::buscarColaboradores', 'AdminMovimentacoesPessoalController::detalheColaborador',
     'AdminVagasController::index', // Etapa 3.2C.1: listagem administrativa (rascunhos/dados internos) — Admin/RH, ou Gestor por permissão efetiva
 ];
 
@@ -61,6 +59,10 @@ $gestorAutorizado = [
     'AdminSolicitacoesVagaController::show', 'AdminSolicitacoesVagaController::addNota',
     'AdminSolicitacoesVagaController::colaboradoresSubstituicao',
     'AdminSolicitacoesVagaKanbanController::index', 'AdminSolicitacoesVagaKanbanController::move',
+    // P0-INT-A: Movimentação de Pessoal — Gestor só com permissão movimentacao_pessoal.* (exigirPermissaoDoGestor) + escopo oficial (Setores Gerenciados) no model/serviço; Viewer fora.
+    'AdminMovimentacoesPessoalController::index', 'AdminMovimentacoesPessoalController::create', 'AdminMovimentacoesPessoalController::store',
+    'AdminMovimentacoesPessoalController::show', 'AdminMovimentacoesPessoalController::update',
+    'AdminMovimentacoesPessoalController::buscarColaboradores', 'AdminMovimentacoesPessoalController::detalheColaborador',
     // Etapa 2C.2C: dashboard AGREGADO de Integração (permissão própria + escopo + k>=5). Aprovação de líder: handleApproval (privado) aceita gestor só na etapa de líder.
     'AdminDashboardIntegracaoAgregadoController::index', 'AdminDashboardIntegracaoAgregadoController::dados',
 ];

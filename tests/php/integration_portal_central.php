@@ -132,8 +132,8 @@ try {
     $cV = $cards();
     // Etapa 2A: Indicadores de RH passou a exigir indicadores_rh.visualizar e Candidaturas deixou de ser aberta ao viewer.
     // Etapa 3.2C.1 (complemento): a listagem administrativa de Vagas também deixou de ser aberta ao viewer — sem dashboard autorizado, não há card de Recrutamento.
-    $check(array_keys($cV) === ['colaboradores', 'avaliacoes-desenvolvimento', 'cadastros'], '(viewer sem permissão) Só os módulos abertos a qualquer autenticado (sem Recrutamento): ' . implode(', ', array_keys($cV)));
-    $check(!isset($cV['recrutamento']) && $cV['colaboradores'] === '/admin/movimentacoes-pessoal' && $cV['cadastros'] === '/admin/empresas', '(viewer sem permissão) Entradas caem no primeiro destino aberto de cada área; nenhuma entrada leva a /admin/vagas');
+    $check(array_keys($cV) === ['avaliacoes-desenvolvimento', 'cadastros'], '(viewer sem permissão) Só os módulos abertos a qualquer autenticado (sem Recrutamento e, desde a P0-INT-A, sem Colaboradores: Movimentação de Pessoal deixou de ser aberta ao Viewer): ' . implode(', ', array_keys($cV)));
+    $check(!isset($cV['recrutamento']) && !isset($cV['colaboradores']) && $cV['cadastros'] === '/admin/empresas', '(viewer sem permissão) Entradas caem no primeiro destino aberto de cada área; nenhuma entrada leva a /admin/vagas');
     $check($cV['avaliacoes-desenvolvimento'] === '/admin/avaliacoes-desenvolvimento', '(viewer sem permissão) "Avaliações e Desenvolvimento" é \'aberto\' (Avaliação de Desempenho legada já é aberta hoje em Cadastros) — o card aparece mesmo sem pdi/avaliacao_experiencia/feedback.visualizar; a landing é quem filtra o que mostrar por permissão');
     foreach (['usuarios', 'solicitacoes-vaga', 'integracao', 'desligamento', 'configuracoes'] as $ausente) {
         $check(!isset($cV[$ausente]), "(viewer sem permissão) Sem permissão, o card \"{$ausente}\" não é renderizado");
@@ -166,6 +166,10 @@ try {
         // Etapas 2B/2C.2B: permissão INCOMPATÍVEL com o viewer (ex.: mensagens, pesquisas de reação/integração, entrevista de desligamento) não abre card algum.
         if (PermissaoPerfilPolicy::classificar('viewer', $perm) === PermissaoPerfilPolicy::INCOMPATIVEL && $chave !== 'colaboradores') { // 3.2C.1: Recrutamento não tem mais destino aberto ao viewer
             $check(!isset($c[$chave]), "(permissão) {$perm} é incompatível com o viewer → o card \"{$chave}\" NÃO aparece (permissão gravada não vale)");
+            continue;
+        }
+        if ($chave === 'colaboradores') { // P0-INT-A: sem Setor Gerenciado e com a Movimentação fechada ao Viewer, o card não tem destino
+            $check(!isset($c[$chave]), "(permissão) {$perm} sem Setor Gerenciado (Viewer): o card \"{$chave}\" NÃO aparece (Movimentação de Pessoal não é mais aberta ao Viewer)");
             continue;
         }
         $check(isset($c[$chave]), "(permissão) {$perm} → card \"{$chave}\" aparece");
@@ -309,7 +313,7 @@ try {
     // card ainda cai em Movimentações aqui, corretamente (regra exige permissão E setor). O
     // cenário completo (permissão + Setor Gerenciado -> card real) está em
     // integration_colaboradores_navegacao_gestor.php.
-    $check(!(new PortalNavegacaoService())->visivel('staff') && $cards()['colaboradores'] === '/admin/movimentacoes-pessoal' && $backendPermiteColab(), '(correção 2026-11) viewer com colaboradores.visualizar mas SEM Setor Gerenciado: card continua caindo em Movimentações (regra exige os dois); backend permite o acesso (resultado fica vazio, nunca 403)');
+    $check(!(new PortalNavegacaoService())->visivel('staff') && !isset($cards()['colaboradores']) && $backendPermiteColab(), '(correção 2026-11 / P0-INT-A) viewer com colaboradores.visualizar mas SEM Setor Gerenciado: sem card (a regra exige os dois e a Movimentação não é mais aberta ao Viewer); backend permite o acesso (resultado fica vazio, nunca 403)');
     $comoUsuario($admin);
     $hrefsCentral = array_column($todosItens, 'href');
     $rotas = (string)file_get_contents(BASE_PATH . '/index.php');
@@ -332,7 +336,7 @@ try {
     $html = $renderizar(static fn() => (new AdminCentralController())->index());
     $check(!preg_match('/Warning:|Notice:|Deprecated:|Fatal error/i', $html) && str_contains($html, 'data-app-shell-v2="1"') && str_contains($html, 'Central do Portal RH') && str_contains($html, 'Escolha um módulo para continuar') && str_contains($html, '<title>Central do Portal RH — Portal RH</title>'), '(página) Renderiza no AppShell V2 com o título e a descrição da Central');
     $check(!str_contains($html, 'data-admin-sidebar') && !str_contains($html, 'class="sidebar') && !str_contains($html, 'app-header"') && !str_contains($html, '<nav aria-label="Trilha'), '(página) Sem sidebar/header antigos e sem breadcrumb redundante na raiz');
-    $check(substr_count($html, '<li class="min-w-0"><a href=') === 3 && !str_contains($html, 'href="' . $baseUrl . '/admin/vagas"') && str_contains($html, 'href="' . $baseUrl . '/admin/avaliacoes-desenvolvimento"') && !str_contains($html, '/admin/pdis') && !str_contains($html, '/admin/usuarios'), '(página) [2A/3.2C.1] O viewer sem permissão recebe 3 cards (Colaboradores, Avaliações e Desenvolvimento, Cadastros) — sem Recrutamento→Vagas e nenhum link para módulos sem acesso');
+    $check(substr_count($html, '<li class="min-w-0"><a href=') === 2 && !str_contains($html, 'href="' . $baseUrl . '/admin/vagas"') && str_contains($html, 'href="' . $baseUrl . '/admin/avaliacoes-desenvolvimento"') && !str_contains($html, '/admin/pdis') && !str_contains($html, '/admin/usuarios'), '(página) [2A/3.2C.1] O viewer sem permissão recebe 2 cards (Avaliações e Desenvolvimento, Cadastros) — sem Recrutamento→Vagas e nenhum link para módulos sem acesso');
     $check(str_contains($html, 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))]') && str_contains($html, 'gap-[18px]') && !str_contains($html, '<script>'), '(página) ModuleGrid elástico (auto-fill/230px/18px), sem JavaScript próprio');
     $comoUsuario($admin);
     $htmlAdmin = $renderizar(static fn() => (new AdminCentralController())->index());

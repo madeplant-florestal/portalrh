@@ -128,7 +128,7 @@ try {
     // ainda cai em Movimentações, nunca em /admin/colaboradores: o backend daquela listagem é admin/rh só (expõe salário
     // individual) — mesma exceção provada em integration_portal_central.php. A permissão em si continua concedida
     // (Authorization::usuarioTemPermissao, itens 6/7 acima), só não abre um destino que o backend bloquearia (403).
-    $check(($hrefPorModuloGestorComPermissao['colaboradores'] ?? null) === '/admin/movimentacoes-pessoal' && !(new PortalNavegacaoService())->visivel('staff'), '(6, exceção documentada) Gestor COM colaboradores.visualizar não abre /admin/colaboradores pela Central (cai em Movimentações)');
+    $check(!isset($hrefPorModuloGestorComPermissao['colaboradores']) && !(new PortalNavegacaoService())->visivel('staff'), '(6, exceção documentada) Gestor COM colaboradores.visualizar não abre /admin/colaboradores pela Central (sem a permissão da Movimentação, o card some — P0-INT-A)');
     $check(in_array('empresas', array_column((new PortalNavegacaoService())->abas('cadastros'), 'chave'), true), 'aba Empresas continua visível dentro de Cadastros (acesso por role já existente, aditivo preservado)');
 
     $syncGestorRemove = Authorization::sincronizar($gestorId, []);

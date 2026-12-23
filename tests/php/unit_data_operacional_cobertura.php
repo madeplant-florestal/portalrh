@@ -15,7 +15,6 @@
 $raiz = realpath(__DIR__ . '/../../app');
 $excecoes = [
     'core/Logger.php' => ["date('Y-m-d')" => 'nome do arquivo de log diário: relógio do servidor, não é regra de negócio'],
-    'models/MovimentacaoPessoal.php' => ['CURDATE()' => 'rotina de manutenção/seed de dados de teste (data_admissao sintética), sem regra de negócio'],
 ];
 
 $padroes = [

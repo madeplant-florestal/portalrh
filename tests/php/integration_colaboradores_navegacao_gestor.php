@@ -132,7 +132,7 @@ try {
         $check(!(new PortalNavegacaoService())->visivel('staff_ou_setor_gerenciado:colaboradores.visualizar'), '(5) Viewer com a permissão mas SEM Setor Gerenciado NÃO vê o item');
         $modulosSemSetor = (new PortalNavegacaoService())->modulos();
         $cardColabSemSetor = current(array_filter($modulosSemSetor, static fn(array $m): bool => $m['chave'] === 'colaboradores'));
-        $check(($cardColabSemSetor['href'] ?? null) === '/admin/movimentacoes-pessoal', '(5) Viewer sem Setor Gerenciado: card da Central continua caindo em Movimentações');
+        $check($cardColabSemSetor === null || empty($cardColabSemSetor['href']), '(5) Viewer sem Setor Gerenciado: sem card (Movimentação de Pessoal deixou de ser aberta ao Viewer — P0-INT-A)');
 
         // ---- viewer plano (nada): item nunca aparece (baseline) -----------------------------------
         $comoUsuario($viewerPlano, 'viewer');

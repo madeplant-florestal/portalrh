@@ -157,7 +157,7 @@ try {
     $gTodas = $mkUser('gestor', $codigos, [$setorA]);
     $naoEscopados = [
         ['AdminPipelineController', 'index'], ['AdminVagasController', 'create'], ['AdminVagasController', 'edit', ['1']], ['AdminCandidaturasController', 'show', ['1']],
-        ['AdminIndicacoesController', 'index'], ['AdminIntegracoesController', 'index'], ['AdminMovimentacoesPessoalController', 'index'],
+        ['AdminIndicacoesController', 'index'], ['AdminIntegracoesController', 'index'],
         ['AdminDashboardRecrutamentoController', 'index'], ['AdminRhIndicadoresController', 'index'], ['AdminDashboardTurnoverController', 'index'],
         ['AdminEntrevistaDesligamentoController', 'index'], ['AdminMensagensController', 'index'], ['AdminBeneficiosController', 'index'],
         ['AdminSetoresController', 'index'], ['AdminEmpresasController', 'index'], ['AdminCargosController', 'index'], ['AdminAvaliacoesController', 'index'],

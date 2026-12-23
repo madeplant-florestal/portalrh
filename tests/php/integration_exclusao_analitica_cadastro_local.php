@@ -86,9 +86,7 @@ try {
         $o['col_countAll'] = Colaborador::countAll();
         $o['sv_form_colaboradores'] = $nomes(SolicitacaoVaga::formDependencies(1)['colaboradores'], 'nome');
         $o['sv_form_gestores'] = $nomes(SolicitacaoVaga::formDependencies(1)['gestores'], 'colaborador_nome');
-        $mpForm = MovimentacaoPessoal::formDependencies(1);
-        $o['mp_form_colaboradores'] = $nomes($mpForm['colaboradores'], 'nome');
-        $o['mp_form_gestores'] = $nomes($mpForm['gestores'], 'colaborador_nome');
+        // Movimentação de Pessoal: o seletor agora é a busca oficial (MovimentacaoPessoalColaboradorService), com exclusão analítica própria — ver integration_movimentacoes_pessoal_oficial.php.
         $o['sv_lista'] = $ids(SolicitacaoVaga::allForUser(1, 'admin', true));
         $o['sv_kanban'] = $ids(SolicitacaoVaga::allForKanban(1, 'admin', true));
         $o['mp_lista'] = $ids(MovimentacaoPessoal::listForUser(1, 'admin', true));
@@ -115,8 +113,6 @@ try {
         'Cadastro local: listagem, resumo e contagem total excluem o colaborador ligado ao contrato excluído (−1)');
     $check(count(array_keys($depois['sv_form_colaboradores'], 'ZZEXF Local Excluido', true)) === 1 && count(array_keys($antes['sv_form_colaboradores'], 'ZZEXF Local Excluido', true)) === 2,
         'Solicitação de Vaga: o seletor de colaboradores perde o ligado ao excluído e MANTÉM o homônimo sem contrato (nada por nome)');
-    $check(!in_array('ZZEXF Local Excluido', $depois['mp_form_colaboradores'], true) || count(array_keys($depois['mp_form_colaboradores'], 'ZZEXF Local Excluido', true)) === 1,
-        'Movimentação de Pessoal: seletor de colaboradores sem o ligado ao excluído');
     $check(count(array_keys($depois['lideres'], 'ZZEXF Local Excluido', true)) === count(array_keys($antes['lideres'], 'ZZEXF Local Excluido', true)) - 1,
         'Seletor de líder imediato (usuários com acesso) perde o colaborador ligado ao excluído');
     $check(in_array('ZZEXF Local Legitimo', $depois['sv_form_colaboradores'], true) && in_array('ZZEXF Local Sem Contrato', $depois['sv_form_colaboradores'], true)
@@ -178,9 +174,9 @@ try {
     $check($reqEntity->invoke(null, $colOk, 'colaboradores', 'Colaborador substituído') === $colOk && $reqEntity->invoke(null, $colMesmoNome, 'colaboradores', 'Colaborador') === $colMesmoNome,
         'Nova Solicitação de Vaga: colaborador legítimo e homônimo sem contrato são aceitos');
     $como('admin', 'POST');
-    $findCol = new ReflectionMethod(MovimentacaoPessoal::class, 'findColaborador');
-    $findCol->setAccessible(true);
-    $check($findCol->invoke(null, $colExc) === null && $findCol->invoke(null, $colOk) !== null, 'Nova Movimentação de Pessoal: colaborador ligado ao excluído não é carregado; o legítimo sim');
+    $vExc = MovimentacaoPessoalColaboradorService::validar(EscopoSetorial::global(), $idExc);
+    $vOk = MovimentacaoPessoalColaboradorService::validar(EscopoSetorial::global(), $idOk);
+    $check($vExc['ok'] === false && $vOk['ok'] === true, 'Nova Movimentação de Pessoal: contrato excluído é recusado pelo serviço oficial; o legítimo é aceito');
 
     // ------------------------------------------------------------ ações sobre processos existentes (Kanban, publicação, carta): negadas
     $como('admin', 'POST');

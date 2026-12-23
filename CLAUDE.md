@@ -158,6 +158,7 @@ tocar o assunto correspondente.
 | Banco de Talentos (BT-01: cadastro espontâneo por CPF, consentimento/validade, gestão do RH, coluna do Kanban, integração com o site) | [`banco-de-talentos.md`](docs/claude/banco-de-talentos.md) | cadastro espontâneo, consentimento, Kanban de recrutamento; base do BT-02/BT-03 |
 | Vagas × setor responsável (modelagem, regras, regularização histórica, implantação) | [`vagas-setor-responsavel.md`](docs/claude/vagas-setor-responsavel.md) | criar/editar vagas; base do escopo setorial de Recrutamento |
 | Situação contratual derivada e elegibilidade operacional (origem de transferência, ausente, desligado; proteção de PDI/feedback/avaliação/QR) | [`situacao-contratual.md`](docs/claude/situacao-contratual.md) | criar/alterar fluxo que exige contrato vigente; seletor de colaborador; transferência interempresa |
+| Movimentação de Pessoal (fonte oficial METADADOS, sem dados sintéticos, salário só p/ escopo global, matriz de acesso, critérios de dados sintéticos legados) | [`movimentacao-pessoal-fonte-oficial.md`](docs/claude/movimentacao-pessoal-fonte-oficial.md) | alterar `/admin/movimentacoes-pessoal`, `MovimentacaoPessoal`, permissões `movimentacao_pessoal.*` |
 | Versionamento funcional (CalVer), notas de versão, "Sobre o sistema", rodapé e monitoramento de deploy no GitHub | [`versionamento-sobre-sistema.md`](docs/claude/versionamento-sobre-sistema.md) | publicar entrega ao usuário (notas de versão); rodapé/Sobre; estado da atualização; token de leitura do GitHub |
 
 ---

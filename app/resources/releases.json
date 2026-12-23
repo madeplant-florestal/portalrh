@@ -2,6 +2,19 @@
   "formato": 1,
   "releases": [
     {
+      "versao": "2026.12.23.2",
+      "data": "2026-12-23",
+      "titulo": "Movimentações de pessoal com dados oficiais",
+      "resumo": "A Movimentação de Pessoal passa a usar os dados oficiais dos colaboradores, com mais segurança e informações cadastrais mais confiáveis.",
+      "alteracoes": [
+        {"modulo": "Movimentação de Pessoal", "tipo": "melhoria", "descricao": "A busca do colaborador agora usa o cadastro oficial: nome, setor, cargo, matrícula e tempo de casa vêm do contrato vigente e não podem ser alterados na tela."},
+        {"modulo": "Movimentação de Pessoal", "tipo": "seguranca", "descricao": "Mais segurança nas movimentações: a aprovação confere novamente o colaborador e sua situação contratual, e movimentações antigas continuam disponíveis para consulta."},
+        {"modulo": "Movimentação de Pessoal", "tipo": "melhoria", "descricao": "Informações que não estão cadastradas aparecem como Não informado, em vez de valores zerados."},
+        {"modulo": "Permissões", "tipo": "melhoria", "descricao": "Ajustes nas permissões de acesso: o Gestor passa a acessar a Movimentação de Pessoal apenas para os setores que gerencia, sem acesso a valores salariais."},
+        {"modulo": "Solicitações de Vaga", "tipo": "melhoria", "descricao": "Mais confiabilidade nas informações cadastrais: o formulário não cria mais dados de apoio por conta própria e avisa o RH quando falta alguma configuração."}
+      ]
+    },
+    {
       "versao": "2026.12.23.1",
       "data": "2026-12-23",
       "titulo": "Manutenção técnica",
